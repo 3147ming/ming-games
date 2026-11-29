@@ -824,25 +824,25 @@ export const BACKPACKS = {
   none: {
     id: 'none', name: '无背包', category: 'gear', slot: 'backpack',
     rarity: 'common', packBonus: 0, weight: 0, value: 0,
-    size: { w: 1, h: 1 }, icon: 'crate',
+    size: { w: 1, h: 1 }, grid: { cols: 5, rows: 6 }, icon: 'crate',
     desc: '不带包。轻装最快，但装载能力只靠护甲。',
   },
   bp_lv1: {
     id: 'bp_lv1', name: '轻型突击背包', category: 'gear', slot: 'backpack',
     rarity: 'common', packBonus: 6, weight: 1.6, value: 1800,
-    size: { w: 2, h: 2 }, icon: 'crate',
+    size: { w: 2, h: 2 }, grid: { cols: 5, rows: 6 }, icon: 'crate',
     desc: '帆布突击包，负重上限 +6kg，自重 1.6kg。',
   },
   bp_lv2: {
     id: 'bp_lv2', name: '战术背囊', category: 'gear', slot: 'backpack',
     rarity: 'rare', packBonus: 11, weight: 2.6, value: 4400,
-    size: { w: 2, h: 3 }, icon: 'crate',
+    size: { w: 2, h: 3 }, grid: { cols: 6, rows: 7 }, icon: 'crate',
     desc: '带铝支架的背囊，负重上限 +11kg，自重 2.6kg。',
   },
   bp_lv3: {
     id: 'bp_lv3', name: '远征背囊', category: 'gear', slot: 'backpack',
     rarity: 'epic', packBonus: 16, weight: 3.8, value: 9200,
-    size: { w: 3, h: 3 }, icon: 'crate',
+    size: { w: 3, h: 3 }, grid: { cols: 7, rows: 8 }, icon: 'crate',
     desc: '远征级承载，负重上限 +16kg。满载时你就是队友的补给点。',
   },
 };
@@ -878,6 +878,23 @@ export const RIGS = {
 };
 
 export const RIG_IDS = ['none', 'rig_lv1', 'rig_lv2'];
+
+/**
+ * 8 个装备槽的唯一真值（W2 → 2026-11-29 四区面板重定义）。
+ * 顺序 = 面板从上到下的穿戴直觉：两把主武器 → 副武器（手枪） → 近战 → 头盔/胸甲 → 胸挂 → 背包。
+ * ⚠ `sidearm` 已并入 `secondary`：旧档只读迁移一次，新档不再写这个字段。
+ * `primary2` 是新增的第二主武器槽，allowed 与 primary 完全相同。
+ */
+export const EQUIP_SLOTS = Object.freeze([
+  { slot: 'primary', label: '主武器', allowed: ['rifle', 'smg', 'carbine', 'lmg', 'dmr', 'battle', 'shotgun'] },
+  { slot: 'primary2', label: '主武器 II', allowed: ['rifle', 'smg', 'carbine', 'lmg', 'dmr', 'battle', 'shotgun'] },
+  { slot: 'secondary', label: '副武器', allowed: ['pistol', 'pdw'] },
+  { slot: 'melee', label: '近战', allowed: ['knife', 'knife_heavy'] },
+  { slot: 'helmet', label: '头盔', allowed: ['helmet_lv2', 'helmet_lv3'] },
+  { slot: 'armor', label: '胸甲', allowed: ['lv2', 'lv3'] },
+  { slot: 'backpack', label: '背包', allowed: ['bp_lv1', 'bp_lv2', 'bp_lv3'] },
+  { slot: 'rig', label: '胸挂', allowed: ['rig_lv1', 'rig_lv2'] },
+]);
 
 /* ============================== 物品 ============================== */
 

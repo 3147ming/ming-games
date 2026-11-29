@@ -3764,3 +3764,85 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
   .lg-item, .lg-item.hi-value, .lg-prev { animation: none !important; }
   .lg-item { transition: none; animation-delay: 0ms !important; }
 }
+
+/* ==================== 四区装备面板（2026-11-29） ==================== */
+.lg-eq-host {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow-y: visible;
+  padding: 2px 6px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--df-line) transparent;
+}
+/* 右栏整体滚动：四区从上到下自然排列，不被背包网格压缩 */
+.lg-col[data-side="dst"] { overflow-y: auto; }
+.lg-col[data-side="dst"] .lg-grid-scroll { flex: 0 0 auto; min-height: 0; }
+.lg-eq-sec {
+  border-top: 1px solid var(--df-line);
+  padding: 6px 0 7px;
+}
+.lg-eq-sec:first-child { border-top: 0; }
+.lg-eq-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 5px;
+  font: 600 10px/1.2 var(--df-label);
+  letter-spacing: 1.4px;
+  color: var(--df-dim);
+  text-transform: uppercase;
+}
+.lg-eq-num {
+  color: var(--df-accent);
+  font-family: var(--df-mono);
+  letter-spacing: 0;
+}
+.lg-eq-label { color: var(--df-text); }
+.lg-eq-extra {
+  margin-left: auto;
+  font: 400 9px/1.2 var(--df-sans);
+  letter-spacing: 0;
+  color: var(--df-dim);
+  text-transform: none;
+}
+.lg-eq-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.lg-eq-row-protect { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lg-eq-row .lg-slot { min-width: 0; height: 66px; }
+.lg-eq-row .lg-slot .lg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lg-eq-row .lg-slot.drop-hover {
+  border-color: var(--df-ok);
+  box-shadow: inset 0 0 0 1px var(--df-ok), 0 0 10px rgba(57,217,138,.18);
+}
+.lg-eq-grid-head {
+  font: 400 9px/1.2 var(--df-sans);
+  color: var(--df-dim);
+  margin: 2px 0 4px;
+}
+.lg-eq-grid { margin-bottom: 2px; }
+/* 战斗背包面板里的四区视图：面板本身更窄，槽位压紧不吃掉网格空间 */
+.battle-panel .lg-eq-host {
+  flex: 0 0 auto;
+  max-height: 42vh;
+  padding: 0 2px;
+}
+.battle-panel .lg-eq-row .lg-slot { height: 52px; }
+.battle-panel .lg-eq-host + .grid.small { margin-top: 4px; }
+
+.lg-eq-empty {
+  font-size: 10px;
+  color: var(--df-dim);
+  opacity: .65;
+  padding: 6px 0;
+}
+@media (max-width: 860px) {
+  .lg-eq-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lg-eq-row .lg-slot { height: 58px; }
+}

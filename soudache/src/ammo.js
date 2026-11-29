@@ -102,18 +102,18 @@ export function loadoutAmmoValue(lo, items = ITEMS) {
  * 武器槽当前选中的弹种。
  * 选中的弹种必须与武器口径一致，否则回落该武器的默认弹。
  *
- * W2：新增 `sidearm`（手枪槽）。它没有独立的弹种存档字段 —— 与副武器共用
- * `ammoSecondary`，因为两槽都在 9mm 家族里，拆成两套配置只会让玩家多绕一步。
+ * 2026-11-29：副武器槽就是手枪（旧 sidearm 已并入 secondary），没有独立弹种字段，
+ * 与过去一样共用 `ammoSecondary`；两把主武器共用 `ammoPrimary`。
  * @param {object} lo 存档 loadout
- * @param {'primary'|'secondary'|'sidearm'} role 槽位
+ * @param {'primary'|'primary2'|'secondary'} role 槽位
  * @param {object} weapons 武器表（可注入改装后的 cfg.WEAPONS）
  */
 export function resolveAmmoGrade(lo, role, weapons = WEAPONS) {
-  const weaponId = lo && (role === 'sidearm' ? lo.sidearm
-    : role === 'secondary' ? lo.secondary : lo.primary);
+  const weaponId = lo && (role === 'secondary' ? lo.secondary
+    : role === 'primary2' ? lo.primary2 : lo.primary);
   const list = ammoIdsForWeapon(weaponId, weapons);
   if (!list.length) return null;
-  const key = role === 'primary' ? 'ammoPrimary' : 'ammoSecondary';
+  const key = role === 'primary' || role === 'primary2' ? 'ammoPrimary' : 'ammoSecondary';
   const picked = lo && lo[key];
   return list.includes(picked) ? picked : list[0];
 }
@@ -136,9 +136,9 @@ export function normalizeLoadoutAmmo(lo, weapons = WEAPONS) {
   }
   lo.ammo = next;
   lo.ammoPrimary = resolveAmmoGrade(lo, 'primary', weapons);
-  // W2：副武器空着时，副武器弹种跟着手枪走 —— 否则 `ammoSecondary` 会变成 null，
+  // 副武器空着时弹种跟着主武器走 —— 否则 `ammoSecondary` 会变成 null，
   // 战前「副武器弹种」那一栏就凭空消失，玩家会以为功能坏了。
-  lo.ammoSecondary = resolveAmmoGrade(lo, lo.secondary ? 'secondary' : 'sidearm', weapons);
+  lo.ammoSecondary = resolveAmmoGrade(lo, lo.secondary ? 'secondary' : 'primary', weapons);
   return lo;
 }
 

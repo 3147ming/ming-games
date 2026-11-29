@@ -184,7 +184,7 @@ export function createTouchControls(opts) {
   const panelTouch = new Map();
   // 面板容器选择器：覆盖战前配置/暂停/商店/仓库/背包/战利品/结算等所有面板。
   // 注意：战利品与背包是战斗内浮层，用 .battle-panel；其余 UI 屏用 .panel。
-  const PANEL_SEL = '.panel, .modal, .battle-panel, [data-scroll], .hud-tap';
+  const PANEL_SEL = '.panel, .modal, .battle-panel, [data-scroll], .hud-tap, .lg-overlay';
   // 是否有「面板式 UI」当前可见（非 3D 战斗界面）：
   // 任一 .screen（非 battle）/ 任意 .battle-panel（战利品/背包）处于显示态。
   function panelUIActive() {
@@ -193,6 +193,8 @@ export function createTouchControls(opts) {
     const scr = doc.querySelector('.screen:not(.hidden)[data-screen]');
     if (scr && scr.dataset.screen && scr.dataset.screen !== 'battle') return true;
     if (doc.querySelector('.battle-panel:not(.hidden)')) return true;
+    // 四区搜刮面板挂在 body 下，不属于 .battle-panel
+    if (doc.querySelector('.lg-overlay:not(.hidden)')) return true;
     return false;
   }
   const lookSens = () => LOOK_BASE * (input.touchLookSens || 1);

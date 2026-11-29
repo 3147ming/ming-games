@@ -10,24 +10,17 @@
  *   - 不改动传入的 save/loadout/stash，返回新对象。
  */
 
-import { ITEMS, WEAPONS, ARMORS, BACKPACKS, RIGS, MELEE, SHOP } from './config.js';
+import { ITEMS, WEAPONS, ARMORS, BACKPACKS, RIGS, MELEE, SHOP, EQUIP_SLOTS } from './config.js';
 import { resolveAmmoGrade, loadoutAmmoBoxes } from './ammo.js';
 
 /**
- * 槽位规则：与 ui.js 的 EQUIP_SLOTS.allowed 保持一致。
- * 这里复制一份而不是 import ui.js（ui.js 依赖 DOM，纯逻辑层不能引）。
- * 源码护栏会锁住两边一致，避免漂移。
+ * 槽位规则：直接派生自 config.js 的 EQUIP_SLOTS（唯一真值）。
+ * 旧版本在这里复制了一份列表，结果槽位一改就漂移；现在结构上不可能不一致。
  */
-export const SLOT_ALLOWED = Object.freeze({
-  primary: ['rifle', 'smg', 'carbine', 'lmg', 'dmr', 'battle', 'shotgun'],
-  secondary: ['smg', 'pdw', 'shotgun'],
-  sidearm: ['pistol', 'pdw'],
-  melee: ['knife', 'knife_heavy'],
-  helmet: ['helmet_lv2', 'helmet_lv3'],
-  armor: ['lv2', 'lv3'],
-  backpack: ['bp_lv1', 'bp_lv2', 'bp_lv3'],
-  rig: ['rig_lv1', 'rig_lv2'],
-});
+export const SLOT_ALLOWED = Object.freeze(EQUIP_SLOTS.reduce((map, s) => {
+  map[s.slot] = s.allowed;
+  return map;
+}, {}));
 
 /** 各槽位的 def 表（评分要读 value / level 等字段） */
 const DEFS = { ...WEAPONS, ...ARMORS, ...BACKPACKS, ...RIGS, ...MELEE, ...ITEMS };
@@ -113,8 +106,8 @@ export function applyPreset(current, preset = {}) {
 
 /** 三套快捷方案（游戏内按钮用；都是起步仓库就有的装备，点了必有反馈） */
 export const QUICK_PRESETS = Object.freeze([
-  { id: 'assault', name: '突击', desc: '步枪 + 二级甲，均衡推进', gear: { primary: 'rifle', sidearm: 'pistol', armor: 'lv2', melee: 'knife', rig: 'rig_lv1' } },
-  { id: 'stealth', name: '轻装', desc: '冲锋枪 + 轻甲，跑得更快', gear: { primary: 'smg', sidearm: 'pistol', armor: 'lv2', backpack: '', melee: 'knife' } },
+  { id: 'assault', name: '突击', desc: '步枪 + 二级甲，均衡推进', gear: { primary: 'rifle', secondary: 'pistol', armor: 'lv2', melee: 'knife', rig: 'rig_lv1' } },
+  { id: 'stealth', name: '轻装', desc: '冲锋枪 + 轻甲，跑得更快', gear: { primary: 'smg', secondary: 'pistol', armor: 'lv2', backpack: '', melee: 'knife' } },
   { id: 'heavy', name: '重装', desc: '机枪 + 高甲 + 大背包', gear: { primary: 'lmg', armor: 'lv3', helmet: 'helmet_lv3', backpack: 'bp_lv2' } },
 ]);
 

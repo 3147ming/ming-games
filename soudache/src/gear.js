@@ -21,7 +21,7 @@ import { loadoutAmmoValue } from './ammo.js';
  * 所以保费口径必须同步覆盖，否则会出现「掉了不赔、但也没算钱」的错位。
  */
 export function gearValue(lo = {}) {
-  let v = [lo.primary, lo.secondary, lo.sidearm]
+  let v = [lo.primary, lo.primary2, lo.secondary]
     .filter((id) => id && WEAPONS[id])
     .reduce((s, id) => s + WEAPONS[id].value, 0);
   for (const [slot, table] of [['melee', MELEE], ['backpack', BACKPACKS], ['rig', RIGS]]) {

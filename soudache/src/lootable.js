@@ -12,7 +12,7 @@ import {
   itemValue, totalValue, totalWeight, valuePerCell, rotateItemIn, splitStack,
   sortContainer, recommendDiscard, REASON_TEXT,
 } from './inventory.js';
-import { ITEMS, ENEMY_TYPES, CONTAINERS } from './config.js';
+import { ITEMS, ENEMY_TYPES, CONTAINERS, EQUIP_SLOTS } from './config.js';
 
 /** 失败原因别名（与开发指令书 FAILURE_REASON 对齐）。 */
 export const FAILURE_REASONS = PLACEMENT_REASON;
@@ -20,8 +20,9 @@ export const FAILURE_REASONS = PLACEMENT_REASON;
 /** 装备槽类型常量（文档 EquipmentSlot.slotType）。 */
 export const SLOT = {
   PRIMARY: 'primaryWeapon',
-  SECONDARY: 'secondaryWeapon',
-  SIDEARM: 'sidearm',
+  SECONDARY: 'secondaryWeapon', // 2026-11-29：第二主武器（loadout.primary2）
+  SIDEARM: 'sidearm',            // 2026-11-29：副武器手枪（loadout.secondary）
+  MELEE: 'melee',
   ARMOR: 'armor',
   HELMET: 'helmet',
   RIG: 'rig',
@@ -35,6 +36,7 @@ export const SLOT_ACCEPT = {
   [SLOT.PRIMARY]: ['weapon'],
   [SLOT.SECONDARY]: ['weapon'],
   [SLOT.SIDEARM]: ['weapon'],
+  [SLOT.MELEE]: ['melee'],
   [SLOT.ARMOR]: ['armor'],
   [SLOT.HELMET]: ['helmet'],
   [SLOT.RIG]: ['rig'],
@@ -62,8 +64,8 @@ export function makeSlot(type, opts = {}) {
 
 function SLOT_NAME(type) {
   return {
-    primaryWeapon: '主武器', secondaryWeapon: '副武器', sidearm: '手枪',
-    armor: '护甲', helmet: '头盔', rig: '胸挂', backpack: '背包',
+    primaryWeapon: '主武器', secondaryWeapon: '主武器 II', sidearm: '副武器', melee: '近战',
+    armor: '胸甲', helmet: '头盔', rig: '胸挂', backpack: '背包',
     pocket: '口袋', secureContainer: '安全容器',
   }[type] || type;
 }
@@ -305,16 +307,22 @@ function detachByUid(gear, entity, uid) {
  */
 export function makePlayerGear(inventory, loadout, extra = {}) {
   const slots = [];
-  const prim = ITEMS[loadout.primary];
-  if (prim) slots.push(makeSlot(SLOT.PRIMARY, { item: createItem(prim) }));
-  const sec = ITEMS[loadout.secondary];
-  if (sec) slots.push(makeSlot(SLOT.SECONDARY, { item: createItem(sec) }));
-  if (loadout.armor && loadout.armor !== 'none' && ITEMS[loadout.armor]) {
-    slots.push(makeSlot(SLOT.ARMOR, { item: createItem(ITEMS[loadout.armor]) }));
-  }
-  if (loadout.helmet && loadout.helmet !== 'none' && ITEMS[loadout.helmet]) {
-    slots.push(makeSlot(SLOT.HELMET, { item: createItem(ITEMS[loadout.helmet]) }));
-  }
+  const put = (type, id, name) => {
+    const def = id && id !== 'none' && ITEMS[id];
+    slots.push(makeSlot(type, { name, item: def ? createItem(def) : null }));
+  };
+  // 2026-11-29 四区面板：8 个槽全部建出来（含空槽），UI 才能显示「+ 空位」供拖放替换。
+  put(SLOT.PRIMARY, loadout.primary, '主武器');
+  put(SLOT.SECONDARY, loadout.primary2, '主武器 II');
+  put(SLOT.SIDEARM, loadout.secondary, '副武器');
+  put(SLOT.MELEE, loadout.melee, '近战');
+  put(SLOT.HELMET, loadout.helmet, '头盔');
+  put(SLOT.ARMOR, loadout.armor, '胸甲');
+  put(SLOT.RIG, loadout.rig, '胸挂');
+  put(SLOT.BACKPACK, loadout.backpack, '背包');
+  const slotOf = (t) => slots.find((s) => s.type === t);
+  if (slotOf(SLOT.RIG)) slotOf(SLOT.RIG).container = extra.rig || null;
+  if (slotOf(SLOT.BACKPACK)) slotOf(SLOT.BACKPACK).container = inventory || null;
   const containers = [];
   inventory.cid = 'backpack';
   inventory.kind = 'backpack';
@@ -377,9 +385,10 @@ export function quickPickup(entity, gear, uid) {
  * @param {string} slotType 槽位类型
  * @param {object} item 物品实例
  * @param {object} [entity] 来源实体（旧装备回去时放回这里，避免静默丢弃）
- * @returns {{ok:boolean, reason:string}}
+ * @param {object} [hooks] { onApplied(slotType,item) } —— 局内真换装同步战斗数值；失败则整体回滚
+ * @returns {{ok:boolean, reason:string, applied?:object}}
  */
-export function equipIntoSlot(gear, slotType, item, entity = null) {
+export function equipIntoSlot(gear, slotType, item, entity = null, hooks = null) {
   const slot = gear.slots.find((s) => s.type === slotType);
   if (!slot) return { ok: false, reason: FAILURE_REASONS.SLOT_NOT_ALLOWED };
   // 只读槽位 = 展示位（当前实际穿戴的装备）。局内换甲/换枪不改战斗数值，
@@ -412,6 +421,18 @@ export function equipIntoSlot(gear, slotType, item, entity = null) {
       return { ok: false, reason: FAILURE_REASONS.NOT_ENOUGH_SPACE };
     }
   }
+  if (hooks && typeof hooks.onApplied === 'function') {
+    const applied = hooks.onApplied(slotType, item);
+    if (!applied || applied.ok === false) {
+      restoreTransfer(snap);
+      return {
+        ok: false,
+        reason: (applied && applied.reason) || FAILURE_REASONS.NOT_ENOUGH_SPACE,
+        applied,
+      };
+    }
+    return { ok: true, reason: FAILURE_REASONS.OK, applied };
+  }
   return { ok: true, reason: FAILURE_REASONS.OK };
 }
 
@@ -419,9 +440,10 @@ export function equipIntoSlot(gear, slotType, item, entity = null) {
  * 卸下槽位物品并进玩家背包（或任意容器）。
  * @param {object} gear 玩家模型
  * @param {string} slotType 槽位类型
+ * @param {object} [hooks] { onRemoved(slotType) } —— 局内真换装回落「无」档
  * @returns {{ok:boolean, reason:string, item?:object}}
  */
-export function unequipSlot(gear, slotType) {
+export function unequipSlot(gear, slotType, hooks = null) {
   const slot = gear.slots.find((s) => s.type === slotType);
   if (!slot || !slot.item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
   const snap = snapshotTransfer(null, gear);
@@ -431,6 +453,13 @@ export function unequipSlot(gear, slotType) {
     if (fit) {
       if (!c.items.includes(item)) c.items.push(item);
       slot.item = null;
+      if (hooks && typeof hooks.onRemoved === 'function') {
+        const removed = hooks.onRemoved(slotType);
+        if (!removed || removed.ok === false) {
+          restoreTransfer(snap);
+          return { ok: false, reason: (removed && removed.reason) || FAILURE_REASONS.NOT_ENOUGH_SPACE };
+        }
+      }
       return { ok: true, reason: FAILURE_REASONS.OK, item };
     }
   }
@@ -574,9 +603,9 @@ export function transferItem(ctx, uid, action) {
   if (kind === 'equip') {
     const found = findItemInEntity(entity, uid) || findGearItem(gear, uid);
     if (!found) return fail(FAILURE_REASONS.UNKNOWN);
-    return equipIntoSlot(gear, action.sid, found.item, entity);
+    return equipIntoSlot(gear, action.sid, found.item, entity, action.hooks || null);
   }
-  if (kind === 'unequip') return unequipSlot(gear, action.sid);
+  if (kind === 'unequip') return unequipSlot(gear, action.sid, action.hooks || null);
   if (kind === 'quickStore') {
     const found = findGearItem(gear, uid);
     if (!found) return fail(FAILURE_REASONS.UNKNOWN);
@@ -739,15 +768,38 @@ export function previewPlacement(ctx, uid, toCid, x, y, rotated) {
   return { ok: true, reason: FAILURE_REASONS.OK, x, y, w, h };
 }
 
-/** 找出物品可装备的玩家空槽（Alt+左键用）。 */
-export function findEquipSlot(gear, item) {
+/** gear 槽位类型 → loadout 槽 id（allowed 真值在 config.EQUIP_SLOTS）。 */
+const SLOT_TO_LOADOUT = Object.freeze({
+  [SLOT.PRIMARY]: 'primary',
+  [SLOT.SECONDARY]: 'primary2',
+  [SLOT.SIDEARM]: 'secondary',
+  [SLOT.MELEE]: 'melee',
+  [SLOT.HELMET]: 'helmet',
+  [SLOT.ARMOR]: 'armor',
+  [SLOT.RIG]: 'rig',
+  [SLOT.BACKPACK]: 'backpack',
+});
+
+/** 该物品能否装进这个槽：先按唯一真值的 id 白名单，再兼容分类（测试造的假 def）。 */
+export function slotAccepts(slotType, item) {
+  if (!item || !slotType) return false;
+  const def = EQUIP_SLOTS.find((s) => s.slot === SLOT_TO_LOADOUT[slotType]);
+  if (def && def.allowed.includes(item.id)) return true;
+  const slot = { accepted: SLOT_ACCEPT[slotType] };
+  return Boolean(slot.accepted
+    && ((item.slots && item.slots.some((t) => slot.accepted.includes(t))) || slot.accepted.includes(item.category)));
+}
+
+/**
+ * 找出物品可装备的玩家槽位（Alt / 单击智能替换 / 拖拽共用）。
+ * 空槽优先；`replace` 为真时允许替换已占用的同类槽（2026-11-29 快速替换）。
+ */
+export function findEquipSlot(gear, item, opts = {}) {
   if (!item) return null;
-  for (const s of gear.slots || []) {
-    if (s.item) continue;
-    const okType = s.accepted
-      && ((item.slots && item.slots.some((t) => s.accepted.includes(t))) || s.accepted.includes(item.category));
-    if (okType) return s.type;
-  }
+  const candidates = (gear.slots || []).filter((s) => slotAccepts(s.type, item));
+  const empty = candidates.find((s) => !s.item);
+  if (empty) return empty.type;
+  if (opts.replace !== false && candidates.length) return candidates[0].type;
   return null;
 }
 

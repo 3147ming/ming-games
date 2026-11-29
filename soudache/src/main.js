@@ -31,6 +31,7 @@ import { splitCarried, SECURE_TIERS, DEFAULT_SECURE_TIER } from './secure.js';
 import { gearValue } from './gear.js';
 import * as Loot from './loot.js';
 import { makePlayerGear, containerFromType, entityContainers } from './lootable.js';
+import { applyLiveEquip, applyLiveUnequip } from './liveequip.js';
 import { Player, buildLoadoutItems } from './player.js';
 import { spawnEnemies, updateEnemyGrenades } from './enemy.js';
 import { decayTraces } from './perception.js';
@@ -197,7 +198,7 @@ if (touchMode) {
  */
 function updateTouchState() {
   if (!touchMode) return;
-  const panelOpen = ui.isBackpackOpen() || ui.isLootOpen();
+  const panelOpen = ui.isBackpackOpen() || ui.isLootOpen() || ui.isLootGridOpen();
   const portrait = !mqLandscape.matches;
   const showRotate = screen === 'battle' && portrait && !rotateDismissed;
   if (rotateOverlay) rotateOverlay.classList.toggle('hidden', !showRotate);
@@ -347,7 +348,7 @@ function toggleBackpack() {
     ui.closeBackpack();
     syncPointerLock();
   } else {
-    ui.openBackpack(world.player.inventory, world.player.weightLimit);
+    ui.openBackpack(world.player.inventory, world.player.weightLimit, world.player.gear);
     clearMovementKeys();
     syncPointerLock();
   }
@@ -651,7 +652,7 @@ function deploy() {
   }
   // W2：8 个槽位逐个扣仓（含手枪 / 匕首 / 背包 / 胸挂）。
   // 与 endRaid 的 gear 回仓列表严格一一对应 —— 扣了不还 = 玩家白送，还了不扣 = 白嫖。
-  for (const id of [lo.primary, lo.secondary, lo.sidearm]) {
+  for (const id of [lo.primary, lo.primary2, lo.secondary]) {
     if (id && WEAPONS[id]) consumeById(save.stash, id, 1);
   }
   for (const [slot, table] of [['melee', MELEE], ['backpack', BACKPACKS], ['rig', RIGS]]) {
@@ -932,8 +933,8 @@ function startRaid(seedInput, opts) {
   // 必须放在 defs 计算之前，否则武器状态会指向未改装的旧 def。
   applyWeaponMods(cfg, save);
   const lo = save.loadout;
-  // W2：三个武器槽 —— 主武器 / 副武器 / 手枪。顺序即快捷栏 1/2/3 的顺序（空槽自动跳过）。
-  const defs = [lo.primary, lo.secondary, lo.sidearm]
+  // 2026-11-29：三个武器槽 —— 主武器 / 主武器 II / 副武器（手枪）。顺序即快捷栏 1/2/3。
+  const defs = [lo.primary, lo.primary2, lo.secondary]
     .filter((id) => id && cfg.WEAPONS[id])
     .map((id) => cfg.WEAPONS[id]);
   const armorDef = cfg.ARMORS[lo.armor] || cfg.ARMORS.none;
@@ -945,8 +946,8 @@ function startRaid(seedInput, opts) {
   const finalDefs = defs.length ? defs : [cfg.WEAPONS.pistol];
   // P7：弹种与武器口径绑定。主/副槽各选各的；同一把枪重复装备时按槽位取，
   // 口径不符（例如把 SMG 放主武器却选了 5.56）自动回落该武器的标准弹。
-  // W2：手枪槽与副武器槽共用 `ammoSecondary`（两槽都是 9mm 家族，分两套配置只会让玩家多绕一步）。
-  const slotPicks = [lo.ammoPrimary, lo.ammoSecondary, lo.ammoSecondary];
+  // 两把主武器共用 `ammoPrimary`；副武器（手枪）用 `ammoSecondary`。
+  const slotPicks = [lo.ammoPrimary, lo.ammoPrimary, lo.ammoSecondary];
   const ammoIds = finalDefs.map((d, i) => {
     const list = ammoIdsForWeapon(d.id, cfg.WEAPONS);
     const picked = slotPicks[i];
@@ -961,6 +962,7 @@ function startRaid(seedInput, opts) {
     meleeDef,
     weaponDefs: finalDefs,
     ammoIds,
+    backpackGrid: backpackDef.grid,
     items: buildLoadoutItems(lo, cfg.ITEMS),
     playerCfg: cfg.PLAYER,
     itemCfg: cfg.ITEMS,
@@ -994,18 +996,13 @@ function startRaid(seedInput, opts) {
     createInventory(PLAYER.pocket.cols, PLAYER.pocket.rows, { name: '口袋', kind: 'pocket' }),
     createInventory(secureSize.cols, secureSize.rows, { name: '安全容器', kind: 'secure' }),
   ];
-  // 双栏界面的左侧「我的装备」：槽位只是当前穿戴的展示位，局内不可替换
-  // （换枪/换甲不改战斗数值，允许替换会造出"换了却没换"的假象）。
-  // ⚠ 只喂 makePlayerGear 支持的四种槽位（SLOT 枚举）。W2 新增的手枪/匕首/背包/胸挂
-  //   不在这里展示：它们的价值已经由 player.weight / 结算口径覆盖，再加一份会重复计入。
-  player.gear = makePlayerGear(player.inventory, {
-    primary: lo.primary, secondary: lo.secondary, armor: lo.armor, helmet: lo.helmet,
-  }, {
+  // 四区装备面板（2026-11-29）：8 个槽全部可替换，替换经 liveequip 同步真实战斗数值。
+  // ⚠ 不再设 readonly —— 那会让「拖上去换了却没生效」。失败由 transferItem 事务整体回滚。
+  player.gear = makePlayerGear(player.inventory, lo, {
     rig: player.extraContainers[0],
     pocket: player.extraContainers[1],
     secure: player.extraContainers[2],
   });
-  for (const s of player.gear.slots) s.readonly = true;
 
   // P5-C2 本地 AI 小队：在玩家身后编队位生成两名队友（与敌人同款纯逻辑 AI）。
   // P15：编成改为读存档（战前可选两席），旧档 squad=[] 时由 resolveSquadIds
@@ -1472,7 +1469,7 @@ function dropItem(uid) {
   spawnGroundItem(item, world.player.x, world.player.y);
   ui.toast(`已丢弃 ${item.name}（按 E 拾回）`);
   audio.ui(0.4);
-  ui.openBackpack(world.player.inventory, world.player.weightLimit);
+  ui.openBackpack(world.player.inventory, world.player.weightLimit, world.player.gear);
 }
 
 /* ============================ 每帧更新 ============================ */
@@ -2342,6 +2339,30 @@ const ui = createUI(uiRoot, {
       openContainer = null;
       syncPointerLock();
     }
+  },
+  // 真换装：把 gear.slots 的替换同步到 player.weapons / armorDef / 容器格区。
+  // 这里失败会让 transferItem 整体回滚，绝不会留下"面板换了、数值没换"。
+  'loot-equip-live': ({ slotType, item }) => {
+    if (!world || world.over || !item) return { ok: false, reason: 'unknown-item' };
+    const r = applyLiveEquip(world, slotType, item);
+    const g = world.player.gear;
+    if (r.ok && r.regrid === 'backpack' && g) {
+      const inv = world.player.inventory;
+      g.containers = (g.containers || []).map((c) => (c.cid === 'backpack' ? inv : c));
+      const slot = g.slots.find((s) => s.type === 'backpack');
+      if (slot) slot.container = inv;
+    }
+    if (r.ok && r.regrid === 'rig' && g) {
+      const inv = world.player.extraContainers[0];
+      g.containers = (g.containers || []).map((c) => (c.cid === 'rig' ? inv : c));
+      const slot = g.slots.find((s) => s.type === 'rig');
+      if (slot) slot.container = inv;
+    }
+    return r;
+  },
+  'loot-unequip-live': ({ slotType }) => {
+    if (!world || world.over) return { ok: false, reason: 'unknown-slot' };
+    return applyLiveUnequip(world, slotType);
   },
   'loot-discard': (data) => dropItem(data.uid),
   'backpack-close': () => {

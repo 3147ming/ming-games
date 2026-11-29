@@ -5,6 +5,7 @@ import { EXTRACT_TUNING } from './extract.js';
 import { drawGlyph } from './glyphs.js';
 import { drawHudIcon, itemIconEl, prefetchItemIcons } from './icon-bitmap.js';
 import { QUICK_PRESETS } from './quickloadout.js';
+import { EQUIP_SLOTS } from './config.js';
 
 // M-03：拉闸点即使到点开放也仍是"条件未满足"，不能画成绿色误导玩家。
 const extractReady = (ex) => Boolean(ex && ex.open) && (!ex.requiresSwitch || ex.switchPulledAt != null);
@@ -99,6 +100,7 @@ import {
 } from './ammo.js';
 // P18：双栏搜刮界面（独立 DOM 控制器），与仓库/背包旧网格互不干扰。
 import { createLootUI } from './lootui.js';
+import { renderFourPane } from './loot-equip-panel.js';
 import { CREDITS, CREDITS_NOTE } from './icons.js';
 // P22：玩家压制暗角强度（纯函数，数值在 COMBAT.playerSuppression）
 import { suppressionVignette } from './suppression.js';
@@ -702,6 +704,7 @@ export function createUI(root, handlers, opts) {
         <button class="icon-btn" data-action="backpack-close">×</button>
       </header>
       <div class="bp-stats" data-role="backpack-stats"></div>
+      <div class="lg-eq-host" data-role="bp-equip"></div>
       <div class="grid small" data-role="backpack-grid"></div>
       <footer><span class="hint" data-role="backpack-info"></span></footer>
     </div>
@@ -762,23 +765,7 @@ export function createUI(root, handlers, opts) {
   let pendingConfirm = null;
   let longPressTimer = 0;
   const CONFIRM_ACTIONS = new Set(['buy', 'sell', 'sell-all', 'buy-listing', 'list-item']);
-  /**
-   * 8 个装备槽（W2）。
-   * 顺序按「先枪后甲再装具」的穿戴直觉排，而不是按数据字段名的字母序 ——
-   * 玩家从上往下扫一眼就能确认"这一局带什么"。
-   * `allowed` 是拖放/点选落槽的合法 id 白名单，越界一律拒绝（equipToSlot 会 toast 说明）。
-   */
-  const EQUIP_SLOTS = [
-    { slot: 'primary', label: '主武器', allowed: ['rifle', 'smg', 'carbine', 'lmg', 'dmr', 'battle', 'shotgun'] },
-    { slot: 'secondary', label: '副武器', allowed: ['smg', 'pdw', 'shotgun'] },
-    { slot: 'sidearm', label: '手枪', allowed: ['pistol', 'pdw'] },
-    { slot: 'melee', label: '匕首', allowed: ['knife', 'knife_heavy'] },
-    { slot: 'helmet', label: '头盔', allowed: ['helmet_lv2', 'helmet_lv3'] },
-    { slot: 'armor', label: '护甲', allowed: ['lv2', 'lv3'] },
-    { slot: 'backpack', label: '背包', allowed: ['bp_lv1', 'bp_lv2', 'bp_lv3'] },
-    { slot: 'rig', label: '胸挂', allowed: ['rig_lv1', 'rig_lv2'] },
-  ];
-
+  // 槽位唯一真值在 config.js（EQUIP_SLOTS）；2026-11-29 起 UI / 一键配装 / 面板共用它。
   /** 槽位 id → 展示名（负重/etc. 提示里复用，避免各处再写一份）。 */
   const SLOT_LABEL = EQUIP_SLOTS.reduce((acc, s) => { acc[s.slot] = s.label; return acc; }, {});
 
@@ -950,6 +937,15 @@ export function createUI(root, handlers, opts) {
       else if (handlers['loot-sound']) handlers['loot-sound'](kind);
     },
     onChange() { if (handlers['loot-change']) handlers['loot-change'](); },
+    // 真换装：world 在 main 手里，UI 只把 (槽位, 物品) 转交，失败的回滚在 lootable 事务里。
+    onEquip(slotType, item) {
+      if (handlers['loot-equip-live']) return handlers['loot-equip-live']({ slotType, item });
+      return { ok: true };
+    },
+    onUnequip(slotType) {
+      if (handlers['loot-unequip-live']) return handlers['loot-unequip-live']({ slotType });
+      return { ok: true };
+    },
     onDiscard(uid, item) { if (handlers['loot-discard']) handlers['loot-discard']({ uid, item }); },
     onClose() { if (handlers['loot-close']) handlers['loot-close'](); },
   });
@@ -1325,20 +1321,24 @@ export function createUI(root, handlers, opts) {
       { value: 'shotgun', label: WEAPONS.shotgun.name, icon: 'wpn_rifle', color: DF.rarity.gold },
     ], lo.primary || '', 'primary', (o) => o.label, (o) => o.value && countIn(save, o.value) < 1);
 
-    optionGroup('副武器', [
+    // 2026-11-29：第二主武器（与主武器同口径白名单），快捷栏 2。
+    optionGroup('主武器 II', [
       { value: '', label: '不带', icon: 'bolt' },
+      { value: 'rifle', label: WEAPONS.rifle.name, icon: 'wpn_rifle', color: DF.accent },
       { value: 'smg', label: WEAPONS.smg.name, icon: 'wpn_smg', color: DF.rarity.blue },
-      { value: 'pdw', label: WEAPONS.pdw.name, icon: 'wpn_smg', color: DF.rarity.purple },
+      { value: 'carbine', label: WEAPONS.carbine.name, icon: 'wpn_rifle', color: DF.rarity.purple },
+      { value: 'lmg', label: WEAPONS.lmg.name, icon: 'wpn_rifle', color: DF.rarity.gold },
+      { value: 'dmr', label: WEAPONS.dmr.name, icon: 'wpn_rifle', color: DF.rarity.purple },
+      { value: 'battle', label: WEAPONS.battle.name, icon: 'wpn_rifle', color: DF.rarity.blue },
       { value: 'shotgun', label: WEAPONS.shotgun.name, icon: 'wpn_rifle', color: DF.rarity.gold },
-    ], lo.secondary || '', 'secondary', (o) => o.label, (o) => o.value && countIn(save, o.value) < 1);
+    ], lo.primary2 || '', 'primary2', (o) => o.label, (o) => o.value && countIn(save, o.value) < 1);
 
-    // W2：手枪独立成槽（快捷栏 3）。手枪是"主/副都打空之后还留着一发"的保险，
-    // 与副武器分槽之后不会再出现"带了两把枪、其实第二把是手枪"这种糊涂配置。
-    optionGroup('手枪', [
+    // 副武器 = 手枪（旧 sidearm 已并入这个槽，快捷栏 3）。
+    optionGroup('副武器', [
       { value: '', label: '不带', icon: 'bolt' },
       { value: 'pistol', label: WEAPONS.pistol.name, icon: 'wpn_pistol', color: DF.rarity.white },
       { value: 'pdw', label: WEAPONS.pdw.name, icon: 'wpn_smg', color: DF.rarity.purple },
-    ], lo.sidearm || '', 'sidearm', (o) => o.label, (o) => o.value && countIn(save, o.value) < 1);
+    ], lo.secondary || '', 'secondary', (o) => o.label, (o) => o.value && countIn(save, o.value) < 1);
 
     // W2：匕首。静默手段 —— 不消耗弹药、不把整张图的人引过来（见 combat.meleeAttack）。
     optionGroup('匕首', [
@@ -1613,8 +1613,8 @@ export function createUI(root, handlers, opts) {
   function estimateWeight(lo, save) {
     let base = 0;
     if (lo.primary && WEAPONS[lo.primary]) base += WEAPONS[lo.primary].weight;
+    if (lo.primary2 && WEAPONS[lo.primary2]) base += WEAPONS[lo.primary2].weight;
     if (lo.secondary && WEAPONS[lo.secondary]) base += WEAPONS[lo.secondary].weight;
-    if (lo.sidearm && WEAPONS[lo.sidearm]) base += WEAPONS[lo.sidearm].weight;
     // W2 装具：匕首 / 背包 / 胸挂的自重同样计入「装备合计」（局内 Player.weight 用同一份口径）。
     if (lo.melee && MELEE[lo.melee]) base += MELEE[lo.melee].weight;
     if (lo.backpack && BACKPACKS[lo.backpack]) base += BACKPACKS[lo.backpack].weight;
@@ -1643,8 +1643,8 @@ export function createUI(root, handlers, opts) {
   function validateLoadout(save) {
     const lo = save.loadout;
     const problems = [];
-    // W2：三把枪都能独立满足「至少带一件武器」，手枪不再是副武器的影子。
-    const weapons = [lo.primary, lo.secondary, lo.sidearm].filter((id) => id && WEAPONS[id]);
+    // 三把枪（主武器 / 主武器 II / 副武器手枪）任一带一把即可出战。
+    const weapons = [lo.primary, lo.primary2, lo.secondary].filter((id) => id && WEAPONS[id]);
     if (!weapons.length) problems.push('至少要带一把武器（仓库里没有可用武器时会提示）');
     for (const id of weapons) {
       if (countIn(save, id) < 1) problems.push(`仓库中没有 ${WEAPONS[id].name}，请先去商店购买`);
@@ -2276,12 +2276,37 @@ export function createUI(root, handlers, opts) {
    * 打开战斗内背包面板。
    * @param {object} inventory 背包
    * @param {number} [weightLimit] 负重上限（随护甲变化，由 player.weightLimit 传入）
+   * @param {object} [gear] 身上装备（player.gear），提供时渲染同款四区面板
    * @returns {void}
    */
-  function openBackpack(inventory, weightLimit = PLAYER.weightLimit) {
+  function openBackpack(inventory, weightLimit = PLAYER.weightLimit, gear = null) {
     const host = q('backpack');
     backpackInv = inventory;
     renderGrid(q('backpack-grid'), inventory, null);
+    // 2026-11-29：与搜刮面板同一套四区视图（01 武器 / 02 防护 / 03 胸挂 / 04 背包）。
+    const eqHost = q('bp-equip');
+    if (eqHost) {
+      if (gear) {
+        renderFourPane(eqHost, {
+          slots: gear.slots || [],
+          slotNode: (s) => {
+            const n = el('div', `lg-slot${s.item ? ' filled' : ''}`);
+            n.dataset.sid = s.type;
+            n.dataset.side = 'dst';
+            n.appendChild(el('div', 'lg-slot-name', s.name || s.type));
+            n.appendChild(el('div', `lg-slot-item${s.item ? '' : ' empty'}`,
+              s.item ? s.item.name : '— 空 —'));
+            return n;
+          },
+          rigInv: (gear.containers || []).find((c) => c.cid === 'rig') || null,
+          mode: 'backpack',
+          gridNode: q('backpack-grid'),
+          backpackId: (gear.slots || []).find((s) => s.type === 'backpack')?.item?.id,
+        });
+      } else {
+        eqHost.innerHTML = '';
+      }
+    }
     const w = totalWeight(inventory);
     const over = w > weightLimit;
     // 页脚把"超重"翻译成玩家能感知的后果。
@@ -2714,8 +2739,8 @@ export function createUI(root, handlers, opts) {
           return true;
         }
         const slotLabel = {
-          primary: '主武器', secondary: '副手', sidearm: '手枪', melee: '匕首',
-          helmet: '头盔', armor: '护甲', backpack: '背包', rig: '胸挂', ammo: '弹药',
+          primary: '主武器', primary2: '主武器 II', secondary: '副武器', melee: '近战',
+          helmet: '头盔', armor: '胸甲', backpack: '背包', rig: '胸挂', ammo: '弹药',
         };
         const rows = plan.lines.map((l) => `${slotLabel[l.slot] || l.slot}：${l.label} ×${l.qty} · ${money(l.unitPrice * l.qty)}`);
         const miss = (plan.missing || []).map((m) => `${slotLabel[m.slot] || m.slot}（${m.reason}）`);

@@ -81,10 +81,10 @@ export function normalizeCareer(raw) {
 export function defaultLoadout() {
   return {
     primary: 'rifle',
-    // W2：副武器槽不再收手枪（手枪有独立槽位）。旧档的 `secondary:'pistol'`
-    // 由 loadSave 迁移到 sidearm，见那里的注释。
-    secondary: '',
-    sidearm: 'pistol',
+    // 2026-11-29 四区面板：两把主武器（primary / primary2）+ 副武器（手枪，secondary）。
+    // 旧 `sidearm` 字段只在 loadSave 里只读迁移一次，新档不再写入。
+    primary2: '',
+    secondary: 'pistol',
     melee: 'knife',
     backpack: 'none',
     rig: 'rig_lv1',
@@ -257,6 +257,16 @@ export function loadSave() {
       loadout.melee = 'knife';
       loadout.rig = 'rig_lv1';
       loadout.backpack = 'none';
+    }
+    // 2026-11-29：旧 sidearm → 新「副武器」secondary；旧 secondary（smg/pdw/shotgun）
+    // → 新增主武器2。判据是 primary2 字段不存在，只跑一次；旧字段只迁移不保留。
+    if (rawLo.primary2 === undefined) {
+      const oldSecondary = loadout.secondary;
+      const isPistol = (id) => id === 'pistol' || id === 'pdw';
+      loadout.primary2 = oldSecondary && WEAPONS[oldSecondary] && !isPistol(oldSecondary)
+        ? oldSecondary : '';
+      loadout.secondary = loadout.sidearm || oldSecondary || 'pistol';
+      delete loadout.sidearm;
     }
     normalizeLoadoutAmmo(loadout, WEAPONS);
     const save = {

@@ -126,7 +126,9 @@ export class Player {
     this.staminaCooldown = 0;
     this.exhausted = false; // 体力耗尽后的疲惫状态（锁冲刺 + 移速下降）
 
-    this.inventory = createInventory(PLAYER.backpack.cols, PLAYER.backpack.rows);
+    // 2026-11-29：背包格区按装备的背包等级展开；缺省仍是 PLAYER.backpack（旧档逐位不变）。
+    const bg = opts.backpackGrid || PLAYER.backpack;
+    this.inventory = createInventory(bg.cols, bg.rows);
     // P18：胸挂 / 口袋 / 安全容器是主背包之外的并行格位容器。
     // 关键铁律：所有聚合读取（负重/估值/换弹/医疗/丢弃/结算带出）都必须经 containers，
     // 否则放进额外容器的物品会"凭空消失"或"白嫖重量"。默认空数组时行为与旧版逐位一致。

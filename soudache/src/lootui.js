@@ -25,9 +25,11 @@ import {
 import {
   transferItem, previewPlacement, findEquipSlot, entityContainers,
   entityValue, gearValue, gearWeight, REASON_TEXT as LOOT_REASON_TEXT,
-  findItemInEntity, findGearItem,
+  findItemInEntity, findGearItem, slotAccepts,
 } from './lootable.js';
 import { RARITY } from './config.js';
+// 四区装备面板：搜刮右栏与战斗背包共用同一份「上身装备」视图
+import { renderFourPane } from './loot-equip-panel.js';
 // 方向键挑物：几何规则单独放纯逻辑层，单测锁死"大件不会被跳过"
 import { pickByDirection } from './lootnav.js';
 
@@ -45,7 +47,7 @@ function money(n) { return `¥${Math.round(n).toLocaleString('en-US')}`; }
 /**
  * 创建双栏搜刮 UI。
  * @param {HTMLElement} host 挂载容器（ui-root 下的一个新节点）
- * @param {object} hooks { toast(msg,type), sound(kind), onChange(), onDiscard(uid,item), onClose() }
+ * @param {object} hooks { toast(msg,type), sound(kind), onChange(), onDiscard(uid,item), onClose(), onEquip(slotType,item) }
  * @returns {object} 控制器
  */
 export function createLootUI(host, hooks = {}) {
@@ -76,7 +78,8 @@ export function createLootUI(host, hooks = {}) {
             <span class="lg-col-title">我的装备与背包</span>
             <div class="lg-tabs" data-role="lg-dst-tabs"></div>
           </div>
-          <div class="lg-slots" data-role="lg-dst-slots"></div>
+          <div class="lg-slots hidden" data-role="lg-dst-slots"></div>
+          <div class="lg-eq-host" data-role="lg-eq-host"></div>
           <div class="lg-grid-scroll"><div class="lg-grid" data-role="lg-dst-grid" data-cid=""></div></div>
           <div class="lg-col-foot lg-foot-actions">
             <span data-role="lg-dst-foot"></span>
@@ -89,7 +92,8 @@ export function createLootUI(host, hooks = {}) {
       </div>
       <footer class="lg-hint">
         <span><b>↑↓←→</b> 选择 · <b>Enter</b> 拾取/入库 · <b>Tab</b> 换栏</span>
-        <span><b>F</b> 装备 · <b>Shift+Enter</b> 拆分</span>
+        <span><b>F</b> 装备 · <b>V</b> 换更优 · <b>右键</b> 装备菜单</span>
+        <span><b>单击装备</b> 智能替换 · <b>拖到槽</b> 精确替换</span>
         <span><b>Ctrl+左键</b> 快速转移 · <b>双击</b> 快速拾取</span>
         <span><b>R</b> 旋转 · <b>T</b> 整理 · <b>Delete</b> 丢弃 · <b>Esc</b> 关闭</span>
       </footer>
@@ -114,6 +118,7 @@ export function createLootUI(host, hooks = {}) {
   let suppressClick = false; // 拖拽结束后浏览器补发的 click 必须吞掉
   let lastFail = { reason: '', t: 0 };
   let dialogKind = null;
+  let clickTimer = 0; // 单击智能替换延后执行，给双击快速拾取留出判定窗口
 
   const isTextInput = () => {
     const a = document.activeElement;
@@ -139,7 +144,14 @@ export function createLootUI(host, hooks = {}) {
     if (!ctx || (!uid && action.kind !== 'sort' && action.kind !== 'takeAll')) {
       return { ok: false, reason: 'UNKNOWN' };
     }
-    const r = transferItem(ctx, uid, action);
+    // 真换装：只有装备动作需要把战斗数值同步交给 main（它才持有 world）。
+    // onApplied 失败时 equipIntoSlot 会整体回滚，UI 不会呈现"换了却没生效"。
+    const runAction = action.kind === 'equip'
+      ? { ...action, hooks: { onApplied: (sid, item) => (hooks.onEquip ? hooks.onEquip(sid, item) : { ok: true }) } }
+      : action.kind === 'unequip'
+        ? { ...action, hooks: { onRemoved: (sid) => (hooks.onUnequip ? hooks.onUnequip(sid) : { ok: true }) } }
+        : action;
+    const r = transferItem(ctx, uid, runAction);
     if (r.ok) {
       sound(action.kind === 'equip' || action.kind === 'quickPickup' ? 'pickup' : 'ui');
       changed();
@@ -346,6 +358,33 @@ export function createLootUI(host, hooks = {}) {
     for (const s of slots) host.appendChild(slotNode(s, side));
   }
 
+  /** 四区装备面板：01 武器 / 02 防护 / 03 胸挂格区 / 04 背包（下方原网格） */
+  function renderPlayerEquip() {
+    const host = q('lg-eq-host');
+    if (!host || !ctx) return;
+    const rigInv = (ctx.gear.containers || []).find((c) => c.cid === 'rig') || null;
+    const rigGrid = el('div', 'lg-grid lg-eq-grid');
+    rigGrid.dataset.role = 'lg-eq-rig-grid';
+    rigGrid.dataset.cid = 'rig';
+    rigGrid.style.setProperty('--cols', rigInv ? rigInv.cols : 3);
+    rigGrid.style.setProperty('--rows', rigInv ? rigInv.rows : 1);
+    const overlay = el('div', 'lg-previews');
+    overlay.dataset.role = 'lg-previews';
+    rigGrid.appendChild(overlay);
+    if (rigInv) {
+      for (const it of rigInv.items) {
+        if (it.col >= 0 && it.row >= 0) rigGrid.appendChild(itemNode(it, 'dst', 'rig'));
+      }
+    }
+    renderFourPane(host, {
+      slots: ctx.gear.slots || [],
+      slotNode: (s) => slotNode(s, 'dst'),
+      rigInv,
+      gridNode: rigGrid,
+      mode: 'loot',
+    });
+  }
+
   function renderStats() {
     const sv = q('lg-src-value');
     const dv = q('lg-dst-value');
@@ -370,7 +409,7 @@ export function createLootUI(host, hooks = {}) {
     renderTabs('src');
     renderTabs('dst');
     renderSlots('src');
-    renderSlots('dst');
+    renderPlayerEquip();
     renderGrid('src');
     renderGrid('dst');
     renderStats();
@@ -458,6 +497,7 @@ export function createLootUI(host, hooks = {}) {
   }
 
   function clearPreview() {
+    for (const n of root.querySelectorAll('.lg-slot.drop-hover')) n.classList.remove('drop-hover');
     for (const side of ['src', 'dst']) {
       const p = gridOf(side).querySelector('[data-role="lg-previews"]');
       if (p) p.innerHTML = '';
@@ -468,7 +508,17 @@ export function createLootUI(host, hooks = {}) {
   function hoverPreview(ev) {
     clearPreview();
     if (!drag || !drag.active) return;
-    const grid = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.lg-grid');
+    const at = document.elementFromPoint(ev.clientX, ev.clientY);
+    // 四区装备槽是合法落点：拖到武器/防护卡上直接替换（同规则校验，失败不动手）
+    const slotNode = at?.closest?.('.lg-slot[data-sid][data-side="dst"]');
+    if (slotNode) {
+      const it = (findItemByUid(drag.uid) || {}).item;
+      const ok = Boolean(it && slotAccepts(slotNode.dataset.sid, it));
+      slotNode.classList.add('drop-hover');
+      drag.preview = { slot: slotNode.dataset.sid, ok };
+      return;
+    }
+    const grid = at?.closest?.('.lg-grid');
     if (!grid) return;
     const r = grid.getBoundingClientRect();
     const cw = r.width / Number(grid.style.getPropertyValue('--cols') || 1);
@@ -501,9 +551,14 @@ export function createLootUI(host, hooks = {}) {
       window.setTimeout(() => { suppressClick = false; }, 0);
     }
     if (d.active && d.preview) {
-      const { cid, x, y } = d.preview;
-      if (x >= 0 && y >= 0) {
-        act(d.uid, { kind: 'move', toCid: cid, x, y, rotated: d.rotated });
+      if (d.preview.slot) {
+        if (d.preview.ok) act(d.uid, { kind: 'equip', sid: d.preview.slot });
+        else fail({ reason: 'SLOT_NOT_ALLOWED' });
+      } else {
+        const { cid, x, y } = d.preview;
+        if (x >= 0 && y >= 0) {
+          act(d.uid, { kind: 'move', toCid: cid, x, y, rotated: d.rotated });
+        }
       }
     }
   }
@@ -568,6 +623,53 @@ export function createLootUI(host, hooks = {}) {
     no.addEventListener('click', closeDialog);
     btns.appendChild(yes);
     btns.appendChild(no);
+    card.appendChild(btns);
+    d.appendChild(card);
+    d.classList.remove('hidden');
+  }
+
+  /** 快速替换：只换真正更优的；旧装由 equipIntoSlot 自动归位，放不下整体回滚 */
+  function bestEquip(uid) {
+    if (!ctx) return;
+    const f = uid ? findItemByUid(uid) : null;
+    if (!f) { toast('先选中一件装备'); return; }
+    const sid = findEquipSlot(ctx.gear, f.item, { replace: true });
+    if (!sid) { toast('这件物品没有可用的装备槽', 'warn'); sound('error'); return; }
+    const slot = (ctx.gear.slots || []).find((s) => s.type === sid);
+    if (slot && slot.item && itemValue(slot.item) >= itemValue(f.item)) {
+      toast('当前槽位装备更优，无需替换');
+      return;
+    }
+    window.clearTimeout(clickTimer);
+    act(f.item.uid, { kind: 'equip', sid });
+  }
+
+  /** 右键装备物品：装备 / 丢弃 / 取消（非装备仍走原丢弃确认框） */
+  function openEquipMenu(it) {
+    dialogKind = 'equip-menu';
+    const d = q('lg-dialog');
+    d.innerHTML = '';
+    const card = el('div', 'lg-dialog-card');
+    card.appendChild(el('div', 'lg-dialog-title', it.name));
+    const sid = findEquipSlot(ctx.gear, it, { replace: true });
+    const slot = (ctx.gear.slots || []).find((s) => s.type === sid);
+    card.appendChild(el('div', 'lg-dialog-sub', slot && slot.item
+      ? `替换 ${slot.name}：${slot.item.name}（${money(itemValue(slot.item))}）→ ${it.name}（${money(itemValue(it))}）`
+      : `装备到 ${slot ? slot.name : '空槽'} · 旧装自动归位`));
+    const btns = el('div', 'lg-dialog-btns');
+    const eqBtn = el('button', 'lg-btn primary', '一键换装');
+    eqBtn.addEventListener('click', () => { closeDialog(); act(it.uid, { kind: 'equip', sid }); });
+    const dropBtn = el('button', 'lg-btn danger', '丢弃');
+    dropBtn.addEventListener('click', () => {
+      closeDialog();
+      if (hooks.onDiscard) hooks.onDiscard(it.uid, it);
+      render();
+    });
+    const cancel = el('button', 'lg-btn', '取消');
+    cancel.addEventListener('click', closeDialog);
+    btns.appendChild(eqBtn);
+    btns.appendChild(dropBtn);
+    btns.appendChild(cancel);
     card.appendChild(btns);
     d.appendChild(card);
     d.classList.remove('hidden');
@@ -639,11 +741,31 @@ export function createLootUI(host, hooks = {}) {
       else fail({ reason: 'SLOT_NOT_ALLOWED' });
       return;
     }
+    // 单击已装备的槽位物品 → 卸下（进背包/胸挂），战斗数值同步回落
+    if (node.dataset.cid === '__slot__') {
+      const slot = (ctx.gear.slots || []).find((s) => s.type === node.dataset.sid);
+      if (slot && slot.item) act(slot.item.uid, { kind: 'unequip', sid: slot.type });
+      return;
+    }
+    // 单击装备类物品 → 智能替换（空槽优先，占用则同槽替换）。
+    // 延后 220ms 让双击快速拾取仍然生效；双击时会 clearTimeout。
+    const found = findItemByUid(uid);
+    const equipSid = found && findEquipSlot(ctx.gear, found.item, { replace: true });
+    if (equipSid) {
+      window.clearTimeout(clickTimer);
+      clickTimer = window.setTimeout(() => {
+        if (open && ctx) act(uid, { kind: 'equip', sid: equipSid });
+      }, 220);
+      selected = uid;
+      render();
+      return;
+    }
     selected = uid;
     render();
   });
 
   root.addEventListener('dblclick', (ev) => {
+    window.clearTimeout(clickTimer); // 双击优先：取消单击智能替换，保持原有"快速拾取"手感
     const node = ev.target.closest('.lg-item');
     if (!node || !open || dialogKind) return;
     const uid = node.dataset.uid;
@@ -668,7 +790,9 @@ export function createLootUI(host, hooks = {}) {
     const node = ev.target.closest('.lg-item');
     if (!node) return;
     const f = findItemByUid(node.dataset.uid);
-    if (f) openDiscard(f.item);
+    if (!f) return;
+    if (findEquipSlot(ctx.gear, f.item, { replace: true })) openEquipMenu(f.item);
+    else openDiscard(f.item);
   });
 
   /** 全部拾取（原子：任一放不下则整体不动） */
@@ -763,6 +887,12 @@ export function createLootUI(host, hooks = {}) {
         const sid = findEquipSlot(ctx.gear, f.item);
         if (sid) { kbFocus = true; act(selected, { kind: 'equip', sid }); }
         else fail({ reason: 'SLOT_NOT_ALLOWED' });
+        return true;
+      }
+      case 'v': {
+        // 快速替换：选中装备 → 只在更优时换上（右键菜单也提供同一入口）
+        ev.preventDefault();
+        bestEquip(selected);
         return true;
       }
       case 'r': {
