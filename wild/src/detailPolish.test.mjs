@@ -124,3 +124,12 @@ test('商店锁定控件为独立兄弟按钮，键盘可达', () => {
   assert.match(css, /\.ws-good-wrap \{ position: relative/, '缺容器样式');
   assert.match(css, /\.ws-good:disabled \{ cursor: default; border-color:/, '禁用态仍靠整体降透明度');
 });
+
+test('gen-sw.mjs 路径基于脚本位置推导，无硬编码作者本机路径', () => {
+  const gen = read('tools/gen-sw.mjs');
+  assert.doesNotMatch(gen, /D:[\/\\]Projects/i, '仍有硬编码 Windows 作者路径');
+  assert.match(gen, /fileURLToPath\(import\.meta\.url\)/, '未用 import.meta.url 推导路径');
+  assert.match(gen, /path\.join\(ROOT, 'tools', 'sw-template\.js'\)/, '模板路径未基于 ROOT');
+  assert.match(gen, /process\.argv\.slice\(2\)/, '不支持只重建指定游戏');
+  assert.match(gen, /statSync\(dirPath\)\.isDirectory\(\)/, '缺目录存在性检查');
+});
