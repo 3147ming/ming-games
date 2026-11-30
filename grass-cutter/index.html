@@ -5,8 +5,8 @@
 <!-- mg-firstpaint --><style>html{background-color:#1a1a2e;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
-<title>传统割草游戏 · 战场原型</title>
-    <meta name="description" content="传统割草 —— 俯视角割草生存，升级武器，清屏快感。">
+<title>传统割草游戏 · 3D 水墨战场</title>
+    <meta name="description" content="传统割草 —— 真 3D 水墨战场割草，百人同屏、三兵种、无双乱舞与流派构筑，清屏快感。">
     <meta name="theme-color" content="#1a1a2e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23161c24'/%3E%3Cpath d='M9 23 L16 7 L23 23' stroke='%23d8a13a' stroke-width='2.4' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./shared/tokens.css" />
@@ -30,21 +30,23 @@
 </style>
 </head>
 <body>
-  <canvas id="stage" role="main"></canvas>
+  <canvas id="stage" role="main" tabindex="0"></canvas>
 
   <!-- 触屏操作层（第 3 批 P0-1）。默认 hidden，只有粗指针设备由 main.js 打开；
        手指动作被翻译成**已有的键码**，所以 controller/playerCombat 一行都不用改。 -->
   <div id="touch" class="touch" hidden>
     <div class="t-stick" id="t-stick"><i class="t-knob"></i></div>
     <div class="t-btns">
-      <button aria-label="技能" type="button" class="t-b" data-code="KeyN">攻</button>
-      <button aria-label="重置" type="button" class="t-b" data-code="KeyR">重</button>
-      <button aria-label="冲刺" type="button" class="t-b" data-code="ShiftLeft">闪</button>
-      <button type="button" class="t-b" data-code="Space">跳</button>
-      <button type="button" class="t-b" data-code="KeyQ">武1</button>
-      <button type="button" class="t-b" data-code="KeyE">武2</button>
-      <button type="button" class="t-b" data-code="Tab">无双</button>
-      <button type="button" class="t-b" data-code="KeyF">防</button>
+      <button aria-label="轻攻击" type="button" class="t-b" data-code="KeyN">攻</button>
+      <button aria-label="重攻击（按住蓄力）" type="button" class="t-b" data-code="KeyR">重</button>
+      <button aria-label="闪避" type="button" class="t-b" data-code="ShiftLeft">闪</button>
+      <button aria-label="跳跃" type="button" class="t-b" data-code="Space">跳</button>
+      <button aria-label="武艺一" type="button" class="t-b" data-code="KeyQ">武1</button>
+      <button aria-label="武艺二" type="button" class="t-b" data-code="KeyE">武2</button>
+      <button aria-label="无双乱舞" type="button" class="t-b" data-code="Tab">无双</button>
+      <button aria-label="防御（按住）" type="button" class="t-b" data-code="KeyF">防</button>
+      <!-- 卸势：桌面是鼠标右键，触屏用虚拟码 Parry 走 ACTIONS.parry 的按下沿 -->
+      <button aria-label="卸势" type="button" class="t-b t-b-parry" data-code="Parry">卸</button>
     </div>
   </div>
 
@@ -58,14 +60,15 @@
 
   <div aria-live="polite" class="hint" id="hint">
     <span class="hint-look" id="hint-look">点击画面锁定鼠标（或按住左键拖动转视角）</span> ·
-    <span aria-live="polite" class="hint-key">WASD</span> 移动 ·
-    <span aria-live="polite" class="hint-key">空格</span> 跳跃 ·
-    <span aria-live="polite" class="hint-key">Shift</span> 闪避 ·
-    <span aria-live="polite" class="hint-key">N/左键</span> 轻攻击 ·
-    <span aria-live="polite" class="hint-key">C/右键</span> 重攻击（按住蓄力）·
-    <span aria-live="polite" class="hint-key">F2</span> 招式表 ·
-    <span aria-live="polite" class="hint-key">F3</span> 面板 ·
-    <span aria-live="polite" class="hint-key">F5</span> 敌人状态环
+    <span class="hint-key">WASD</span> 移动 ·
+    <span class="hint-key">空格</span> 跳跃 ·
+    <span class="hint-key">Shift</span> 闪避 ·
+    <span class="hint-key">N/左键</span> 轻攻击 ·
+    <span class="hint-key">R/C</span> 重攻击（按住蓄力）·
+    <span class="hint-key">右键</span> 卸势 ·
+    <span class="hint-key">F2</span> 招式表 ·
+    <span class="hint-key">F3</span> 面板 ·
+    <span class="hint-key">F5</span> 敌人状态环
   </div>
 
   <div class="reticle" aria-hidden="true"></div>
@@ -95,19 +98,13 @@
   }
   </script>
 
-  <script type="module" src="./src/main.js">
-// 页面可见性变化时暂停/恢复游戏循环（避免后台继续消耗资源）
-document.addEventListener('visibilitychange', function() {
-  if (document.hidden) {
-    // 暂停逻辑：停止 requestAnimationFrame / setInterval
-    if (typeof pauseGame === 'function') pauseGame();
-  } else {
-    // 恢复逻辑：重新开始游戏循环
-    if (typeof resumeGame === 'function') resumeGame();
-  }
-});
+  <!-- 页面可见性/卸载的暂停清理统一在 src/main.js 内处理。
+       旧版本曾在此模块标签体内内联 visibilitychange 逻辑，
+       但带 src 的 script 会忽略标签内容 —— 那段暂停/恢复函数从来没执行过，
+       是死代码（切后台能暂停靠的是 main.js，切回来不恢复也源于此）。 -->
+  <script type="module" src="./src/main.js"></script>
 
-
+  <script>
 // 页面卸载时清理游戏循环（避免后台继续消耗资源）
 window.addEventListener('pagehide', function() {
   try {
