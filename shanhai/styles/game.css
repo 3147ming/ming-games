@@ -97,7 +97,13 @@ ul, ol {
 
 .app {
   width: min(100%, 480px);
-  min-height: 100svh;
+  /* 一屏定死，别让整页跟着手指晃：
+     390×844 这类矮屏上，纸卷 + 关卡列 + 底注 加起来约 919px，会多出 75px 可滚。
+     多出来的那一点点最难受 —— 手指在关卡列上滑动，整页跟着弹。
+     改法：壳层锁定视口高度，把滚动权交给中间的关卡列（它本来就是列表）。 */
+  height: 100svh;
+  height: 100dvh;
+  overflow: hidden;
   margin: 0 auto;
   padding:
     max(var(--mg-sp-3), env(safe-area-inset-top, 0px))
@@ -180,7 +186,19 @@ ul, ol {
   flex-direction: column;
   gap: var(--mg-sp-3);
   min-width: 0;
+  /* 壳层锁定高度后，这里是唯一可滚的区域；min-height:0 是关键，
+     否则 flex 子项默认 min-height:auto 会把自身撑到内容高，overflow 不生效。 */
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 2px;
+  /* 移动端不显示滚动条（桌面端 Chromium 会画一条竖线，把纸卷边缘切掉）；
+     改用底部渐隐表示"下面还有一卷"，比一条灰条干净。 */
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
 }
+.layout::-webkit-scrollbar { display: none; }
 
 .battle {
   display: flex;

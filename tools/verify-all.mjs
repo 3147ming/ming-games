@@ -42,6 +42,11 @@ console.log(`=== 1/3 静态门禁（target=${TARGET}） ===`);
 run('部署写目标门禁', 'tools/check-deploy.mjs', []);
 run('quiz 产物一致性（产物/部署包/SW/dist）', 'quiz/.build/build.js', ['--check']);
 run('三形态产物完整性', 'tools/check-artifacts.mjs', []);
+run('设计令牌副本一致性（12 份 ./shared 副本）', 'tools/sync-tokens.mjs', ['--check']);
+run('交互细节层覆盖（单文件游戏）', 'tools/inject-ui-detail.mjs', ['--check']);
+run('head 元信息（theme-color / color-scheme / description）', 'tools/head-meta.mjs', ['--check']);
+run('首帧底色（防白闪）', 'tools/first-paint.mjs', ['--check']);
+run('沙盒版入口资源路径（同源复用 circuit-lab）', 'tools/fix-lab-sandbox.mjs', ['--check']);
 
 if (UNIT) {
   console.log('\n=== 2/3 单元测试 ===');

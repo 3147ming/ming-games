@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#0a1420;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#0a1420">
 <meta name="description" content="方块消消 BRICK —— 经典打砖块，多球、加宽、激光道具，关卡递进。">
 <title>方块消消 · BRICK</title>
@@ -35,9 +37,6 @@ canvas{display:block;width:100%;height:100%}
 .msg{text-align:center;min-height:18px;font-size:11px;margin:6px 0;color:var(--dim)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<script>window.MG_DETAIL_POLISH={"accent":"#e0594b"};</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -85,7 +84,7 @@ function buildLevel(){
 function serveBall(){balls=[{x:pad.x+pad.w/2,y:pad.y-4,vx:(Math.random()*2-1)*2.6,vy:-4.4,r:5,stuck:true}]}
 function start(dailyFlag){
   daily=!!dailyFlag;score=0;level=1;lives=3;wideT=0;laserT=0;pad.w=80;parts=[];lasers=[];
-  S.runs++;save();buildLevel();serveBall();running=true;paused=false;HUD();
+  S.runs++;save();buildLevel();serveBall();running=true;paused=false;pauseDrawn=false;HUD();
   $('overlay').hidden=true;loop();
 }
 function spawnParts(x,y,color,n){for(var i=0;i<n;i++)parts.push({x:x,y:y,vx:(Math.random()*2-1)*3,vy:(Math.random()*2-1)*3,life:1,color:color})}
@@ -137,15 +136,30 @@ function step(){
   if(!bricks.length){level++;S.level=Math.max(S.level,level);if(score>S.best){S.best=score}save();buildLevel();serveBall()}
   if(score>S.best){S.best=score}
 }
-function loop(){if(!running)return;step();draw();raf=requestAnimationFrame(loop)}
+function loop(){if(!running)return;raf=requestAnimationFrame(loop);if(paused){if(!pauseDrawn){draw();drawPause();pauseDrawn=true}return}pauseDrawn=false;step();draw()}
+/* 暂停：砖块是固定步长推进的，切后台时 rAF 停住本身就"冻"住了玩法；
+   缺的是"回来时不知道发生了什么" —— 所以补一张画布内的暂停卡，点一下就走。 */
+var pauseDrawn=false;
+function drawPause(){
+  ctx.save();
+  ctx.fillStyle='rgba(8,18,28,.76)';ctx.fillRect(0,0,W_,H_);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillStyle='#e6f0fa';ctx.font='700 22px system-ui,-apple-system,"PingFang SC",sans-serif';
+  ctx.fillText('已暂停',W_/2,H_/2-10);
+  ctx.fillStyle='rgba(230,240,250,.66)';ctx.font='13px system-ui,-apple-system,"PingFang SC",sans-serif';
+  ctx.fillText('点一下继续',W_/2,H_/2+20);
+  ctx.restore();
+}
+function resume(){if(!paused)return;paused=false}
+document.addEventListener('visibilitychange',function(){if(document.hidden&&running&&!paused){paused=true}});
 function gameOver(){running=false;cancelAnimationFrame(raf);if(score>S.best){S.best=score;save()}save();
   $('ov-title').textContent='游戏结束';$('ov-text').textContent='得分 '+score+' · 到达第 '+level+' 关'+(daily?' · 每日关卡':'');$('ov-btn').textContent='再来一局';$('overlay').hidden=false;HUD()}
 function launch(){if(!running)return;balls.forEach(function(b){if(b.stuck){b.stuck=false}})}
 // 输入
 function moveTo(clientX){var r=cv.getBoundingClientRect();pad.x=(clientX-r.left)/r.width*W-pad.w/2}
 cv.addEventListener('pointermove',function(e){if(running)moveTo(e.clientX)});
-cv.addEventListener('pointerdown',function(e){if(!running)return;moveTo(e.clientX);launch()});
-window.addEventListener('keydown',function(e){if(!running)return;if(e.key==='ArrowLeft')pad.x-=22;if(e.key==='ArrowRight')pad.x+=22;if(e.code==='Space'){e.preventDefault();launch()}});
+cv.addEventListener('pointerdown',function(e){if(!running)return;if(paused){resume();return}moveTo(e.clientX);launch()});
+window.addEventListener('keydown',function(e){if(!running)return;if(paused){if(e.code==='Space'||e.key==='Escape'){e.preventDefault();resume()}return}if(e.key==='ArrowLeft')pad.x-=22;if(e.key==='ArrowRight')pad.x+=22;if(e.code==='Space'){e.preventDefault();launch()}});
 $('ov-btn').addEventListener('click',function(){$('ov-btn').textContent='开始游戏';hideHow();start($('ov-btn').getAttribute('data-daily')==='1')});
 /* 玩法三条只在"首次进入"这张标题卡上出现；结束/每日确认时收起来，回到短文案。 */
 function hideHow(){var h=$('ov-how');if(h)h.hidden=true}

@@ -1,22 +1,29 @@
-<!-- P1 同源入口：逻辑复用 ../circuit-lab/，构建期由 P2 重写为 ../lab/ -->
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<link rel="stylesheet" href="shared/tokens.css">
-  <meta charset="UTF-8">
+<!-- P1 同源入口：逻辑复用 ../circuit-lab/，资源引用全部指回该目录；构建期由 P2 重写为 ../lab/ -->
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../circuit-lab/shared/tokens.css">
+<!-- mg-firstpaint --><style>html{background-color:#0d1117;overscroll-behavior:none}body{overscroll-behavior:none}</style>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>电路实验模拟器</title>
+  <title>电路实验 · 沙盒版</title>
   <meta name="description" content="网页版数字电路与模拟电路实验模拟器：面包板搭电路、仿真、测量与实验报告。">
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0d1117">
   <!-- 内联图标，避免浏览器额外请求 /favicon.ico 产生 404 噪音 -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e1e28'/%3E%3Crect x='10.5' y='10.5' width='11' height='11' rx='2' fill='none' stroke='%23f2a93b' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='1.4' fill='%23f2a93b'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/main.css">
-<link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="../circuit-lab/css/main.css">
+<link rel="manifest" href="../circuit-lab/manifest.json">
+  <style>
+    /* 「沙盒版」角标：同一套逻辑的第二张卡，标题上必须一眼看出是哪一版 */
+    .brand-tag{display:inline-block;margin-left:8px;padding:1px 7px 2px;vertical-align:2px;
+      font-style:normal;font-size:11px;font-weight:700;letter-spacing:.06em;
+      color:#f2a93b;background:rgba(242,169,59,.12);border:1px solid rgba(242,169,59,.34);border-radius:999px}
+  </style>
 </head>
 <body>
   <!-- 顶部标题栏：应用名 + 配置导入导出入口 -->
   <header class="topbar" role="banner">
-<link rel="stylesheet" href="shared/tokens.css">
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <rect x="9" y="9" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"></rect>
@@ -25,8 +32,8 @@
               stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"></path>
       </svg>
       <div class="brand-text">
-        <h1 class="brand-title">电路实验模拟器</h1>
-        <p class="brand-sub">CIRCUIT LAB SIMULATOR</p>
+        <h1 class="brand-title">电路实验模拟器<em class="brand-tag">沙盒版</em></h1>
+        <p class="brand-sub">CIRCUIT LAB · SANDBOX</p>
       </div>
     </div>
 
@@ -310,7 +317,7 @@
     <button class="keys-tip-close" type="button" id="keys-tip-close" aria-label="关闭提示" aria-live="polite">×</button>
   </div>
 
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="../circuit-lab/js/app.js"></script>
 
   <script>
     // 经典脚本兜底：file:// 下 ES 模块会被 CORS 拦截，此时给出明确指引而不是白屏
@@ -372,12 +379,6 @@ window.addEventListener('unhandledrejection', function(e) {
 </script>
 
 <!-- PWA：Service Worker（离线可用 / 可安装到主屏） -->
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', function () {
-    navigator.serviceWorker.register('sw.js').catch(function () { /* 离线能力不可用不影响游戏 */ });
-  });
-}
-</script>
+
 </body>
 </html>

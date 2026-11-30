@@ -1,15 +1,26 @@
 /* ==========================================================================
-   ming-games 共用设计 token（v1）
+   ming-games 共用设计令牌 · v3
    --------------------------------------------------------------------------
-   目的：让 11 款游戏看起来像"同一个系列"，而不是 11 个各自为政的作品。
+   目的：让 30+ 款游戏看起来像"同一个系列"，而不是 30 个各自为政的作品。
 
-   ★ 边界（非常重要）：
-     · 这里**只有中性参数** —— 圆角 / 阴影 / 间距 / 字阶 / 动效时长与缓动 / 层级。
-     · **主色一律不进这里**：每个游戏保留自己的气质（荒野的墨金、霓虹的赛博、
-       纸上迷城的旧纸、夜班便利店的深夜蓝……）。统一的是"尺度感"，不是"颜色"。
-     · 引入方式：每个游戏在自己的 tokens / styles.css 顶部 @import 或直接粘贴，
-       然后用 var(--mg-*) 替换散落的裸值。**不要一次性全局替换**，
-       按"先新游戏、后老游戏"的顺序逐款迁移，每款迁移后跑一次回归。
+   ★ 三个层次，边界不要混：
+     ① 尺度层（圆角 / 阴影 / 间距 / 字阶 / 动效 / 层级）—— 只有中性参数。
+        **主色一律不进这里**：每个游戏保留自己的气质（荒野的墨金、霓虹的赛博、
+        纸上迷城的旧纸、夜班便利店的深夜蓝……）。统一的是"尺度感"，不是"颜色"。
+     ② 品牌层（--mg-gold / --mg-green …）—— 只给跨游戏共用的通用组件
+        （.mg-btn / .mg-panel / 排行榜 / 奖杯）用，单个游戏仍可用自己的 --ac 覆盖。
+     ③ 交互细节层（文件末尾）—— 只做手感与可访问性兜底，不碰布局。任何游戏
+        自己写的样式都在本文件之后加载，想覆盖这里的任何一条都行。
+
+   ★ 一份文件多处部署（2026-12-01 起）：
+     根 shared/tokens.css 是唯一真源；下列目录里各有一份**逐字节相同**的副本
+     （构建时整目录复制，游戏用 ./shared/tokens.css 相对引用）：
+       wild / grass-cutter / night-shift / one-card / shanhai / paper-maze /
+       pixel-runner / soudache / zhaoyun / neon-rhythm / circuit-lab / brain-gym
+     改完根文件请执行 `node tools/sync-tokens.mjs` 同步副本，别手改副本。
+
+   ★ classic 单文件产物必须自包含：本文件内容会被原样内联进 index.html 的
+     <style>，因此这里不能出现任何外部资源引用（@import / url() 图片）。
 
    用法示例：
      .panel { border-radius: var(--mg-r-md); box-shadow: var(--mg-shadow-md); }
@@ -17,25 +28,29 @@
    ========================================================================== */
 
 :root {
-  /* ─────────── 圆角：四档，不再出现 2/3/5/6/7/9/11/13/14/18px 这些零散值 ───────────
-     现状普查（8 款共 14+ 种取值），统一为：
+  /* ─────────── 圆角：五档，不再出现 2/3/5/6/7/9/11/13/14/18px 这些零散值 ───────────
        xs  4px  小徽标 / 标签 / 色块
        sm  8px  输入框 / 小按钮 / 单元格
        md 12px  卡片 / 面板 / 主要按钮
        lg 18px  弹层 / 大容器
+       xl 26px  整屏标题卡
        pill     胶囊（角标 / 开关 / 进度条）                                     */
   --mg-r-xs: 4px;
   --mg-r-sm: 8px;
   --mg-r-md: 12px;
   --mg-r-lg: 18px;
+  --mg-r-xl: 26px;
   --mg-r-pill: 999px;
 
   /* ─────────── 阴影：三档 + 内阴影 ───────────
-     只分"贴地 / 浮起 / 弹层"三层，不再各写各的模糊半径与透明度。 */
+     只分"贴地 / 浮起 / 弹层"三层，不再各写各的模糊半径与透明度。
+     --mg-shadow-1/2 是早期别名，保留以免老样式断掉。 */
   --mg-shadow-sm: 0 2px 8px rgba(0, 0, 0, .24);
   --mg-shadow-md: 0 6px 20px rgba(0, 0, 0, .32);
   --mg-shadow-lg: 0 16px 48px rgba(0, 0, 0, .48);
   --mg-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, .06);
+  --mg-shadow-1: var(--mg-shadow-sm);
+  --mg-shadow-2: 0 10px 34px rgba(0, 0, 0, .42);
 
   /* ─────────── 间距：4px 基准的八档（只用到 sm/md/lg/xl 就够） ─────────── */
   --mg-sp-1: 4px;
@@ -101,21 +116,80 @@
   --mg-z-boot: 900;
 }
 
-/* ─────────── 全局兜底：减弱动效 ───────────
-   凡是引入本 token 的游戏，自动获得这条兜底；
-   各游戏仍可追加自己特有的动画选择器。 */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    /* 关键技巧：把时长 token 本身降为 0，
-       这样所有用 var(--mg-t-*) 的地方自动失效，不必逐条列选择器。 */
-    --mg-t-fast: 1ms;
-    --mg-t-base: 1ms;
-    --mg-t-slow: 1ms;
-    --mg-t-slower: 1ms;
-  }
+/* ==========================================================================
+   品牌层：系列通用色（只服务通用组件，不劫持各游戏主色）
+   ========================================================================== */
+:root {
+  --mg-font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --mg-bg: #14121f;
+  --mg-surface: rgba(20, 18, 32, .82);
+  --mg-surface-2: rgba(38, 34, 58, .9);
+  --mg-line: rgba(255, 255, 255, .14);
+  --mg-text: #f4f1ea;
+  --mg-text-dim: rgba(244, 241, 234, .68);
+  --mg-text-mute: rgba(244, 241, 234, .42);
+
+  --mg-gold: #f3c14b;
+  --mg-gold-2: #ffdf8e;
+  --mg-green: #6fd48b;
+  --mg-blue: #5fa8ff;
+  --mg-red: #ff6b6b;
+  --mg-purple: #a97bff;
+
+  --mg-q-common: #cfd4dc;
+  --mg-q-good: #5ec97a;
+  --mg-q-rare: #4f9dff;
+  --mg-q-epic: #b072ff;
+  --mg-q-legend: #ff9f3a;
+
+  /* 刘海 / 挖孔 / 手势条：用 padding 而不是 height 吃掉，避免内容被压 */
+  --mg-safe-b: env(safe-area-inset-bottom, 0px);
+  --mg-safe-t: env(safe-area-inset-top, 0px);
+  --mg-safe-l: env(safe-area-inset-left, 0px);
+  --mg-safe-r: env(safe-area-inset-right, 0px);
 }
 
-/* ─────────── 通用工具类（可选，用不上就别引）─────────── */
+/* ==========================================================================
+   通用组件
+   ========================================================================== */
+.mg-btn {
+  font-family: var(--mg-font, inherit);
+  border: 0;
+  border-radius: var(--mg-r-md, 12px);
+  padding: 11px 20px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #1d1726;
+  background: linear-gradient(180deg, var(--mg-gold-2, #ffdf8e), var(--mg-gold, #f3c14b));
+  box-shadow: var(--mg-shadow-1, 0 2px 10px rgba(0, 0, 0, .28)), inset 0 -2px 0 rgba(0, 0, 0, .16);
+  cursor: pointer;
+  transition: transform .12s ease, filter .12s ease;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.mg-btn:hover { filter: brightness(1.06); }
+.mg-btn:active { transform: translateY(1px) scale(.985); }
+.mg-btn[disabled] { filter: grayscale(.7) brightness(.7); cursor: not-allowed; }
+
+.mg-btn--ghost {
+  background: rgba(255, 255, 255, .08);
+  color: var(--mg-text, #f4f1ea);
+  box-shadow: inset 0 0 0 1px var(--mg-line, rgba(255, 255, 255, .14));
+}
+
+.mg-panel {
+  background: var(--mg-surface, rgba(20, 18, 32, .82));
+  border: 1px solid var(--mg-line, rgba(255, 255, 255, .14));
+  border-radius: var(--mg-r-lg, 18px);
+  box-shadow: var(--mg-shadow-2, 0 10px 34px rgba(0, 0, 0, .42));
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+/* 只给读屏软件看的文本 */
 .mg-sr-only {
   position: absolute;
   width: 1px; height: 1px;
@@ -128,9 +202,7 @@
 
 /* 触控热区扩展：视觉尺寸不变，点击区域撑到 --mg-tap。
    适合小图标（关闭按钮、角标、翻页箭头）。 */
-.mg-tap-target {
-  position: relative;
-}
+.mg-tap-target { position: relative; }
 .mg-tap-target::after {
   content: '';
   position: absolute;
@@ -140,4 +212,69 @@
   transform: translate(-50%, -50%);
   min-width: 100%;
   min-height: 100%;
+}
+
+/* ==========================================================================
+   交互细节层（v3 · 2026-12-01）
+   --------------------------------------------------------------------------
+   只做"手感与可访问性"的兜底，不碰布局、不碰主色，所以可以一次覆盖全站。
+
+   为什么放在全局：
+     · tap-highlight / touch-action 是浏览器默认行为，逐款写必然漏；
+     · tabular-nums 是"数字一跳整行跟着抖"的根因，而界面里到处是分数与计时；
+     · 站点里 30 款游戏没有一条键盘焦点样式，Tab 过去完全看不到落点。
+   ========================================================================== */
+
+/* ① 移动端点按不再闪一块灰蓝高亮（安卓 Chrome / 微信内置浏览器都会闪） */
+*, *::before, *::after { -webkit-tap-highlight-color: transparent; }
+
+/* ② iOS 横屏 / 放大字号时文字不要被系统二次放大，破坏固定版式 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* ③ 可点元素不参与双击缩放判定：连点两下按钮不会把整页放大，同时去掉 300ms 点击延迟 */
+button, [role="button"], summary, label[for], a[href] { touch-action: manipulation; }
+
+/* ④ 长按按钮不弹「选择 / 拷贝」菜单；拖图片不拖出半透明鬼影 */
+button, [role="button"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+img, svg, canvas { -webkit-user-drag: none; }
+
+/* ⑤ 分数、计时、金币一律等宽数字：数值变化时字宽不变，整行不会左右跳 */
+body { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* ⑥ 键盘焦点兜底：只有键盘操作（Tab）才画环，鼠标点按不出现，不干扰原有设计 */
+:focus-visible { outline: 2px solid var(--mg-gold, #f3c14b); outline-offset: 2px; }
+/* 焦点环落在圆形 / 胶囊按钮上时别画成方块 */
+:focus-visible:is(.mg-btn, [class*="pill"], [class*="round"]) { outline-offset: 3px; border-radius: inherit; }
+
+/* ⑦ 选中文本用系列金，不用系统默认蓝（截图与分享时更统一） */
+::selection { background: rgba(243, 193, 75, .32); color: inherit; }
+
+/* ⑧ 桌面端滚动条收细：默认 15px 灰条会把窄面板压出横向滚动 */
+@supports (scrollbar-width: thin) {
+  * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .3); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ==========================================================================
+   减弱动效
+   --------------------------------------------------------------------------
+   两层保险：① 直接把时长 token 降到 1ms —— 所有 var(--mg-t-*) 自动失效，
+   不必逐条列选择器；② 再冻结一切 CSS 动画/过渡，覆盖没走 token 的老代码。
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mg-t-fast: 1ms;
+    --mg-t-base: 1ms;
+    --mg-t-slow: 1ms;
+    --mg-t-slower: 1ms;
+  }
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+  }
 }

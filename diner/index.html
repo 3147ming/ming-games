@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#1a0f12;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#1a0f12">
 <meta name="description" content="深夜食堂 MIDNIGHT —— 完整模拟经营：顾客点餐、备料烹饪、摆盘上菜、星级评分。">
 <title>深夜食堂 · MIDNIGHT</title>
@@ -72,11 +74,18 @@ img{max-width:100%;height:auto}
 .overlay[hidden]{display:none}.overlay .inner{width:min(100%,390px);background:linear-gradient(180deg,#3a1c1f,#1a0f12);border:1px solid var(--line);border-radius:18px;padding:22px;text-align:center}
 .overlay h2{margin:0 0 10px;color:var(--ac);letter-spacing:.1em;font-size:19px}
 .overlay p{font-size:12px;color:var(--dim);line-height:1.9}
+/* 矮屏（375×667）收紧一档：原来刚好一屏多 20px，滚动条一出现整页就跟着手指弹。
+   只压上下留白，不动卡片内边距 —— 里面是食材格，缩内边距会让图挤到边线。 */
+@media (max-height:720px){
+  .head{margin-bottom:6px}
+  .bar{margin-bottom:6px}
+  .card{margin-bottom:6px}
+  .steps{margin:0 0 6px}
+  .msgtxt{margin:0 0 6px}
+  .controls{margin-top:6px}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<script>window.MG_DETAIL_POLISH={"accent":"#d98a4b"};</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div class="wrap">

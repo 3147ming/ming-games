@@ -2034,3 +2034,19 @@ html, body {
 @media (max-width: 760px) {
   .throw-hud { left: 10px; bottom: 18px; width: 124px; }
 }
+
+/* mg-detail:begin */
+/* 交互细节兜底（与 shared/tokens.css 的"交互细节层"同源，勿单独改这里） */
+*,*::before,*::after{-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button,[role="button"],summary,label[for],a[href]{touch-action:manipulation}
+button,[role="button"]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img,svg,canvas{-webkit-user-drag:none}
+body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+:focus-visible{outline:2px solid #f3c14b;outline-offset:2px}
+::selection{background:rgba(243,193,75,.32);color:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(128,128,128,.32);border-radius:999px}
+::-webkit-scrollbar-corner{background:transparent}
+/* mg-detail:end */

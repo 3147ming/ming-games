@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#2A1740;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#2A1740">
 <meta name="description" content="影弓对决 —— 站桩拉弓，抛物线射箭，五章百波，能力三选一与四槽装备。">
 <title>影弓对决 · SHADOW ARCHER</title>
@@ -120,10 +122,22 @@ h1,h2,h3,p{margin:0}
   .chcard{min-width:150px}
   .hero{order:1;padding:0}
 }
+/* mg-detail:begin */
+/* 交互细节兜底（与 shared/tokens.css 的"交互细节层"同源，勿单独改这里） */
+*,*::before,*::after{-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button,[role="button"],summary,label[for],a[href]{touch-action:manipulation}
+button,[role="button"]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img,svg,canvas{-webkit-user-drag:none}
+body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+:focus-visible{outline:2px solid #f3c14b;outline-offset:2px}
+::selection{background:rgba(243,193,75,.32);color:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(128,128,128,.32);border-radius:999px}
+::-webkit-scrollbar-corner{background:transparent}
+/* mg-detail:end */
 </style>
-<script>window.MG_DETAIL_POLISH={"accent":"#e0a13a"};</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div id="stage">

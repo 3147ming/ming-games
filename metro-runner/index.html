@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#0b1420;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#0b1420">
 <meta name="description" content="地铁跑酷 METRO RUSH —— 2.5D 透视三轨跑酷：切轨、跳跃、滑铲，躲列车、收金币。">
 <title>地铁跑酷 · METRO RUSH</title>
@@ -41,9 +43,6 @@ canvas{display:block;width:100%;height:100%}
 .keyhint span{font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:3px 7px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<script>window.MG_DETAIL_POLISH={"accent":"#e0434f"};</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div class="wrap">
@@ -639,6 +638,13 @@ function roundRect(x, y, w, h, r) {
 
 $('ovBtn').addEventListener('click', function () { $('overlay').hidden = true; paused = false; $('btn-pause').textContent = '暂停'; newGame(); });
 $('btn-pause').addEventListener('click', function () { if (!G || G.over) return; paused = !paused; this.textContent = paused ? '继续' : '暂停'; if (!paused) lastT = performance.now(); });
+/* 切后台自动暂停：跑酷是"手在轨道上"的游戏，回来时车已经开出去几十米，
+   dt 钳制只能保证不瞬移，保证不了玩家还接得上；直接置暂停，按钮同步成「继续」。 */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden || !G || G.over || paused) return;
+  paused = true;
+  $('btn-pause').textContent = '继续';
+});
 $('btn-info').addEventListener('click', function () { $('info').hidden = false });
 $('infoClose').addEventListener('click', function () { $('info').hidden = true });
 window.addEventListener('keydown', function (e) {

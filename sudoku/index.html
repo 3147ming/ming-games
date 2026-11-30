@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#f4eddf;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="light" />
 <meta name="theme-color" content="#f4eddf">
 <meta name="description" content="数独速递 —— 4×4 / 6×6 / 9×9 三级数独，计时挑战、提示与每日一题。">
 <title>数独速递 · SUDOKU</title>
@@ -21,7 +23,12 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(120% 90% at 5
 .tabs{display:flex;gap:6px;justify-content:center;margin-bottom:10px;flex-wrap:wrap}
 .tab{border:1px solid var(--line);border-radius:999px;padding:6px 14px;background:rgba(255,252,244,.7);color:var(--dim);font:inherit;font-size:12px;cursor:pointer;min-height:36px}
 .tab.on{border-color:var(--ac);color:var(--ac);background:rgba(46,125,91,.12)}
-.board{display:grid;gap:2px;background:var(--line);border:2px solid #b8a888;border-radius:10px;padding:2px;margin:0 auto;width:min(100%,460px);aspect-ratio:1;box-shadow:0 6px 20px rgba(90,70,40,.12)}
+.board{display:grid;gap:2px;background:var(--line);border:2px solid #b8a888;border-radius:10px;padding:2px;margin:0 auto;
+  /* 方形棋盘的高度=宽度，所以矮屏（375×667 这类）上它会顶出去：
+     用可用高度反推上限，保证「标题 + 棋盘 + 数字键 + 按钮」正好一屏，
+     不用滚动也不需要把键盘挤掉。上限仍是 460，大屏表现不变。 */
+  width:min(100%,460px,calc(100dvh - 415px));
+  min-width:220px;aspect-ratio:1;box-shadow:0 6px 20px rgba(90,70,40,.12)}
 .cell{background:var(--cell);border:none;color:var(--ac);font:inherit;font-size:clamp(16px,5vw,24px);font-weight:600;display:flex;align-items:center;justify-content:center;cursor:pointer;min-width:0;min-height:0;padding:0;position:relative}
 .cell.given{color:#2b241a;background:var(--given);font-weight:700}
 .cell.sel{background:rgba(46,125,91,.2);outline:2px solid var(--ac);outline-offset:-2px;z-index:1}
@@ -51,9 +58,6 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(120% 90% at 5
 .done h2{margin:0 0 12px;color:var(--ac);letter-spacing:.1em}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<script>window.MG_DETAIL_POLISH={"light":true,"accent":"#2f7d6e"};window.__DP_LIGHT__=1;</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div class="wrap">

@@ -2,7 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#0E1626;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="color-scheme" content="dark" />
 <meta name="theme-color" content="#0E1626">
 <meta name="description" content="雪国军团 —— 白天收割建造，夜里守住主城，六天六夜一关的 Roguelike 塔防。">
 <title>雪国军团 · SNOW LEGION</title>
@@ -173,9 +175,6 @@ canvas{transition:opacity .22s linear}
   font:inherit;font-size:clamp(10px,1.5vmin,13px);cursor:pointer;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<script>window.MG_DETAIL_POLISH={"accent":"#7fb0e0"};</script>
-  <link rel="stylesheet" href="../shared/detail-polish.css">
-  <script src="../shared/detail-polish.js" defer></script>
 </head>
 <body>
 <div id="stage">
@@ -1412,8 +1411,16 @@ var curLevel = 0;
 /* 标题层是唯一使用 .title-wrap（不再吃 .center 的居中布局）的覆盖层，直接靠 ov 的 flex 排。
    booting：标题层开启时隐藏画布 —— 否则满屏画布会在四周露出 OG 蓝边，与插画冷调打架。 */
 el('stage').classList.add('booting');
-function hideAll() { ['ov-title', 'ov-skill', 'ov-end', 'ov-pause'].forEach(function (id) { el(id).classList.remove('on'); }); el('stage').classList.remove('booting'); }
-function showOnly(id) { hideAll(); el(id).classList.add('on'); if (id === 'ov-title') el('stage').classList.add('booting'); }
+function hideAll() { ['ov-title', 'ov-skill', 'ov-end', 'ov-pause'].forEach(function (id) { el(id).classList.remove('on'); }); el('stage').classList.remove('booting'); var ev = el('events'); if (ev) ev.style.display = ''; }
+function showOnly(id) {
+  hideAll(); el(id).classList.add('on');
+  if (id === 'ov-title') el('stage').classList.add('booting');
+  /* 暂停 / 结算时把「天降异宝」这类事件条收起来。
+     它 z-index:6 高于暂停遮罩，会浮在暂停卡上方，而且按钮仍可点 ——
+     暂停中点一下「拿去」等于白捡一次事件奖励。 */
+  var ev = el('events');
+  if (ev) ev.style.display = (id === 'ov-pause' || id === 'ov-end') ? 'none' : '';
+}
 
 function renderLevels() {
   var box = el('level-list'); box.innerHTML = '';
@@ -1477,6 +1484,14 @@ function openPause() {
     '<br>主城 ' + fmt(L.cityHp) + '/' + fmt(L.cityMax) + ' · 击杀 ' + L.kills + ' · 金币 ' + fmt(L.coins);
   showOnly('ov-pause');
 }
+
+/* 切到后台（接电话 / 切标签 / 锁屏）自动进暂停面板。
+ * 主循环虽然已经把 dt 钳在 50ms，不会出现"回来一帧被秒"，但玩家回来面对的是一个
+ * 还在跑、自己却不知道打到第几波的战场 —— 直接给暂停面板，读得懂、也能接着走。 */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) return;
+  if (L && !UI.paused && L.phase !== 'win' && L.phase !== 'lose') openPause();
+});
 
 el('btn-start').onclick = function () { startLevel(curLevel); };
 el('btn-reset').onclick = function () {

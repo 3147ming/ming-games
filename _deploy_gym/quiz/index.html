@@ -4,7 +4,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- mg-firstpaint --><style>html{background-color:#f3eefe;overscroll-behavior:none}body{overscroll-behavior:none}</style>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
 <meta name="theme-color" content="#7c5cff">
 <meta name="description" content="知识问答 · 百词斩式分类刷题，支持离线使用与添加到主屏幕。">
 <title>知识问答 · 百词斩式刷题</title>
@@ -506,6 +508,22 @@ select:focus{outline:none;border-color:#c3b0ff;box-shadow:0 0 0 3px rgba(124,92,
 .ln-result .ln-ric{font-size:44px}
 .ln-result h3{font-size:20px;font-weight:900;margin:8px 0}
 .ln-result p{font-size:13px;color:var(--sub);line-height:1.6;margin:0 0 4px}
+
+/* mg-detail:begin */
+/* 交互细节兜底（与 shared/tokens.css 的"交互细节层"同源，勿单独改这里） */
+*,*::before,*::after{-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button,[role="button"],summary,label[for],a[href]{touch-action:manipulation}
+button,[role="button"]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+img,svg,canvas{-webkit-user-drag:none}
+body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+:focus-visible{outline:2px solid #f3c14b;outline-offset:2px}
+::selection{background:rgba(243,193,75,.32);color:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(128,128,128,.32);border-radius:999px}
+::-webkit-scrollbar-corner{background:transparent}
+/* mg-detail:end */
 
 </style>
 </head>

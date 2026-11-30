@@ -2,7 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+<!-- mg-firstpaint --><style>html{background-color:#0d0f13;overscroll-behavior:none}body{overscroll-behavior:none}</style>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#0d0f13" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="description" content="搜打撤 —— 战术撤离类游戏：搜索、打击、撤离" />
@@ -14,9 +17,6 @@
     <!-- 最大的文件先走：surge 的 keep-alive 只有 5s，若 three.js 排在 20+ 个模块请求之后，
          很可能复用一条已被服务端关掉的空闲连接而被 RST。modulepreload 让它在解析阶段就出发。 -->
     <link rel="modulepreload" href="./vendor/three.module.js" />
-  <script>window.MG_DETAIL_POLISH={"accent":"#e06860"};</script>
-    <link rel="stylesheet" href="../shared/detail-polish.css">
-    <script src="../shared/detail-polish.js" defer></script>
   </head>
   <body>
     <div id="app">
