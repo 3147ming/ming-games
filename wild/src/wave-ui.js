@@ -57,14 +57,21 @@ function renderWaveShop(a, d, el) {
     const full = g.kind === 'weapon' && d.slots.length >= d.char.maxWeapons;
     const dis = g.sold || d.materials < g.cost || full;
     const why = g.sold ? '已购买' : full ? '武器槽已满' : (d.materials < g.cost ? '材料不足' : g.cost + ' 材料');
+    // ★ 锁定控件从「button 内嵌 span」改成「容器内两个兄弟 button」：
+    //   原结构里 lock 是 ws-good 的子元素，键盘聚焦后按 Enter 只会购买、无法锁定，
+    //   且 button 嵌套交互元素本身不合法。现在购买/锁定各自可 Tab、可 Enter/Space。
     return `
-    <button class="ws-good${g.sold ? ' sold' : ''}" data-buy="${i}" type="button" ${dis ? 'disabled' : ''}>
-      <span class="ws-good-r" style="color:${g.rarityColor}">${g.rarityLabel}</span>
-      <span class="ws-good-name">${esc(g.label)}</span>
-      <span class="ws-good-desc">${esc(g.desc)}</span>
-      <span class="ws-good-cost">${why}</span>
-      <span class="ws-lock${g.locked ? ' on' : ''}" data-lock="${i}">${g.locked ? '已锁定' : '锁定'}</span>
-    </button>`;
+    <div class="ws-good-wrap">
+      <button class="ws-good${g.sold ? ' sold' : ''}" data-buy="${i}" type="button" ${dis ? 'disabled' : ''}>
+        <span class="ws-good-r" style="color:${g.rarityColor}">${g.rarityLabel}</span>
+        <span class="ws-good-name">${esc(g.label)}</span>
+        <span class="ws-good-desc">${esc(g.desc)}</span>
+        <span class="ws-good-cost">${why}</span>
+      </button>
+      <button class="ws-lock${g.locked ? ' on' : ''}" data-lock="${i}" type="button"
+              aria-pressed="${g.locked}" aria-label="${g.locked ? '取消锁定' : '锁定'} ${esc(g.label)}"
+              ${g.sold ? 'disabled' : ''}>${g.locked ? '已锁定' : '锁定'}</button>
+    </div>`;
   }).join('');
 
   const contrib = Object.entries(d.waveDamage || {})

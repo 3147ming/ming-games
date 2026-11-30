@@ -30,6 +30,11 @@ export const ACTIONS = {
   art2: ['KeyE', 'Digit2', 'Numpad2'],
   // ── 防御/卸势：机制见 config.DEFENSE 与 combat/defense.js
   block: ['KeyF'],
+  // 卸势原本只有鼠标右键（MOUSE_ACTIONS.parry=[2]），触屏没法触发。
+  // 这里挂一个**虚拟码 'Parry'**：不绑定任何真实键盘键，只供触屏按钮的
+  // data-code 使用 —— consumeActionPress('parry') 会同时读 ACTIONS 与鼠标，
+  // 于是手机也能卸势，桌面键位与键位表完全不变。
+  parry: ['Parry'],
 };
 
 /**

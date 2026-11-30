@@ -496,13 +496,15 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 /* 阶段11·P0-2：已购的货灰化（与"买不起"区分：这里用边框而不是纯透明度堆叠）。 */
 .shop-choice.sold { opacity: .45; border-color: var(--line); }
 .shop-name { font-size: 15px; color: var(--paper); }
-.shop-desc { font-size: 12px; color: var(--ink, #8d8677); }
+/* 阶段细节：--ink 是近黑正文色，落在深色商店卡片上等于隐形。
+   描述/跳过是玩家判断"买什么/要不要继续"的关键信息，改用可读的 paper-dim。 */
+.shop-desc { font-size: 12px; color: var(--paper-dim); }
 .shop-cost { font-size: 11px; letter-spacing: .08em; color: var(--flux); }
 .shop-skip {
   padding: 9px 20px;
   font-size: 13px;
   letter-spacing: .1em;
-  color: var(--ink, #8d8677);
+  color: var(--paper-dim);
   background: transparent;
   border-color: rgba(232,227,218,.18);
 }
@@ -873,8 +875,11 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 .res-record[hidden] { display: none; }
 @keyframes rec-pop { from { transform: scale(.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes panel-pop { from { transform: scale(.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-/* 阶段11·P1-5：减弱动效时关闭面板弹入（与屏切换、rec-pop 同口径） */
-@media (prefers-reduced-motion: reduce) { .prog-panel, .meta-panel, .skin-select, .loadout-select { animation: none; } }
+/* 阶段11·P1-5：减弱动效时关闭面板弹入（与屏切换、rec-pop 同口径）。
+   细节修复：原选择器漏了 .res-record（它带 rec-pop 动画），注释声称同口径却没真正覆盖。 */
+@media (prefers-reduced-motion: reduce) {
+  .prog-panel, .meta-panel, .skin-select, .loadout-select, .res-record, .ws-fusion { animation: none !important; }
+}
 .over-next { margin: 4px 0 0; font-size: 12px; color: var(--paper-dim); letter-spacing: .04em; }
 
 /* 标题页元进度：下一个待解锁 + 已解锁列表 */
@@ -1017,7 +1022,8 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 .ra-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--paper-dim); }
 .ra-next { font-size: 12px; color: var(--paper-dim); }
 .ra-next b { color: var(--flux); }
-.ra-local { font-size: 9px; color: #5a554e; letter-spacing: .1em; text-align: right; }
+/* 细节：9px + #5a554e 在深色结算页对比度约 2.6:1，小到几乎读不清。 */
+.ra-local { font-size: 11px; color: var(--paper-dim); letter-spacing: .1em; text-align: right; }
 
 /* 触屏设备最小点击区域（无障碍 WCAG 2.5.5） */
 @media (pointer: coarse) {
@@ -1095,6 +1101,8 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 .ws-sub { font-size: 11px; color: var(--paper-dim); border-top: 1px solid var(--line); padding-top: 8px; }
 .ws-weapons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .ws-goods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+/* 商品卡用相对定位容器：购买区 + 独立锁定按钮是兄弟节点，各自可键盘聚焦。 */
+.ws-good-wrap { position: relative; display: flex; }
 .ws-slot, .ws-good {
   min-height: 56px;
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
@@ -1109,10 +1117,12 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
   cursor: pointer;
   touch-action: manipulation;
 }
+.ws-good-wrap .ws-good { flex: 1; min-width: 0; padding-right: 52px; }
 .ws-slot:active, .ws-good:active { transform: translateY(1px); }
 .ws-slot:hover, .ws-good:hover:not(:disabled) { border-color: var(--gold); }
-.ws-good:disabled { opacity: .42; cursor: default; }
-.ws-good.sold { opacity: .34; }
+/* 禁用态不再整体降透明度（会让"材料不足/还差多少"的判断依据看不清），只压边框。 */
+.ws-good:disabled { cursor: default; border-color: #3a3531; }
+.ws-good.sold { opacity: .5; }
 .ws-slot-n { font-size: 10px; color: var(--paper-dim); }
 .ws-slot-name, .ws-good-name { font-size: 12px; letter-spacing: .04em; }
 .ws-slot-r { font-size: 11px; }
@@ -1121,12 +1131,20 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 .ws-good-desc { font-size: 10px; color: var(--paper-dim); line-height: 1.35; }
 .ws-good-cost { font-size: 11px; color: var(--gold); }
 .ws-lock {
-  align-self: flex-end;
+  position: absolute; top: 6px; right: 6px;
   font-size: 10px; color: var(--paper-dim);
   border: 1px solid var(--line); border-radius: var(--radius);
   padding: 2px 6px; min-height: 22px;
+  background: rgba(0,0,0,.2);
+  cursor: pointer;
+  touch-action: manipulation;
+  font-family: var(--font);
 }
 .ws-lock.on { color: var(--gold); border-color: var(--gold); }
+.ws-lock:disabled { opacity: .4; cursor: default; }
+.ws-lock:focus-visible, .ws-good:focus-visible, .ws-slot:focus-visible {
+  outline: 2px solid var(--gold); outline-offset: 1px;
+}
 .ws-actions { display: flex; gap: 8px; }
 .ws-actions button {
   flex: 1; min-height: 44px;

@@ -148,6 +148,10 @@ export const Sfx = {
     this._blip({ type: 'triangle', f0: 880, dur: 0.1, gain: 0.3 });
     this._blip({ type: 'triangle', f0: 1175, dur: 0.16, gain: 0.3, delay: 0.1 });
   },
+  evoReady() { // 满级待进化提示：两音轻叮，仅提示"可以进化了"，别抢真进化的风头
+    this._blip({ type: 'sine', f0: 784, dur: 0.09, gain: 0.26 });
+    this._blip({ type: 'sine', f0: 1047, dur: 0.14, gain: 0.28, delay: 0.09 });
+  },
   evolve() { // 超武进化：更华丽的上行四音琶音，明确"质变"（区别于升级的三音）
     this._blip({ type: 'square', f0: 523, dur: 0.1, gain: 0.32 });
     this._blip({ type: 'square', f0: 659, dur: 0.1, gain: 0.32, delay: 0.1 });

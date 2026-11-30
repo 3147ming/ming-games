@@ -457,6 +457,8 @@ export class WaveDirector {
       wavesCleared: this.wavesCleared,
       danger: this.danger.level,
       character: this.char.id,
+      // 独臂角色 maxWeapons=1：结算不能再写死 "/6"，否则显示"武器 1/6"自相矛盾。
+      maxWeapons: this.char.maxWeapons,
       endless: this.endless,
       materials: this.materials,
       totalMaterials: this.totalMaterials,

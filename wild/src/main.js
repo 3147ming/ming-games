@@ -30,6 +30,10 @@ import { WAVE_CHARS, DANGERS, DANGER_SOUL_MUL } from './wave-config.js';
 import { loadWaveBest, submitWaveBest, waveBestLine } from './wave-best.js';
 
 const params = new URLSearchParams(location.search);
+/** 安全获取 localStorage：沙箱 iframe / 禁用存储的浏览器里，读取 window.localStorage
+ *  这个 getter 本身就会抛 SecurityError。若直接把 localStorage 当实参传给存档模块，
+ *  参数求值发生在模块内部 try/catch 之外，会打断结算页渲染。这里统一兜住。 */
+const safeStore = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const stage = document.getElementById('stage');
 const titleMeta = document.getElementById('title-meta');
 const metaPanel = document.getElementById('meta-panel');
@@ -86,7 +90,11 @@ const initSpeed = (() => {
   const v = Number(params.get('speed') || 1);
   return GAME_SPEEDS.includes(v) ? v : 1;
 })();
-const jumpSec = Math.max(0, Number(params.get('t') || 0));
+// ?t 是探针/演示用的快进秒数。钳制到有限值且封顶 600s（一局上限）：
+// 否则 ?t=1e309 会得到 Infinity，配合无尽波次模式（core.done 永不因通关置位）
+// 会让 fastForward 的同步循环永不退出，直接把标签页主线程卡死。
+const jumpSecRaw = Number(params.get('t') || 0);
+const jumpSec = Number.isFinite(jumpSecRaw) ? Math.min(600, Math.max(0, jumpSecRaw)) : 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ============================================================
@@ -304,12 +312,12 @@ function showResult(res) {
   // 波次模式的结算口径是「到达波次」，不是「存活秒数」——两套模式不能混用同一套大字。
   const isWave = !!(res && res.mode === 'waves');
   // 波次纪录在**渲染前**结算：新纪录 / 距纪录差几波都要显示在副标题里。
-  const wb = isWave ? submitWaveBest(localStorage, res) : null;
+  const wb = isWave ? submitWaveBest(safeStore(), res) : null;
   resTitle.textContent = isWave
     ? (survived ? (res.endless ? '无尽 · 已收工' : '20 波全部撑过') : `倒在第 ${res.wave} 波`)
     : (survived ? '你活到了天亮' : '荒野把你留下了');
   resSub.textContent = isWave
-    ? `到达第 ${res.wave} 波 · 危险 ${res.danger} · 武器 ${(res.slots || []).length}/6`
+    ? `到达第 ${res.wave} 波 · 危险 ${res.danger} · 武器槽 ${(res.slots || []).length}/${res.maxWeapons || 6}`
       + ` · 累计材料 ${Math.round(Number(res.totalMaterials) || 0)} · 购买 ${res.purchases || 0} 次`
       + (wb ? `　·　${wb.isNew ? '★ 新纪录' : waveBestLine(wb.best)}` : '')
     : (survived ? '整整十分钟。' : '再来一次，这次走位再稳一点。');
@@ -387,7 +395,7 @@ function showResult(res) {
   const acct0 = loadAccount();
   const best = loadBest();
   const meta = loadMeta();
-  const settlement = settleRun(localStorage, isWave ? { ...res, survivalSec: soulSec } : res, {
+  const settlement = settleRun(safeStore(), isWave ? { ...res, survivalSec: soulSec } : res, {
     dateKey,
     stats: {
       // ★ 修阶段7 遗留 bug：best.js 的字段叫 bestSec，原先写 bestSurvival ⟹ undefined ⟹
@@ -746,8 +754,8 @@ function renderAccount(acc, res) {
 function renderDailyPanel() {
   if (!dailyPanel) return;
   const dateKey = todayKey();
-  const board = dailyBoard(localStorage, dateKey);
-  const streak = streakOf(localStorage, dateKey);
+  const board = dailyBoard(safeStore(), dateKey);
+  const streak = streakOf(safeStore(), dateKey);
   const cells = board.map((t) => {
     const tag = t.claimed ? '已领' : t.done ? '完成' : '进行中';
     const cls = t.claimed ? 'done' : t.done ? 'ready' : 'open';
@@ -776,7 +784,7 @@ function renderAchPanel() {
   const acc = loadAccount();
   const best = loadBest();
   const meta = loadMeta();
-  const board = achievementBoard(localStorage, {
+  const board = achievementBoard(safeStore(), {
     // ★ 同 showResult 那处：bestSurvival 要取 bestSec（字段名对齐），否则存活类成就永远不开。
     runs: acc.runs, bestKills: best.bestKills, bestSurvival: best.bestSec,
     skinsUsed: acc.skinsUsed, heroesUsed: acc.heroesUsed, totalLevels: totalLevels(meta),

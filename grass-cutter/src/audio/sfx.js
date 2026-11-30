@@ -208,6 +208,12 @@ export class AudioManager {
         this._noise(0.2, { type: 'lowpass', freq: 900, q: 0.6, gain: 0.4 });
         this._tone(160, 0.2, { type: 'sawtooth', gain: 0.2, slideTo: 90 });
         break;
+      case 'parry': // ★ 卸势成功：金属撞击「铮」——高价值弹反要有专属听感，
+        //   不能再和普通轻击「嗒」一个声。短促高频 + 快速衰减 + 一层金属泛音。
+        this._tone(1600, 0.18, { type: 'triangle', gain: 0.4, slideTo: 900 });
+        this._tone(2400, 0.12, { type: 'sine', gain: 0.18 });
+        this._noise(0.08, { type: 'highpass', freq: 4000, q: 1, gain: 0.15 });
+        break;
       case 'musou': // 泼墨「哗——」
         this._noise(1.1, { type: 'lowpass', freq: 1400, q: 0.5, gain: 0.5, attack: 0.05, release: 0.4 });
         this._tone(70, 1.1, { type: 'sine', gain: 0.3, slideTo: 50 });

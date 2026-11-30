@@ -1,7 +1,7 @@
 {
-  "name": "割草大师",
-  "short_name": "割草",
-  "description": "俯视角割草动作游戏，无限模式与排行榜。",
+  "name": "传统割草游戏",
+  "short_name": "传统割草",
+  "description": "真 3D 水墨战场割草：百人同屏、三兵种、无双乱舞与流派构筑。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",
@@ -11,7 +11,7 @@
     "standalone",
     "minimal-ui"
   ],
-  "orientation": "portrait",
+  "orientation": "landscape",
   "background_color": "#122b19",
   "theme_color": "#2d6b3a",
   "categories": [

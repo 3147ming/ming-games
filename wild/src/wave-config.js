@@ -208,7 +208,7 @@ export const WAVE_WEAPONS = [
   // ── 进阶型号 6 把（Brotato 武器池扩容：同机制、不同手感）──
   { id: 'smg', base: 'projectile', label: '连弩', desc: '高速连发，单发偏轻', cost: 22, tag: 'ranged', pow: 0.8, cd: 0.72 },
   { id: 'sniper', base: 'projectile', label: '贯穿枪', desc: '慢射速、高单发、强穿透', cost: 26, tag: 'ranged', pow: 1.9, cd: 1.5, pierce: 2 },
-  { id: 'saw', base: 'orbit', label: '锯齿环', desc: '更密更快,贴身绞杀', cost: 24, tag: 'melee', pow: 1.25 },
+  { id: 'saw', base: 'orbit', label: '锯齿环', desc: '更密更快，贴身绞杀', cost: 24, tag: 'melee', pow: 1.25 },
   { id: 'flamer', base: 'mist', label: '烈焰', desc: '更频繁、更烫的地面', cost: 26, tag: 'element', pow: 1.4, cd: 0.7 },
   { id: 'railgun', base: 'laser', label: '磁轨炮', desc: '高伤瞬发光束', cost: 28, tag: 'ranged', pow: 1.7, cd: 1.35 },
   { id: 'drone', base: 'sentry', label: '蜂群无人机', desc: '部署更快、伤害略低', cost: 26, tag: 'engineering', pow: 0.85, cd: 0.68 },

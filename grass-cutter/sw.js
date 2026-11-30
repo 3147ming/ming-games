@@ -40,11 +40,17 @@ self.addEventListener('install', function (event) {
 });
 
 /* ---------------- activate ---------------- */
+/* ★ 细节修复：Cache Storage 是**按 origin 共享**的，不是按 SW scope 隔离。
+ *   本域名下同时跑着 12+ 个游戏，每个 SW 的 activate 原本都 `k !== CACHE`
+ *   删掉「同源全部其他缓存」——用户先后打开两个游戏，后一个 activate 会把前一个的
+ *   离线资源全删光，断网就打不开。改成只清理**自己命名空间**（'grass-cutter-' 前缀）
+ *   的旧版本缓存，别人的缓存一律不碰。PREFIX 由 CACHE 推导，版本升级仍自动生效。 */
+var PREFIX = 'grass-cutter-';
 self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.filter(function (k) {
-        return k !== CACHE;
+        return k.indexOf(PREFIX) === 0 && k !== CACHE;
       }).map(function (k) {
         return caches.delete(k);
       }));

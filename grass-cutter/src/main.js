@@ -77,25 +77,10 @@ const hud = new DebugHud();
 // P0-7：调试面板默认**收起**。它固定左上、min-width 356px，375 宽竖屏上会盖掉大半个画面
 // （还压着准星）。手机上按 F3 仍要能打开 —— 所以是"收起来"而不是"在 CSS 里禁掉"。
 hud.show(false);
-const fatal = (msg, kind = 'start') => {
+const fatal = (msg) => {
   hud.set('warn', msg);
-  /* 挂到 <html> 上而不是 <body>：body 里若有 transform/filter，position:fixed 的
-     参照框会变成那个祖先，遮罩就只盖住半屏（本项目踩过：HUD 只有下半屏被压暗）。 */
-  const box = document.getElementById('fatal') ||
-    document.documentElement.appendChild(Object.assign(document.createElement('div'), { id: 'fatal', className: 'fatal' }));
-  if (box.dataset.shown === '1') return;   // 只保留第一条，后到的同类错误不再覆盖
-  box.dataset.shown = '1';
-  /* 分两层：一句人话 + 一行技术细节。原来把两者拼成一行"启动失败：<长英文串>"，
-     玩家读到的是报错，不是"怎么办"。 */
-  box.innerHTML =
-    '<div class="fatal-card">' +
-    '<i aria-hidden="true">🖥️</i>' +
-    '<b>这台设备的浏览器没能启动 WebGL</b>' +
-    (kind === 'webgl'
-      ? '请在浏览器设置里打开「硬件加速」，或换用 Chrome / Edge 最新版再试。<br>手机端可尝试关闭「省电模式」后重新打开页面。'
-      : '游戏没能初始化。刷新页面再试一次；若仍然如此，请换一个浏览器。') +
-    '<small></small></div>';
-  box.querySelector('small').textContent = String(msg);
+  const box = document.getElementById('fatal') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fatal', className: 'fatal' }));
+  box.textContent = `启动失败：${msg}`;
 };
 // 未捕获异常也要上屏：无头探针抓得到 console，但真人看页面时一片黑更让人抓狂
 window.addEventListener('error', (e) => fatal(e.message));
@@ -105,37 +90,13 @@ const canvas = document.getElementById('stage');
 const boot = document.getElementById('boot');
 
 // ─────────────────────────────────────────────── 渲染器
-/**
- * 先探一次 WebGL：有的环境（无头浏览器、老显卡、被系统禁用的硬件加速）
- * 直接 `new WebGLRenderer()` 会在 three 内部先 console.error 一条长串，再抛错。
- * 那条 error 会落在控制台里，被当成"页面故障"报上来 —— 但它其实是环境限制，不是 bug。
- * 所以先用 getContext('webgl2'|'webgl') 自己探：拿不到就**只**显示我们的中文提示，
- * three 根本不启动，控制台干净；探到了再把同一个 context 交给 three 复用（不会多建一份）。
- */
 let renderer;
 try {
-  const probe = canvas.getContext('webgl2', { antialias: true })
-    || canvas.getContext('webgl', { antialias: true });
-  if (!probe) throw new Error('浏览器未提供 WebGL 上下文');
-  renderer = new WebGLRenderer({ canvas, context: probe, antialias: true, powerPreference: RENDER.POWER_PREFERENCE });
+  renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: RENDER.POWER_PREFERENCE });
 } catch (err) {
-  /* 不 throw：抛出去会变成一条 pageerror（"未捕获异常"），在监控里和真崩溃长得一样。
-     这里已经把人话提示画到屏幕上了（fatal），启动流程就此停住即可 —— 页面不再往下初始化，
-     也就不会半死不活地跑一个没有渲染器的循环。 */
-  fatal(`WebGL 不可用：${err.message}`, 'webgl');
+  fatal(`WebGL 不可用：${err.message}`);
+  throw err;
 }
-/* 渲染器没建成：用一对象面同形的空壳顶住后续所有渲染器调用，让"启动 → 提示"这条路走完，
-   而不是在模块顶层崩掉（顶层 throw 会变成 pageerror，和真崩溃在监控里分不开）。 */
-if (!renderer) {
-  renderer = {
-    domElement: canvas, shadowMap: {}, capabilities: { isWebGL2: false },
-    setPixelRatio() {}, setSize() {}, setClearColor() {}, render() {}, dispose() {},
-    getPixelRatio() { return 1; }, getSize(t) { if (t) { t.x = 0; t.y = 0; t.width = 0; t.height = 0; } return t; },
-    outputColorSpace: SRGBColorSpace, toneMapping: 0, toneMappingExposure: 1, info: { render: {}, memory: {} },
-  };
-  fatalBoxed = true;
-}
-var fatalBoxed = typeof fatalBoxed === 'boolean' ? fatalBoxed : false;
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 // 粗指针设备（手机/平板）：P0-1 的触屏层与 P1-4 的首帧像素比都要读它，只声明这一次
@@ -178,8 +139,16 @@ const rig = new CameraRig(camera, {
 
 // ─────────────────────────────────────────────── 输入（模块 2）
 const input = new InputState(window).attach(canvas);
-// 指针锁定的失败是"环境限制"而不是 bug；InputState 内部已经 catch 了 Promise 形式
-canvas.addEventListener('click', () => { input.requestPointerLock(); audio.resume(); });
+// 指针锁定失败是"环境限制"而不是 bug；InputState 内部已经 catch 了 Promise 形式。
+// ★ 进入战场的第一件事就是把键盘焦点交给画布：否则焦点还停在地址栏/启动页按钮上，
+//   按 WASD/空格/Tab 会先被浏览器当快捷键处理（滚动、切焦点），游戏只收到一半按键。
+const grabGameFocus = () => {
+  try { canvas.focus({ preventScroll: true }); } catch { /* 老浏览器不支持参数 */ }
+};
+grabGameFocus();
+canvas.addEventListener('pointerdown', () => grabGameFocus());
+const lockGame = () => { grabGameFocus(); input.requestPointerLock(); audio.resume(); };
+canvas.addEventListener('click', lockGame);
 
 /* 视角控制提示随锁定状态切换。
    2026-11-16 反馈：锁定失败/被 Esc 解除后，玩家不知道鼠标为什么没反应 ——
@@ -341,17 +310,43 @@ const synBanner = new SynergyBanner();
 const activeSynIds = new Set(); // 本局已觉醒的流派（"再来一把"走 reload，天然重置）
 combat.mods = run.mods;
 let runPaused = false;   // 本批唯一的暂停标志（P1-1 切后台与 P0-5 升级弹层共用）
+let pausedByHidden = false; // 暂停是否由「切后台」引起：切回来只恢复这一类，不覆盖玩家手动暂停
 
 // ── 暂停（P1-1）：切后台自动暂停 + 右上角 Ⅱ 键。⚠ 不复用 MUSOU.hold()：
 //    那是探针的抓拍冻结接口，语义被占用会让归因变乱（held 与 runPaused 是两个独立标志）。
-const setPaused = (on) => {
+/** 清空所有输入缓冲：held / 键盘按下沿 / 鼠标按下沿与按住态。
+ *  ★ 暂停与恢复都要调用：暂停时清是防"后台按键补发"；恢复时也清，是因为暂停期间
+ *    input.update(0) 让内部时钟 _t 冻结，恢复后 _t 续走，暂停期间写入的按下沿仍在
+ *    0.12s 缓冲窗内，会被一次性补发（此前只清了 pressedAt，漏了 mouse.pressedAt/buttons）。 */
+const clearBufferedInput = () => {
+  input.held.clear();
+  input.pressedAt.clear();
+  if (input.mouse) {
+    input.mouse.pressedAt.clear();
+    input.mouse.buttons.clear();
+  }
+};
+const setPaused = (on, byHidden = false) => {
   const blocked = !on && (run.pending > 0 || runPanel.open); // 升级弹层期间不许"继续"把游戏放开
   runPaused = !!on || blocked;
-  // 暂停那一刻把"按下沿"丢掉：切后台/暂停期间手指按的技能不该在恢复后补发（P1-1 的本意之一）
-  if (runPaused) input.pressedAt.clear();
+  if (runPaused) {
+    pausedByHidden = byHidden;
+    clearBufferedInput();
+  } else {
+    pausedByHidden = false;
+    clearBufferedInput(); // 恢复瞬间同样清一遍，杜绝暂停期间的残留按键补发
+  }
   if (runPaused && !blocked) battleHud.showPause(); else battleHud.hidePause();
 };
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    // 切后台：只有当前未在暂停时才记为「后台暂停」，保留玩家原本的手动暂停状态
+    if (!runPaused) setPaused(true, true);
+  } else if (pausedByHidden) {
+    // ★ 切回来自动恢复（旧版本这里没有恢复分支，导致切回来一直卡在暂停）
+    setPaused(false);
+  }
+});
 battleHud.onPause = () => setPaused(true);
 battleHud.onResume = () => setPaused(false);
 
@@ -410,6 +405,23 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // ─────────────────────────────────────────────── 键位（F2/F3/F4/F5 走输入层的钩子）
 input.onKey = (code, down, e) => {
   if (!down) return;
+  // ★ 升级弹层开启时：1/2/3 直选（对齐 WILD 的数字键选牌），键盘玩家不再卡死。
+  //   放在最前面并 return，避免选牌的同一次按键又触发 F2 面板/静音等。
+  if (runPanel.open && (code === 'Digit1' || code === 'Digit2' || code === 'Digit3'
+    || code === 'Numpad1' || code === 'Numpad2' || code === 'Numpad3')) {
+    e?.preventDefault();
+    const idx = Number(code.slice(-1)) - 1;
+    const picked = runPanel.pick(idx);
+    // 选牌这一下本身也是武艺键（Digit1/2），必须清掉按下沿，否则恢复后自动放一发武艺
+    if (picked) clearBufferedInput();
+    return;
+  }
+  // ★ 暂停快捷键：Esc / P（对齐 WILD）。升级弹层期间不切换暂停，避免绕过 blocked 保护。
+  if (!runPanel.open && (code === 'Escape' || code === 'KeyP')) {
+    e?.preventDefault();
+    setPaused(!runPaused);
+    return;
+  }
   if (code === 'F3') {
     e?.preventDefault();
     hud.toggle();
@@ -468,6 +480,8 @@ function spawnBoss() {
   bossMesh.position.set(bx, 0, bz);
   scene.add(bossMesh);
   battleHud.showBoss('敌军主将', boss.hpRatio);
+  // ★ 细节：Boss 出场音效此前定义了却从没调用（sfx.js 的 bossEnter 是死代码）
+  audio.play('bossEnter'); // 战鼓 + 号角，配合主将血条出场
   return boss;
 }
 
@@ -694,6 +708,7 @@ function tick() {
         combat.musou = Math.min(MUSOU.GAUGE_MAX, combat.musou + res.gainMusou);
         combat.ki = Math.min(MUSOU.KI_MAX, combat.ki + res.gainKi);
         player.grantInvincible(res.invincible);
+        audio.play('parry'); // ★ 弹反专属「铮」音（此前走的是普通轻击音）
         // 在玩家与攻击者之间炸一朵火花，作为卸势成功的视觉反馈
         inkFx.handle([{
           type: 'damage',
@@ -727,6 +742,7 @@ function tick() {
       if (ev.bossSpawn) spawnBoss();
     } else if (ev.type === 'victory' && !victoryShown) {
       victoryShown = true;
+      audio.play('victory'); // ★ 胜利鼓点收束（sfx.js 已定义，此前零调用）
       battleHud.hideBoss();
       battleHud.showVictory({
         kills: enemyPool.kills,
@@ -742,7 +758,15 @@ function tick() {
   if (boss) {
     const bev = boss.update(pdt, player.position, { invincible: snap.invincible });
     for (const ev of bev) {
-      if (ev.type === 'boss-hit') {
+      // ★ 细节：狂暴 / 抬手预警此前被整段丢弃 —— 抬手是"看到再卸势"机制的触发前提。
+      if (ev.type === 'boss-berserk') {
+        audio.play('bossBerserk'); // 加速升调（sfx.js 已定义，此前零调用）
+        battleHud.setPhaseLabel('主将狂暴！');
+      } else if (ev.type === 'boss-windup') {
+        // 抬手预警：短提示 + 阶段标签闪烁，给玩家反应窗口去按右键卸势
+        audio.play('moraleDown'); // 低闷鼓作预警音
+        battleHud.setPhaseLabel('主将抬手 · 卸势！');
+      } else if (ev.type === 'boss-hit') {
         // Boss 的招也能防御/卸势；但 Boss 没有硬直概念（BossController 不读 stunTimer），
         // 卸势成功只免伤 + 回资源 + 无敌余量，不晕 Boss。
         const res = defense.resolveHit();
@@ -750,6 +774,7 @@ function tick() {
           combat.musou = Math.min(MUSOU.GAUGE_MAX, combat.musou + res.gainMusou);
           combat.ki = Math.min(MUSOU.KI_MAX, combat.ki + res.gainKi);
           player.grantInvincible(res.invincible);
+          audio.play('parry'); // ★ Boss 弹反同样用专属「铮」音
           inkFx.handle([{
             type: 'damage',
             move: { id: 'PARRY' },
@@ -1110,6 +1135,9 @@ window.MUSOU = {
 };
 
 boot.classList.add('gone');
+// 启动遮罩收起后再focus一次：前面那次可能被 boot 层抢走焦点，
+// 这里确保"进入游戏"这个时刻键盘确实锁在画布上。
+grabGameFocus();
 requestAnimationFrame(tick);
 console.log(
   '[传统割草游戏] 模块5-8 已启动（无双/武艺 · 据点/士气 · 战场UI · 关卡/Boss）',

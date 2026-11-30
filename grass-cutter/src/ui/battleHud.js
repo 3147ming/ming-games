@@ -32,7 +32,8 @@ const CSS = `
 .bh-lab { width:3.2em; opacity:.85; flex:none; font-weight:700; }
 .bh-track { position:relative; flex:1; height:.95em; min-height:9px; border-radius:.4em;
   background:rgba(28,28,30,.25); box-shadow:inset 0 0 0 1.5px ${INK}; overflow:hidden; }
-.bh-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:.4em; }
+/* 细节：大额掉血/拾取后条子不再瞬移，0.12s 缓出过渡让数值变化看得见。 */
+.bh-fill { position:absolute; inset:0 auto 0 0; width:0%; border-radius:.4em; transition:width .12s ease-out; }
 .bh-hp .bh-fill { background:linear-gradient(90deg,#7a1f1a,${CIN}); }
 .bh-hp.low .bh-track { animation:bhLow 0.5s ease-in-out infinite; }
 @keyframes bhLow { 0%,100%{box-shadow:inset 0 0 0 1.5px ${INK}, 0 0 0 0 rgba(181,50,42,0)}

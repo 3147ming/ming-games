@@ -1,7 +1,7 @@
 {
-  "name": "荒野大冒险",
-  "short_name": "荒野",
-  "description": "俯视角射击生存 Roguelite，无尽波次与排行榜。",
+  "name": "荒野 WILD",
+  "short_name": "荒野 WILD",
+  "description": "俯视角生存割草：经典十分钟局与 20 波肉鸽模式，12 把武器、波间商店与合成升阶。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",
