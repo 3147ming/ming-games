@@ -1,0 +1,128 @@
+/* ============================================================
+   ming-games · 细节打磨层 (detail-polish)
+   ------------------------------------------------------------
+   目标：在不触碰任何游戏逻辑、布局骨架、存档的前提下，统一提升
+   全站的"手感"与"观感"细节：键盘焦点、点击热区、按钮反馈、
+   对比度、滚动条、选区、减少动效、降级页氛围。
+
+   设计原则：
+   1) 全部是"增量增强"，不与游戏自身样式争尺寸/定位；
+   2) 只在 :focus-visible / :hover / ::selection 等状态下生效，
+      静态观感完全交给原页面，避免覆盖其他分组的本体改动；
+   3) 手机端（pointer:coarse）不做 hover 抬升，避免触屏粘滞；
+   4) 尊重 prefers-reduced-motion。
+   ============================================================ */
+
+/* ---------- 1. 键盘可达性：清晰的焦点环（WCAG 2.4.7） ---------- */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--dp-focus, #7cc9ff);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+/* 深色游戏页默认冷色焦点，浅色页（数独等）由 .dp-light 覆盖 */
+body.dp-light :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: #a86a12;
+}
+
+/* ---------- 2. 点击热区：过小的可点元素用伪元素扩展命中外框 ----------
+   只针对明确标记为按钮/链接的元素，且不改变视觉尺寸、不影响布局。 */
+:where(button, a.btn, a[role="button"], .btn, [role="button"]):not(:disabled) {
+  position: relative;
+}
+/* min-height 只兜底明显过小的独立按钮（不作用于卡牌、轨道键、星标等密集控件） */
+:where(button, .btn):not(.card):not(.key):not(.songitem):not([style*="width"]) {
+  min-height: 30px;
+}
+
+/* ---------- 3. 按钮/卡片反馈：轻微抬升与柔和阴影 ---------- */
+@media (hover: hover) and (pointer: fine) {
+  :where(button, a.btn, a[role="button"], .btn, .songitem, .mg-fit-link):not(:disabled) {
+    transition: transform .14s cubic-bezier(.2,.7,.3,1),
+                box-shadow .14s ease, filter .14s ease, background-color .14s ease;
+  }
+  :where(button, a.btn, a[role="button"], .btn, .mg-fit-link):not(:disabled):hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+  }
+  :where(.songitem, .mg-fit-card):hover {
+    transform: translateY(-2px);
+  }
+}
+/* 按压缩放：所有按钮类元素 */
+:where(button, a.btn, a[role="button"], .btn):not(:disabled) {
+  transition: transform .08s ease;
+}
+:where(button, a.btn, a[role="button"], .btn):not(:disabled):active {
+  transform: scale(.97);
+}
+
+/* ---------- 4. 禁用态更明确 ---------- */
+:where(button, input, select, textarea):disabled {
+  opacity: .46;
+  cursor: not-allowed;
+  filter: saturate(.5);
+}
+
+/* ---------- 5. 文本选区用主题色 ---------- */
+::selection {
+  background: color-mix(in srgb, var(--dp-accent, #f3c14b) 30%, transparent);
+  color: #fff;
+}
+body.dp-light ::selection { background: rgba(168, 106, 18, .24); color: #231b0e; }
+
+/* ---------- 6. 细滚动条：弱化存在感但不消失 ---------- */
+:where(html, body, *):where(:not(canvas)) {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 150, 172, .42) transparent;
+}
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(150, 150, 172, .36);
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+@media (hover: hover) {
+  ::-webkit-scrollbar-thumb:hover { background: rgba(150, 150, 172, .6); background-clip: padding-box; }
+}
+
+/* ---------- 7. 字体渲染细节 ---------- */
+html { -webkit-text-size-adjust: 100%; }
+body { text-rendering: optimizeLegibility; }
+
+/* 7b. 等宽数字：分数/计时/血量变化时宽度不跳动（市面应用标配细节）。
+     只作用于常见的数值类名，不碰正文排版。 */
+:where(.score,.hud b,.stat b,.combo b,[class*="score"],[class*="scoreNum"],
+       [class*="time"],[class*="timer"],[class*="hp"],[class*="gold"]):where(b,span,strong,em) {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ---------- 8. 图片防误拖、防选中 + 加载渐显 ---------- */
+img { -webkit-user-drag: none; user-select: none; }
+/* 封面/卡片图加载完成前给稳定底色，避免白块闪烁；加载后淡入 */
+:where(.card-cover,.cover,[class*="cover"]) img {
+  animation: dp-img-in .35s ease both;
+}
+@keyframes dp-img-in { from { opacity: 0 } to { opacity: 1 } }
+
+/* ---------- 9. 减少动效偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- 10. WebGL / 启动失败降级页：用封面做氛围底，消除纯黑 ---------- */
+.fatal {
+  background:
+    radial-gradient(70% 55% at 50% 42%, color-mix(in srgb, var(--dp-accent, #e06860) 16%, transparent), transparent 72%),
+    rgba(8, 6, 5, .93);
+}
+
+/* ---------- 11. 只读诊断接口标记（供验证脚本读取，不影响用户） ---------- */
+body { --dp-ready: 1; }

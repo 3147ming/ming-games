@@ -10,6 +10,22 @@
 <link rel="stylesheet" href="./shared/tokens.css" />
   <link rel="stylesheet" href="./styles.css" />
 <link rel="manifest" href="manifest.json">
+<script>window.MG_DETAIL_POLISH={"accent":"#8fd46a"};</script>
+  <link rel="stylesheet" href="../shared/detail-polish.css">
+  <script src="../shared/detail-polish.js" defer></script>
+<!-- detail-fix -->
+<style>
+
+/* 降级页：把半透明遮罩改成不透明渐变，彻底盖住背后透出的 HUD 文字，
+   同时保留一层主题色氛围，消除"像坏了"的观感。 */
+.fatal{
+  background:
+    radial-gradient(72% 56% at 50% 40%, rgba(143,212,106,.10), transparent 70%),
+    linear-gradient(165deg,#171d16 0%,#0b0e0b 62%,#080a08 100%)!important;
+}
+.fatal-card{background:linear-gradient(180deg,#1c241b,#121812)!important;border-color:rgba(143,212,106,.30)!important}
+.fatal small{opacity:.72!important}
+</style>
 </head>
 <body>
   <canvas id="stage" role="main" tabindex="0"></canvas>
