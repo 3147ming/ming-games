@@ -89,6 +89,21 @@ function safeInlineScript(code) {
   return String(code).replace(/<\/script/gi, '<\\/script');
 }
 
+/* 共享增强脚本（../shared/detail-polish.js 这类）在产物里没有对应目录：
+   源站资源在「仓库根 shared/」，产物页面在 games/<id>/，相对 ../shared 会落到不存在的
+   games/shared/。CSS 已由 inlineStylesheets 内联，同源的 <script src> 也必须内联，
+   否则离线包（file:// 双击打开）会丢这一层，控制台还留一条 404/MIME 报错。 */
+function inlineSharedScripts(html, gameDir, label) {
+  const re = /<script\b([^>]*?)\bsrc=["']([^"']*\bshared\/[^"']+\.js)["']([^>]*)>\s*<\/script>/gi;
+  return html.replace(re, (tag, pre, src, post) => {
+    const abs = path.resolve(gameDir, src);
+    if (!fs.existsSync(abs)) throw new Error(`[build] ${label}: 共享脚本不存在 ${src} -> ${abs}`);
+    const js = fs.readFileSync(abs, 'utf8');
+    const keep = ((pre + ' ' + post).match(/\b(?:defer|async)\b/gi) || []).join(' ');
+    return `<script${keep ? ' ' + keep : ''}>\n/* inlined: ${src} */\n${safeInlineScript(js)}\n</script>`;
+  });
+}
+
 
 /* 给产物钉一个 <base href="./">：让所有相对引用（module import / css / 图片）
    都以本页面所在目录为基准。GitHub Pages 的 /repo/game/ 子路径场景下缺了它会解析到站点根。 */
@@ -107,6 +122,7 @@ export function renderGameHtml(opts) {
     vendorScripts = [], preludeCode = '' } = opts;
   let html = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
   html = inlineStylesheets(html, gameDir, label || gameId);
+  html = inlineSharedScripts(html, gameDir, label || gameId);
   html = stripLegacyTags(html);
   /* 卡牌四款的源 HTML 里，内联 module 的 import 用 ../../shared/poker.js（相对源目录的磁盘布局）。
      产物只内联一份，但线上 Pages 是源目录直出、且 nuxt/GH Pages 会把 <base> 当路径基准：
