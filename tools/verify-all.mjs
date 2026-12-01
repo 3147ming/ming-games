@@ -47,6 +47,7 @@ run('交互细节层覆盖（单文件游戏）', 'tools/inject-ui-detail.mjs', 
 run('head 元信息（theme-color / color-scheme / description）', 'tools/head-meta.mjs', ['--check']);
 run('首帧底色（防白闪）', 'tools/first-paint.mjs', ['--check']);
 run('沙盒版入口资源路径（同源复用 circuit-lab）', 'tools/fix-lab-sandbox.mjs', ['--check']);
+run('本目录 shared 引用有效性（防打磨层静默失效）', 'tools/check-shared-refs.mjs', []);
 
 if (UNIT) {
   console.log('\n=== 2/3 单元测试 ===');
