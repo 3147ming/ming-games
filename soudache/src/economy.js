@@ -17,6 +17,16 @@ import {
   defaultCareer, normalizeCareer, repLevel,
 } from './storage.js';
 
+/** 唯一发钱口：坏档里的 Infinity / 负数 / 字符串都不能进存档。 */
+const MAX_CURRENCY = 1e12;
+export function credit(save, amount) {
+  const a = Number(amount);
+  if (!Number.isFinite(a) || a <= 0) return 0;
+  const before = Number(save.currency) || 0;
+  save.currency = Math.min(MAX_CURRENCY, before + Math.floor(a));
+  return save.currency - before; // 实际入账，UI 不该提示超过上限的金额
+}
+
 /** 老档 / 手改坏值都在这里收敛，正常存档不做多余拷贝。 */
 function ensureCareer(save) {
   if (!save || typeof save !== 'object') return defaultCareer();
@@ -82,7 +92,7 @@ export function claimAchievement(save, id) {
   const def = CAREER.achievements.find((a) => a.id === id);
   if (!def || !c.achievements[id] || c.claimed[id]) return 0;
   c.claimed[id] = true;
-  save.currency += def.reward;
+  credit(save, def.reward);
   return def.reward;
 }
 
@@ -165,7 +175,7 @@ export function claimQuest(save, id, today) {
   const def = CAREER.quests.pool.find((p) => p.id === id);
   if (!def || (Number(q.done[id]) || 0) < def.goal) return 0;
   q.claimed[id] = true;
-  save.currency += def.reward;
+  credit(save, def.reward);
   return def.reward;
 }
 
@@ -217,7 +227,7 @@ export function claimRepReward(save, level) {
   if (!def || c.repClaims[def.level]) return 0;
   if (repLevel((save.rep && save.rep.xp) || 0) < def.level) return 0;
   c.repClaims[def.level] = true;
-  save.currency += def.reward;
+  credit(save, def.reward);
   return def.reward;
 }
 
@@ -279,14 +289,19 @@ export function cancelOrder(save, key) {
   if (idx < 0) return { ok: false, reason: '委托单不存在' };
   const [order] = c.orders.splice(idx, 1);
   const def = ITEMS[order.id];
-  if (!def) return { ok: true, refund: 0, returned: false };
+  if (!def) {
+    // 物品已经从仓库摘除：定义失效时按委托快照价折现，不能静默吞掉物资
+    const refund = Math.max(0, Math.round(Number(order.price) || 0));
+    credit(save, refund);
+    return { ok: true, refund, returned: false, reason: '物品定义缺失，按委托价折现' };
+  }
   const back = createItem(def, order.qty);
   if (hasSpace(save.stash, back)) {
     autoPlace(save.stash, back);
     return { ok: true, refund: 0, returned: true };
   }
   const refund = Math.round(itemValue(back) * SHOP.sellRatio);
-  save.currency += refund;
+  credit(save, refund);
   return { ok: true, refund, returned: false };
 }
 
@@ -297,7 +312,7 @@ export function settleOrders(save, now) {
   if (!due.length) return [];
   c.orders = c.orders.filter((o) => !isOrderDue(o, now));
   const total = due.reduce((sum, o) => sum + Math.max(0, Number(o.price) || 0), 0);
-  save.currency += total;
+  credit(save, total);
   return due;
 }
 

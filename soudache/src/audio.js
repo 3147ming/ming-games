@@ -101,6 +101,15 @@ export function createAudio() {
     }
   }
 
+  // resume() 返回 Promise；浏览器拒绝自动恢复时不能让每个 tone 都抛 unhandled rejection。
+  let resumePromise = null;
+  function tryResume() {
+    if (!ctx || ctx.state !== 'suspended' || resumePromise) return;
+    resumePromise = ctx.resume()
+      .catch(() => {}) // 音频失败绝不能阻断游戏循环
+      .then(() => { resumePromise = null; });
+  }
+
   function ensure() {
     if (typeof window === 'undefined') return null; // Node 无头环境：直接降级，不碰 window
     if (!ctx) {
@@ -145,13 +154,19 @@ export function createAudio() {
       reverb = buildReverb();
       reverbSend = reverb ? reverb.send : null;
     }
-    if (ctx.state === 'suspended') ctx.resume();
+    tryResume();
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      // 首次真实交互兜底恢复（iOS 低电量/自动播放策略）
+      const wake = () => tryResume();
+      window.addEventListener('pointerdown', wake, { once: true });
+      window.addEventListener('keydown', wake, { once: true });
+    }
     return ctx;
   }
 
   function ready() {
     if (!ctx) return false;
-    if (ctx.state === 'suspended') ctx.resume();
+    tryResume();
     return true;
   }
 
@@ -286,11 +301,15 @@ export function createAudio() {
     const rel = SAMPLE_FILES[key];
     if (!rel || !ctx) return Promise.resolve(null);
     sampleStat.requested += 1;
-    const p = fetch(new URL(rel, SAMPLE_BASE))
+    // 弱网下 fetch 可能挂住：8s 超时；失败从缓存里移除，下一次交互还能重试（不永久哑火）
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 8000) : 0;
+    const p = fetch(new URL(rel, SAMPLE_BASE), ac ? { signal: ac.signal } : undefined)
       .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
       .then((ab) => ctx.decodeAudioData(ab))
       .then((buf) => { sampleBuf.set(key, buf); sampleStat.loaded += 1; return buf; })
-      .catch(() => { sampleStat.failed += 1; return null; });
+      .catch(() => { sampleStat.failed += 1; sampleReq.delete(key); return null; })
+      .then((buf) => { if (timer) clearTimeout(timer); return buf; });
     sampleReq.set(key, p);
     return p;
   }
@@ -325,6 +344,18 @@ export function createAudio() {
       }
     },
 
+    /** 选中物品：有采样用采样，失败回落合成短音 */
+    select() {
+      if (!playSample('select', { gain: 0.28, rate: 1.02 })) this.ui(0.3);
+    },
+    /** 面板打开 / 关闭：给搜刮与背包一个实体开合手感 */
+    panelOpen() {
+      if (!playSample('open', { gain: 0.3 })) this.ui(0.4);
+    },
+    panelClose() {
+      if (!playSample('close', { gain: 0.3 })) this.ui(0.3);
+    },
+
     /** 预加载采样（首次交互后调用一次；失败静默） */
     preloadSamples() {
       if (preloadStarted || !ctx) return Promise.resolve();
@@ -344,7 +375,8 @@ export function createAudio() {
      */
     setVolume(v) {
       volume = Math.max(0, Math.min(1, v));
-      if (master) master.gain.value = muted ? 0 : volume;
+      // 平滑过渡：直接写 gain.value 在静音/高音量切换时会产生"咔"的爆音
+      if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.02);
     },
 
     /** 获取当前音量 */
@@ -358,7 +390,7 @@ export function createAudio() {
      */
     toggleMute() {
       muted = !muted;
-      if (master) master.gain.value = muted ? 0 : volume;
+      if (master && ctx) master.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.02);
       return muted;
     },
 

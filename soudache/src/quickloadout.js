@@ -49,7 +49,10 @@ function scoreOf(id) {
 export function ownedCounts(stash) {
   const m = new Map();
   for (const it of ((stash && stash.items) || [])) {
-    if (it.qty == null || it.qty > 0) m.set(it.id, (m.get(it.id) || 0) + (it.qty || 1));
+    // 坏档里 qty 可能是字符串："3" > 0 成立，但 0 + "3" 会拼成 "03"。
+    const qty = it.qty == null ? 1 : Math.floor(Number(it.qty));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    m.set(it.id, (m.get(it.id) || 0) + qty);
   }
   return m;
 }

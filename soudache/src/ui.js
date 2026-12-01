@@ -788,7 +788,7 @@ export function createUI(root, handlers, opts) {
     const readout = gearReadout(save, est);
     put('hub-level', `Lv.${readout.season.level}`);
     put('hub-gear', `装备价值 ${money(readout.gearValue)}`);
-    put('hub-weight', `负重 ${est.total.toFixed(1)} / ${est.limit} kg`);
+    put('hub-weight', `负重 ${est.total.toFixed(1)}/${est.limit}kg`);
     put('hub-mobility', `机动 ${readout.speedMul.toFixed(2)}×`);
     const weightNode = q('hub-weight');
     if (weightNode) weightNode.classList.toggle('over', est.over);
@@ -2295,7 +2295,7 @@ export function createUI(root, handlers, opts) {
             n.dataset.side = 'dst';
             n.appendChild(el('div', 'lg-slot-name', s.name || s.type));
             n.appendChild(el('div', `lg-slot-item${s.item ? '' : ' empty'}`,
-              s.item ? s.item.name : '— 空 —'));
+              s.item ? s.item.name : '— 空槽 —'));
             return n;
           },
           rigInv: (gear.containers || []).find((c) => c.cid === 'rig') || null,
@@ -2848,6 +2848,8 @@ export function createUI(root, handlers, opts) {
   window.addEventListener('mousedown', (ev) => {
     if (ev.button !== 2) return;
     if (window.SOUDACHE && window.SOUDACHE.input && window.SOUDACHE.input.locked) return;
+    // 搜刮面板内右键交给 lootui 的 contextmenu（装备菜单 / 丢弃），不能被"返回"抢先关掉。
+    if (ev.target.closest?.('.lg-overlay:not(.hidden)')) return;
     if (handleBack()) ev.preventDefault();
   });
 
@@ -2881,7 +2883,7 @@ export function createUI(root, handlers, opts) {
         abandonBtnText = target.textContent || '放弃战局';
         abandonArmed = true;
         target.classList.add('armed');
-        target.textContent = '确认放弃？再点一次';
+        target.textContent = '再点一次确认';
         if (abandonTimer) clearTimeout(abandonTimer);
         abandonTimer = setTimeout(() => {
           abandonArmed = false;
@@ -2891,6 +2893,7 @@ export function createUI(root, handlers, opts) {
             btn.classList.remove('armed');
             btn.textContent = abandonBtnText;
           }
+          toast('已取消放弃'); // 武装态超时复位要有回执，不能只悄悄变回去
         }, ABANDON_RESET_MS);
         return;
       }
@@ -3694,32 +3697,32 @@ export function createUI(root, handlers, opts) {
     // 横屏/桌面布局都从 L 读真值；touch 横屏没有独立 exfilBar，罗盘底 90 也够放。
     const by = L && L.compass ? L.compass.y + L.compass.h + 48 : 132;
     const bh = 16;
-    ctx.fillStyle = 'rgba(0,0,0,0.58)';
+    ctx.fillStyle = dfAlpha(DF.bg, 0.58);
     ctx.fillRect(bx - 4, by - 4, bw + 8, bh + 12);
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillStyle = dfAlpha(DF.text, 0.10);
     ctx.fillRect(bx, by, bw, bh);
     const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-    grad.addColorStop(0, '#ff3b30');
-    grad.addColorStop(1, '#ff9f1c');
+    grad.addColorStop(0, DF.danger);
+    grad.addColorStop(1, DF.accent);
     ctx.fillStyle = grad;
     ctx.fillRect(bx, by, bw * ratio, bh);
     // 护甲读数：Boss 破甲前血条会掉得很慢，单独一条让玩家看懂"打的是甲"
     // P16：破甲后这条不再是"还差一点"的蓝条，而是明确的失效标记 ——
     // 否则玩家会继续对着已经没甲的目标省子弹。
     if (boss.armorBroken) {
-      ctx.fillStyle = 'rgba(255,110,80,0.30)';
+      ctx.fillStyle = dfAlpha(DF.danger, 0.30);
       ctx.fillRect(bx, by + bh + 2, bw, 3);
       ctx.font = `700 9px ${SANS}`;
       ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(255,150,110,0.95)';
+      ctx.fillStyle = DF.accent;
       ctx.fillText('装甲击穿 · 承伤 +15%', bx + bw, by + bh + 15);
       ctx.textAlign = 'center';
     } else {
-      ctx.fillStyle = '#9fd0ff';
+      ctx.fillStyle = DF.rarity.blue;
       ctx.fillRect(bx, by + bh + 2, bw * armorRatio, 3);
     }
     // P16：阶段刻度 —— 让"还剩几次变身"可见，血条加速才不会被当成错觉。
-    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.strokeStyle = dfAlpha(DF.text, 0.34);
     ctx.lineWidth = 1;
     for (const at of PHASE_RATIOS.slice(1)) {
       const px = bx + bw * at;
@@ -3732,7 +3735,7 @@ export function createUI(root, handlers, opts) {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(bx, by, bw, bh);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = DF.text;
     ctx.font = `700 12px ${SANS}`;
     // P16：标题带上当前阶段，与血条刻度同一份数据（boss.bossPhaseIndex 由 boss.js 维护）。
     const phase = BOSS_PHASES[boss.bossPhaseIndex || 0] || BOSS_PHASES[0];
@@ -3923,7 +3926,7 @@ export function createUI(root, handlers, opts) {
     ctx.font = `600 ${M.compact ? 11 : 12}px ${MONO}`;
     // 超重时直接写出后果，不让玩家猜为什么"跑不动了"
     ctx.fillText(
-      over ? `负重 ${weight.toFixed(1)}/${wLimit}kg · 减速` : `负重 ${weight.toFixed(1)}/${wLimit}kg`,
+      over ? `负重 ${weight.toFixed(1)}/${wLimit}kg · 超重减速` : `负重 ${weight.toFixed(1)}/${wLimit}kg`,
       tx, M.y + M.rowY[1],
     );
     // 超重警示条：把读数条右半边的空档用起来，红底让"禁跑"无法被忽略
@@ -4071,7 +4074,8 @@ export function createUI(root, handlers, opts) {
           .filter((it) => it.category === 'consumable')
           .reduce((s, it) => s + it.qty, 0);
         ctx.fillStyle = meds ? COLORS.text : COLORS.danger;
-        ctx.fillText(`MED ×${meds}   GRENADE —`, gx, G.y + G.footY);
+        // 没有手雷系统，不画占位符 —— 假读数比没有读数更糟
+        ctx.fillText(`MED ×${meds}`, gx, G.y + G.footY);
       }
     } else {
       ctx.fillStyle = COLORS.dim; ctx.font = `13px ${SANS}`;
@@ -4258,7 +4262,7 @@ export function createUI(root, handlers, opts) {
       const statuses = [
         { on: hpRatio <= HUD.vitals.lowHp, label: '!', color: DF.danger, tip: '重伤' },
         { on: !!player.exhausted, label: '×', color: DF.danger, tip: '疲惫' },
-        { on: !!over, label: '▲', color: DF.accent, tip: '超重' },
+        { on: !!over, label: '▲', color: DF.danger, tip: '超重减速' },
         { on: !!player.crouching, label: player.prone ? '卧' : '⌄', color: DF.ok, tip: player.prone ? '卧倒' : '蹲伏' },
         { on: cond.bleed > 0, label: '血', color: DF.danger, tip: `流血 ×${cond.bleed}` },
         { on: !!cond.fracture, label: '骨', color: DF.rarity.gold, tip: '骨折' },
@@ -4308,7 +4312,7 @@ export function createUI(root, handlers, opts) {
       ctx.fillText(`${i + 1}`, x + 6, y + t1);
       ctx.fillStyle = active ? COLORS.text : COLORS.dim;
       ctx.font = `600 ${SL.compact ? 10 : 12}px ${SANS}`;
-      ctx.fillText(isMed ? '医疗 / MED' : (isEmpty ? '— 空槽' : (wpn.def.short || wpn.def.name)), x + 18, y + t2);
+      ctx.fillText(isMed ? '医疗 / MED' : (isEmpty ? '— 空槽 —' : (wpn.def.short || wpn.def.name)), x + 18, y + t2);
       ctx.font = `10px ${MONO}`;
       if (isMed) {
         ctx.fillStyle = medCount ? DF.ok : COLORS.danger;

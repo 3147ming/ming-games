@@ -189,7 +189,7 @@ export function removeItemByUid(inv, uid) {
  * @param {object} item 物品（stack > 1）
  * @returns {number} 剩余数量
  */
-export function tryStack(inv, item) {
+export function tryStack(inv, item, contrib = null) {
   if (!item || item.stack <= 1) return item ? item.qty : 0;
   let remain = item.qty;
   for (const other of inv.items) {
@@ -200,6 +200,7 @@ export function tryStack(inv, item) {
     const space = other.stack - other.qty;
     if (space <= 0) continue;
     const move = Math.min(space, remain);
+    if (contrib) contrib.push({ other, move }); // 精确撤销用，失败时不能从没动过的栈扣
     other.qty += move;
     remain -= move;
   }
@@ -216,7 +217,8 @@ export function tryStack(inv, item) {
 export function autoPlace(inv, item) {
   if (!inv || !item) return null;
   const orig = item.qty;
-  const remain = tryStack(inv, item);
+  const stackContrib = [];
+  const remain = tryStack(inv, item, stackContrib);
   if (remain <= 0) {
     // 全部堆叠进已有格子，物品本体不入列
     return item;
@@ -231,17 +233,9 @@ export function autoPlace(inv, item) {
       }
     }
   }
-  // 放不下：回滚堆叠的增量（保持容器状态一致）
+  // 放不下：只撤销刚才真正加过的栈，不能从"碰巧同类"的满栈里扣
   if (remain < orig) {
-    let toUndo = orig - remain;
-    for (const other of inv.items) {
-      if (toUndo <= 0) break;
-      if (other.id !== item.id || other.uid === item.uid) continue;
-      const gave = Math.min(other.qty - 0, toUndo);
-      if (gave <= 0) continue;
-      other.qty -= gave;
-      toUndo -= gave;
-    }
+    for (const c of stackContrib) c.other.qty -= c.move;
     item.qty = orig;
   }
   return null;
@@ -434,18 +428,19 @@ export function serializeInventory(inv) {
  * @returns {object} 容器对象
  */
 export function deserializeInventory(data, defs) {
-  const inv = createInventory(
-    (data && data.cols) || 5,
-    (data && data.rows) || 6,
-  );
+  // 坏档防御：NaN 也是 typeof 'number'，会让 canPlace 的越界判断全部失效，
+  // 物品以 NaN 坐标入列后在 UI 里永久"消失"。统一走整数+范围校验。
+  const dim = (v, d) => (Number.isInteger(v) && v >= 1 && v <= 20 ? v : d);
+  const inv = createInventory(dim(data && data.cols, 5), dim(data && data.rows, 6));
   if (data && Array.isArray(data.items)) {
     for (const raw of data.items) {
       const def = defs[raw.id];
       if (!def) continue;
-      const item = createItem(def, raw.qty || 1);
+      const qty = Number(raw.qty);
+      const item = createItem(def, Number.isFinite(qty) && qty > 0 ? Math.floor(qty) : 1);
       item.uid = raw.uid || item.uid;
-      item.col = typeof raw.col === 'number' ? raw.col : -1;
-      item.row = typeof raw.row === 'number' ? raw.row : -1;
+      item.col = Number.isInteger(raw.col) && raw.col >= 0 && raw.col < inv.cols ? raw.col : -1;
+      item.row = Number.isInteger(raw.row) && raw.row >= 0 && raw.row < inv.rows ? raw.row : -1;
       if (item.col < 0 || item.row < 0) {
         if (!autoPlace(inv, item)) continue;
       } else if (!canPlace(inv, item, item.col, item.row)) {

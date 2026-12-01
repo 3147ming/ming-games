@@ -213,7 +213,7 @@ export function createTouchControls(opts) {
   // 双击左摇杆 = 蹲/起。不新增按钮：局内按钮已被玩家反馈精简到 7 个
   // （tests/touch-controls.test.mjs 锁死），蹲伏改走手势。
   let tapStart = null;      // 本次落指的时间与坐标 { t, x, y }
-  let lastTapAt = 0;        // 上一次有效轻点的时刻（now()），用于判定双击
+  let lastTapAt = -Infinity; // 上一次有效轻点（初值不能是 0：页面刚起来时会被误判成双击）
   const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
   function clearSprintTimer() {
     if (sprintRaf) {
@@ -275,14 +275,14 @@ export function createTouchControls(opts) {
    */
   function hitTestButton(x, y, tgt) {
     const byTarget = tgt && tgt.closest ? tgt.closest('.tc-btn') : null;
-    if (byTarget && !byTarget.classList.contains('hidden')) return byTarget;
+    if (byTarget && !byTarget.classList.contains('hidden') && !byTarget.classList.contains('tc-disabled')) return byTarget;
     if (typeof document !== 'undefined' && document.elementFromPoint) {
       const atPoint = document.elementFromPoint(x, y);
       const byPoint = atPoint && atPoint.closest ? atPoint.closest('.tc-btn') : null;
-      if (byPoint && !byPoint.classList.contains('hidden')) return byPoint;
+      if (byPoint && !byPoint.classList.contains('hidden') && !byPoint.classList.contains('tc-disabled')) return byPoint;
     }
     for (const b of btnEls.values()) {
-      if (b.classList.contains('hidden')) continue;
+      if (b.classList.contains('hidden') || b.classList.contains('tc-disabled')) continue;
       const r = b.getBoundingClientRect();
       if (r.width && r.height && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return b;
     }
@@ -580,8 +580,15 @@ export function createTouchControls(opts) {
       const b = btnEls.get(action);
       if (!b || !pos) continue;
       b.style.position = 'absolute';
-      b.style.left = `${pos.x}px`;
-      b.style.top = `${pos.y}px`;
+      // 坏档/换设备后绝对像素可能落出屏幕，把连"编辑布局"入口都点不到 → 钳回当前视口内
+      const px = Number(pos.x);
+      const py = Number(pos.y);
+      const x = Math.max(0, Math.min(window.innerWidth - (b.offsetWidth || 48),
+        Number.isFinite(px) ? px : 0));
+      const y = Math.max(0, Math.min(window.innerHeight - (b.offsetHeight || 48),
+        Number.isFinite(py) ? py : 0));
+      b.style.left = `${x}px`;
+      b.style.top = `${y}px`;
       b.dataset.custom = '1';
     }
   }

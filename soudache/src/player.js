@@ -1100,7 +1100,10 @@ export class Player {
    */
   switchWeapon(index, world) {
     if (index < 0 || index >= this.weapons.length || index === this.weaponIndex) return false;
-    if (!canSwitchWeapon(this)) return false;
+    if (!canSwitchWeapon(this)) {
+      if (world && world.audio) world.audio.error(); // 失败也要有反馈，别让玩家以为按键没传到
+      return false;
+    }
     const current = this.currentWeapon;
     const fromDef = current ? current.def : null;
     if (current) {
@@ -1123,8 +1126,10 @@ export class Player {
 
   /** 换弹 */
   reload(world) {
-    if (this.busy) return false;
-    if (!canReload(this)) return false;
+    if (this.busy || !canReload(this)) {
+      if (world && world.audio) world.audio.error();
+      return false;
+    }
     const started = startReload(this, world);
     if (started) this.combatState = deriveCombatState(this);
     return started;
@@ -1289,6 +1294,7 @@ export class Player {
     if (this.dead) return false;
     if (this.busy) {
       this.interrupt('cancel');
+      if (world && world.toast) world.toast('已取消当前读条');
       return false;
     }
     const terminal = this.nearestTerminal(world);

@@ -128,7 +128,9 @@ export function createStarterStash() {
   autoPlace(inv, createItem(ITEMS.ammo762, ammoBoxSize('ammo762')));
   // ⚠ 12ga 一盒是 24 发（不是全局 AMMO_STACK=60），必须走 ammoBoxSize 换算。
   // 给 2 盒：霰弹单盒发数少，1 盒只够打几只怪，凑不出一次像样的首局。
-  autoPlace(inv, createItem(ITEMS.ammo12ga, ammoBoxSize('ammo12ga') * 2));
+  // createItem 会把 qty 截到 def.stack（12ga 一盒 24 发），一次给 48 只得到 24。
+  autoPlace(inv, createItem(ITEMS.ammo12ga, ammoBoxSize('ammo12ga')));
+  autoPlace(inv, createItem(ITEMS.ammo12ga, ammoBoxSize('ammo12ga')));
   autoPlace(inv, createItem(ITEMS.medkit, 1));
   autoPlace(inv, createItem(ITEMS.medkit, 1));
   autoPlace(inv, createItem(ITEMS.bandage, 1));
@@ -303,6 +305,21 @@ export function loadSave() {
       const have = countById(save.stash, id);
       if (boxes * ammoBoxSize(id) > have) setAmmoBoxes(loadout, id, Math.floor(have / ammoBoxSize(id)));
     }
+    // 坏档防御：数值设置逐项钳制（写入路径的滑块约束挡不住手改存档）。
+    // 用 Number.isFinite 而不是 `||`，否则 0（静音/最小灵敏度）会被误判成缺字段。
+    const clampNum = (v, lo, hi, dflt) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+    };
+    save.settings.fov = clampNum(save.settings.fov, 60, 100, base.settings.fov);
+    save.settings.mouseSens = clampNum(save.settings.mouseSens, 0.3, 3, base.settings.mouseSens);
+    save.settings.touchLookSens = clampNum(save.settings.touchLookSens, 0.6, 2.4, base.settings.touchLookSens);
+    save.settings.volume = clampNum(save.settings.volume, 0, 1, base.settings.volume);
+    save.settings.touchButtonScale = clampNum(save.settings.touchButtonScale, 0.8, 1.3, base.settings.touchButtonScale);
+    // 资金：字符串会让 `+=` 变拼接、负数会让玩家永远买不起东西，非法值回落默认而不是 0。
+    const cash = Number(save.currency);
+    save.currency = Number.isFinite(cash) && cash >= 0
+      ? Math.min(1e12, Math.floor(cash)) : base.currency;
     save.version = VERSION;
     // W2：老存档补发匕首 / 胸挂（只补不扣）。放在 save 组装完之后，
     // 因为要复用 deserializeInventory 出来的那个容器实例。
@@ -447,7 +464,7 @@ export function ensureMinimumKit(save) {
   const hasWeapon = save.stash.items.some((it) => it.category === 'weapon');
   if (hasWeapon && save.currency >= BAILOUT.minCurrency) return false;
   if (!hasWeapon) autoPlace(save.stash, createItem(ITEMS.pistol));
-  if (save.currency < BAILOUT.minCurrency) save.currency += BAILOUT.currency;
+  if (save.currency < BAILOUT.minCurrency) save.currency = Math.min(1e12, save.currency + BAILOUT.currency);
   return true;
 }
 

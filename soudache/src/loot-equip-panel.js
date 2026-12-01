@@ -113,7 +113,7 @@ export function renderFourPane(host, view) {
         `${view.rigInv.items.length} 件 · ${used}/${view.rigInv.cols * view.rigInv.rows} 格`));
     }
   } else {
-    rSec.appendChild(mk('div', 'lg-eq-empty', '— 未装备胸挂 —'));
+    rSec.appendChild(mk('div', 'lg-eq-empty', '— 未装备 —'));
   }
   host.appendChild(rSec);
 
@@ -122,6 +122,9 @@ export function renderFourPane(host, view) {
   if (view.mode === 'backpack' && view.gridNode) {
     // 调用方把已有的背包网格节点搬进来：它的事件监听跟着节点走，不需要重建。
     bSec.appendChild(view.gridNode);
+  } else if (view.packGridNode) {
+    // 搜刮面板：真正的背包格区在模板里，搬进第四区，不再是个空壳标题。
+    bSec.appendChild(view.packGridNode);
   } else if (view.mode === 'backpack' && view.packInv) {
     const head = mk('div', 'lg-eq-grid-head', view.packInv.name || '背包');
     bSec.appendChild(head);

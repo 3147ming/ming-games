@@ -433,7 +433,7 @@ function completeContract(w, c) {
   w.contractsDone = (w.contractsDone || 0) + 1;
   w.scoreBonus += c.score;
   if (c.reward > 0) {
-    save.currency += c.reward;
+    save.currency = Math.min(1e12, save.currency + c.reward);
     Storage.saveGame(save);
   }
   ui.toast(`合约达成 · ${c.name}${c.reward > 0 ? ` · +${money(c.reward)}` : ''}`);
@@ -789,7 +789,7 @@ function sell(uid) {
   if (!item) return;
   const price = Math.round(itemValue(item) * SHOP.sellRatio);
   removeItemByUid(save.stash, uid);
-  save.currency += price;
+  save.currency = Math.min(1e12, save.currency + price);
   Storage.saveGame(save);
   ui.renderShop(save);
   ui.renderStash(save);
@@ -799,20 +799,23 @@ function sell(uid) {
 }
 
 function sellAll() {
-  const items = save.stash.items.slice();
+  // 与 recommendDiscard 同源：锁定物 / 任务物 / 安全箱语义物不能被"一键出售"吞掉
+  const items = save.stash.items.filter((it) => !it.locked
+    && !(Array.isArray(it.tags) && it.tags.some((t) => t === 'task' || t === 'secure')));
+  const skipped = save.stash.items.length - items.length;
   if (!items.length) {
     ui.toast('仓库里没有可出售的物资');
     return;
   }
   let gained = 0;
   for (const item of items) gained += Math.round(itemValue(item) * SHOP.sellRatio);
-  save.stash.items.length = 0;
-  save.currency += gained;
+  for (const item of items) removeItemByUid(save.stash, item.uid);
+  save.currency = Math.min(1e12, save.currency + gained);
   Storage.saveGame(save);
   ui.renderStash(save);
   ui.renderShop(save);
   audio.cash();
-  ui.toast(`全部出售完毕 → ${money(gained)}`);
+  ui.toast(`全部出售完毕 → ${money(gained)}${skipped ? ` · 保留 ${skipped} 件锁定/任务物` : ''}`);
 }
 
 /* ============================ P10 局外生涯交互 ============================ */
@@ -894,7 +897,10 @@ function startRaid(seedInput, opts) {
   // HUD 位图开局前预取（不 await，失败自动回退矢量，绝不阻断开局）。
   // 放在这里而不是模块启动：大厅可能停留很久，物品图标也走各自的面板懒加载。
   preloadHudIcons();
-  const seed = seedInput && seedInput > 0 ? (Number(seedInput) >>> 0) : randomSeed();
+  // >>> 0 会把 1e20 静默截成 0，生成退化地图；非法种子宁可回落随机。
+  const seedNum = Number(seedInput);
+  const seed = Number.isSafeInteger(seedNum) && seedNum > 0 && seedNum <= 0xFFFFFFFF
+    ? seedNum : randomSeed();
   // 地图只在"部署"这一刻定格：暂停/恢复不会重新生成，界面选图也不会中途换图。
   // 缺省回落到旧图，保证控制台 SOUDACHE.startRaid(1) 等既有调试入口行为不变。
   const mapId = (opts && opts.mapId) || DEFAULT_MAP_ID;
@@ -1138,7 +1144,7 @@ function endRaid(reason) {
     let cash = 0;
     for (const it of gear) cash += placeOrCash(it);
     if (cash > 0) {
-      save.currency += cash; // 折现的钱必须真正到账，否则"理赔"是假的
+      save.currency = Math.min(1e12, save.currency + cash); // 折现的钱必须真正到账，否则"理赔"是假的
       ui.toast(`保险理赔：仓库已满，折现 ${money(cash)}`);
     }
   }
@@ -1152,7 +1158,7 @@ function endRaid(reason) {
     let overflow = 0;
     for (const item of broughtOut) overflow += placeOrCash(item);
     if (overflow > 0) {
-      save.currency += overflow;
+      save.currency = Math.min(1e12, save.currency + overflow);
       ui.toast(`仓库已满，溢出物资自动折现 ${money(overflow)}`);
     }
     if (audio) audio.extract();
@@ -1223,7 +1229,7 @@ function endRaid(reason) {
   // P15：奖金同样吃风险倍率，否则「绝密」只有难度没有对应的现金回报。
   const rawRatingBonus = success ? ((SCORING.ratingBonus && SCORING.ratingBonus[rating.grade]) || 0) : 0;
   const ratingBonus = riskPayout(rawRatingBonus, raidRisk);
-  if (ratingBonus > 0) save.currency += ratingBonus;
+  if (ratingBonus > 0) save.currency = Math.min(1e12, save.currency + ratingBonus);
 
   save.stats.raids += 1;
   if (success) save.stats.extracts += 1;
@@ -1274,8 +1280,9 @@ function endRaid(reason) {
     bossDown: world.boss && world.boss.dead ? 1 : 0,
   }, careerTodayStr, Date.now());
 
-  Storage.saveGame(save);
+  // 破产保护必须发生在唯一那次落盘之前，否则补助只留在内存里，重进就消失。
   Storage.ensureMinimumKit(save);
+  Storage.saveGame(save);
 
   // 死因复盘：只有 dead 的副标题是动态的，其余三条原样
   const killer = world.killedBy;
@@ -2324,6 +2331,9 @@ const ui = createUI(uiRoot, {
     if (!audio) return;
     if (kind === 'error') audio.error();
     else if (kind === 'pickup') audio.pickup();
+    else if (kind === 'open') audio.panelOpen();
+    else if (kind === 'close') audio.panelClose();
+    else if (kind === 'select') audio.select();
     else audio.ui(0.4);
   },
   'loot-change': () => {
@@ -2562,6 +2572,7 @@ window.addEventListener('blur', () => {
   input.fire = false;
   input.sprint = false;
   input.jumpPressed = false;
+  input.firePressed = false; // 边沿事件同样要清，切回来不能补开一枪
   input.lean = 0;
   // 蹲伏：按住态必须清（键松了但事件丢了）；切换态与卧倒是玩家意图，保留。
   releaseStanceHolds(stanceState, input);
@@ -2584,6 +2595,10 @@ window.addEventListener('keydown', (ev) => {
     handleLootKeys(key, ev);
     return;
   }
+  // Ctrl/Meta 组合键属于浏览器（Ctrl+R 刷新、Ctrl+W 关标签）：不能同时触发换弹/移动。
+  // Alt 留给探头（下面 A/D 分支），搜刮面板内的 Ctrl+左键走 click 路径不受影响。
+  // 例外：Ctrl 键本身是"按住蹲"的输入，不能一起拦掉
+  if ((ev.ctrlKey || ev.metaKey) && key !== 'control' && key !== 'meta') return;
   switch (key) {
     case 'w': case 'arrowup': input.up = true; break;
     case 's': case 'arrowdown': input.down = true; break;
@@ -2694,12 +2709,20 @@ window.addEventListener('keydown', (ev) => {
 
 // 多目标堆叠：滚轮切换当前高亮的可搜目标（ui.js 的小地图缩放监听先注册并打 __mmHandled，
 // 命中小地图时这里跳过）。方向键上下被移动占用，所以用滚轮作为主控方式。
+let wheelAcc = 0;
+let lastWheelAt = 0;
 window.addEventListener('wheel', (ev) => {
   if (screen !== 'battle' || !world || ev.__mmHandled) return;
   if (ui.isLootGridOpen() || ui.isLootOpen() || world.player.busy) return;
   const targets = world.player.availableTargets(world);
   if (targets.length < 2) return; // 只有一个目标时没必要切，保持游标不动
-  world.player.cycleInteraction(world, ev.deltaY > 0 ? 1 : -1);
+  // 触控板惯性滚动一秒能发几十次：按时间+位移双阈值节流，否则目标闪烁停在错误格子上
+  wheelAcc += ev.deltaY;
+  const now = performance.now();
+  if (now - lastWheelAt < 100 || Math.abs(wheelAcc) < 12) return;
+  world.player.cycleInteraction(world, wheelAcc > 0 ? 1 : -1);
+  wheelAcc = 0;
+  lastWheelAt = now;
   ev.preventDefault();
 }, { passive: false });
 
@@ -2722,8 +2745,21 @@ window.addEventListener('keyup', (ev) => {
 
 /* ============================ 视口自适应 ============================ */
 
+window.addEventListener('soudache-context-lost', () => {
+  ui.toast('图形上下文丢失，正在恢复…', 'warn');
+});
+window.addEventListener('soudache-context-restored', () => {
+  ui.toast('图形已恢复', 'info');
+});
+
+let resizeRaf = 0;
 window.addEventListener('resize', () => {
-  if (renderer && typeof renderer.resize === 'function') renderer.resize();
+  if (resizeRaf) return;
+  // 拖窗口/横竖屏切换一帧内会发几十次 resize，RT 重分配很贵 — 合并到下一帧
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    if (renderer && typeof renderer.resize === 'function') renderer.resize();
+  });
 });
 
 /* ============================ 启动 ============================ */

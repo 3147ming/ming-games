@@ -28,6 +28,8 @@ import {
   findItemInEntity, findGearItem, slotAccepts,
 } from './lootable.js';
 import { RARITY } from './config.js';
+import { itemIconEl } from './icon-bitmap.js';
+import { iconEl } from './ui-kit.js';
 // 四区装备面板：搜刮右栏与战斗背包共用同一份「上身装备」视图
 import { renderFourPane } from './loot-equip-panel.js';
 // 方向键挑物：几何规则单独放纯逻辑层，单测锁死"大件不会被跳过"
@@ -91,11 +93,8 @@ export function createLootUI(host, hooks = {}) {
         </section>
       </div>
       <footer class="lg-hint">
-        <span><b>↑↓←→</b> 选择 · <b>Enter</b> 拾取/入库 · <b>Tab</b> 换栏</span>
-        <span><b>F</b> 装备 · <b>V</b> 换更优 · <b>右键</b> 装备菜单</span>
-        <span><b>单击装备</b> 智能替换 · <b>拖到槽</b> 精确替换</span>
-        <span><b>Ctrl+左键</b> 快速转移 · <b>双击</b> 快速拾取</span>
-        <span><b>R</b> 旋转 · <b>T</b> 整理 · <b>Delete</b> 丢弃 · <b>Esc</b> 关闭</span>
+        <span><kbd>↑↓←→</kbd> 选择 · <kbd>Enter</kbd> 拾取 · <kbd>Tab</kbd> 换栏 · <kbd>双击</kbd> 快拾 · <kbd>Esc</kbd> 关闭</span>
+        <span><kbd>F</kbd> 装备 · <kbd>V</kbd> 换更优 · <kbd>右键</kbd> 装备菜单 · <kbd>G</kbd> 全拾 · <kbd>R</kbd> 旋转 · <kbd>T</kbd> 整理 · <kbd>Del</kbd> 丢弃 · <kbd>Ctrl</kbd> 快转</span>
       </footer>
     </div>
     <div class="lg-tip hidden" data-role="lg-tip"></div>
@@ -119,6 +118,7 @@ export function createLootUI(host, hooks = {}) {
   let lastFail = { reason: '', t: 0 };
   let dialogKind = null;
   let clickTimer = 0; // 单击智能替换延后执行，给双击快速拾取留出判定窗口
+  let lastPointer = null; // 拖拽中最后已知指针位置：按 R 旋转后立刻重绘落点预览
 
   const isTextInput = () => {
     const a = document.activeElement;
@@ -225,8 +225,15 @@ export function createLootUI(host, hooks = {}) {
     const nodes = root.querySelectorAll ? root.querySelectorAll('.lg-item') : [];
     for (const node of nodes) {
       if (node.dataset && node.dataset.uid === selected) {
-        if (typeof node.scrollIntoView === 'function') {
-          node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        // 只滚网格自己的滚动容器：scrollIntoView 会连带把整个页面/覆盖层拖着跳。
+        const scroller = node.closest('.lg-grid-scroll');
+        if (scroller) {
+          const nr = node.getBoundingClientRect();
+          const sr = scroller.getBoundingClientRect();
+          if (nr.left < sr.left) scroller.scrollLeft -= sr.left - nr.left + 4;
+          else if (nr.right > sr.right) scroller.scrollLeft += nr.right - sr.right + 4;
+          if (nr.top < sr.top) scroller.scrollTop -= sr.top - nr.top + 4;
+          else if (nr.bottom > sr.bottom) scroller.scrollTop += nr.bottom - sr.bottom + 4;
         }
         return;
       }
@@ -274,12 +281,14 @@ export function createLootUI(host, hooks = {}) {
     }
     const icon = el('div', 'lg-ico');
     icon.style.setProperty('--rar', rarityColor(it));
-    icon.appendChild(el('span', 'lg-ico-glyph', (it.name || '?').slice(0, 1)));
+    // 与仓库/商店同一套位图图标；加载失败时回退矢量字形，不做"首字"退化。
+    const iconSize = Math.min(30, 15 * Math.min(itemW(it), itemH(it)) + 12);
+    icon.appendChild(itemIconEl(it.id, iconSize, () => iconEl(it.icon, rarityColor(it), iconSize)));
     n.appendChild(icon);
     n.appendChild(el('div', 'lg-name', it.name || it.id));
     const disp = displayUnits(it);
     const meta = el('div', 'lg-meta');
-    meta.appendChild(el('span', 'lg-cells', `${itemW(it)}×${itemH(it)}`));
+    meta.appendChild(el('span', 'lg-cells', `${itemW(it)}×${itemH(it)}格`));
     meta.appendChild(el('span', 'lg-vpc', `${money(valuePerCell(it))}/格`));
     n.appendChild(meta);
     if (it.qty > 1) n.appendChild(el('div', 'lg-qty', `×${disp.count}${disp.unit}`));
@@ -290,7 +299,11 @@ export function createLootUI(host, hooks = {}) {
     const grid = gridOf(side);
     const c = activeContainer(side);
     grid.innerHTML = '';
-    if (!c) { grid.classList.add('lg-empty'); return; }
+    if (!c) {
+      grid.classList.add('lg-empty');
+      grid.appendChild(el('div', 'lg-empty-hint', '— 已搜空 —'));
+      return;
+    }
     grid.classList.remove('lg-empty');
     grid.dataset.cid = c.cid || '';
     grid.style.setProperty('--cols', c.cols);
@@ -302,6 +315,10 @@ export function createLootUI(host, hooks = {}) {
     for (const it of c.items) {
       if (it.col < 0 || it.row < 0) continue;
       grid.appendChild(itemNode(it, side, c.cid));
+    }
+    // 容器还在但已搜空：给格区一个明确说明，而不是让空背景看起来像加载失败
+    if (!c.items.some((it) => it.col >= 0 && it.row >= 0)) {
+      grid.appendChild(el('div', 'lg-empty-hint', '— 已搜空 —'));
     }
   }
 
@@ -344,7 +361,7 @@ export function createLootUI(host, hooks = {}) {
       chip.appendChild(el('div', 'lg-meta', money(itemValue(s.item))));
       n.appendChild(chip);
     } else {
-      n.appendChild(el('div', 'lg-slot-item empty', '— 空 —'));
+      n.appendChild(el('div', 'lg-slot-item empty', '— 空槽 —'));
     }
     return n;
   }
@@ -381,6 +398,7 @@ export function createLootUI(host, hooks = {}) {
       slotNode: (s) => slotNode(s, 'dst'),
       rigInv,
       gridNode: rigGrid,
+      packGridNode: q('lg-dst-grid')?.parentElement || null,
       mode: 'loot',
     });
   }
@@ -394,12 +412,12 @@ export function createLootUI(host, hooks = {}) {
     const dc = activeContainer('dst');
     q('lg-src-foot').textContent = sc
       ? `剩余 ${sc.items.length} 件 · ${usedCells(sc)}/${sc.cols * sc.rows} 格 · ${money(totalValue(sc))}`
-      : '已搜空';
+      : '— 已搜空 —';
     const w = gearWeight(ctx.gear);
     const limit = ctx.weightLimit || 28;
     const foot = q('lg-dst-foot');
     foot.textContent = dc
-      ? `${usedCells(dc)}/${dc.cols * dc.rows} 格 · ${money(totalValue(dc))} · 负重 ${w.toFixed(1)}/${limit}kg${w > limit ? ' ⚠ 超重' : ''}`
+      ? `${usedCells(dc)}/${dc.cols * dc.rows} 格 · ${money(totalValue(dc))} · 负重 ${w.toFixed(1)}/${limit}kg${w > limit ? ' · 超重减速' : ''}`
       : '';
     foot.classList.toggle('over', w > limit);
   }
@@ -432,8 +450,7 @@ export function createLootUI(host, hooks = {}) {
     const tags = it.tags || [];
     rows.push(['任务物品', tags.includes('task') ? '是' : '否']);
     rows.push(['制作材料', tags.includes('crafting') ? '是' : '否']);
-    rows.push(['绑定', tags.includes('bound') ? '是' : '否']);
-    rows.push(['可交易', tags.includes('bound') ? '否' : '是']);
+    rows.push(['交易属性', tags.includes('bound') ? '绑定 · 不可交易' : '可交易']);
     tip.appendChild(el('div', 'lg-tip-title', it.name || it.id));
     tip.style.setProperty('--rar', rarityColor(it));
     for (const [k, v] of rows) {
@@ -448,8 +465,15 @@ export function createLootUI(host, hooks = {}) {
   }
   function placeTip(ev) {
     const tip = q('lg-tip');
-    const x = Math.min(window.innerWidth - 260, (ev.clientX || 0) + 18);
-    const y = Math.min(window.innerHeight - 280, (ev.clientY || 0) + 14);
+    // 用实际尺寸而非硬编码 260/280；贴近右/下边缘时翻到光标另一侧，避免遮住指向的物品。
+    const w = tip.offsetWidth || 232;
+    const h = tip.offsetHeight || 220;
+    const cx = ev.clientX || 0;
+    const cy = ev.clientY || 0;
+    let x = cx + 18;
+    let y = cy + 14;
+    if (x + w > window.innerWidth - 8) x = cx - w - 18;
+    if (y + h > window.innerHeight - 8) y = window.innerHeight - h - 8;
     tip.style.left = `${Math.max(8, x)}px`;
     tip.style.top = `${Math.max(8, y)}px`;
   }
@@ -519,7 +543,8 @@ export function createLootUI(host, hooks = {}) {
       return;
     }
     const grid = at?.closest?.('.lg-grid');
-    if (!grid) return;
+    // 拖到面板外/空白处 = 取消：必须清掉上一次的落点，否则松手会塞回旧格子。
+    if (!grid) { drag.preview = null; return; }
     const r = grid.getBoundingClientRect();
     const cw = r.width / Number(grid.style.getPropertyValue('--cols') || 1);
     const ch = r.height / Number(grid.style.getPropertyValue('--rows') || 1);
@@ -693,6 +718,7 @@ export function createLootUI(host, hooks = {}) {
 
   window.addEventListener('pointermove', (ev) => {
     if (!open || !drag) return;
+    lastPointer = ev;
     if (!drag.active) {
       if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 6) return;
       drag.active = true;
@@ -751,13 +777,18 @@ export function createLootUI(host, hooks = {}) {
     // 延后 220ms 让双击快速拾取仍然生效；双击时会 clearTimeout。
     const found = findItemByUid(uid);
     const equipSid = found && findEquipSlot(ctx.gear, found.item, { replace: true });
+    // 第二次 click 直接交给 dblclick，避免「单击装备定时器已执行 + 双击拾取」双触发
+    if (ev.detail >= 2) return;
     if (equipSid) {
       window.clearTimeout(clickTimer);
       clickTimer = window.setTimeout(() => {
         if (open && ctx) act(uid, { kind: 'equip', sid: equipSid });
-      }, 220);
+      }, 280);
       selected = uid;
-      render();
+      // 只切 class，不 render()：重建 DOM 会让紧随其后的 dblclick 落到已分离节点上，
+      // root 收不到事件 → clearTimeout 失效 → 双击被误当成第一次单击装备。
+      for (const n of root.querySelectorAll('.lg-item.selected')) n.classList.remove('selected');
+      node.classList.add('selected');
       return;
     }
     selected = uid;
@@ -811,6 +842,7 @@ export function createLootUI(host, hooks = {}) {
       const partial = transferItem(ctx, null, { kind: 'takeAll', cid: c.cid, atomic: false });
       if (partial.taken > 0) {
         toast(`拾取 ${partial.taken} 件，剩余空间不足`, 'warn');
+        sound('error'); // 部分成功也要有反馈，和双击拾取的确认音对齐
         changed();
         render();
       } else fail(r);
@@ -903,6 +935,8 @@ export function createLootUI(host, hooks = {}) {
           const g = q('lg-ghost');
           g.style.setProperty('--gw', drag.w);
           g.style.setProperty('--gh', drag.h);
+          // 立即重绘落点预览：旋转→松手之间不再依赖鼠标再动一下
+          if (lastPointer) hoverPreview(lastPointer);
         } else if (selected) act(selected, { kind: 'rotate' });
         return true;
       }
@@ -947,11 +981,14 @@ export function createLootUI(host, hooks = {}) {
     // 开箱即选中来源第一件：键盘玩家可以直接 Enter 拿，鼠标玩家也能一眼看到焦点圈。
     focusFirst('src');
     root.classList.remove('hidden');
+    sound('open');
     render();
   }
 
   function close() {
     if (!open) return;
+    // 关面板时一并撤销待执行的单击智能替换，避免隐藏面板上残留动作
+    window.clearTimeout(clickTimer);
     // 拖拽中关闭 = 取消拖拽，状态不损坏（数据层本来就没提交）
     drag = null;
     q('lg-ghost').classList.add('hidden');
@@ -961,6 +998,7 @@ export function createLootUI(host, hooks = {}) {
     open = false;
     root.classList.add('hidden');
     ctx = null;
+    sound('close');
     if (hooks.onClose) hooks.onClose();
   }
 

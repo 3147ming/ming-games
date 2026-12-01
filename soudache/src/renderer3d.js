@@ -307,6 +307,25 @@ export class Renderer3D {
     this._motionScale = this._reducedMotion ? 0 : 1;
     this.THREE = handle.THREE;
     this.canvas = canvas;
+    // 移动端切后台 / GPU 重置会丢 WebGL 上下文：不 preventDefault 就永远收不到 restored。
+    // 这里只做最小闭环，具体提示由 main 监听同名事件给出（渲染层不碰 DOM UI）。
+    this.contextLost = false;
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.contextLost = true;
+        if (typeof window !== 'undefined' && window.dispatchEvent) {
+          window.dispatchEvent(new CustomEvent('soudache-context-lost'));
+        }
+      });
+      canvas.addEventListener('webglcontextrestored', () => {
+        this.contextLost = false;
+        this.resize();
+        if (typeof window !== 'undefined' && window.dispatchEvent) {
+          window.dispatchEvent(new CustomEvent('soudache-context-restored'));
+        }
+      });
+    }
     this.world = null;
     this.level = null;
     this.enemyModels = new Map(); // enemy -> THREE.Group
