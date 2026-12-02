@@ -37,6 +37,7 @@ export class AudioManager {
     this.master = null;
     this.noiseBuf = null;
     this.active = 0;
+    this.paused = false;   // 切后台/手动暂停时挂起音频，见 pause()/unpause()
     this.store = opts.store !== undefined ? opts.store : defaultStore();
     // 静音与音量是**两个独立偏好**：分别读各自的键，互不推断。
     this.muted = loadMuted(this.store);
@@ -46,6 +47,9 @@ export class AudioManager {
   }
 
   _ensure() {
+    // 暂停期间不解锁音频：setTimeout 排队的多段音在后台仍会触发 _tone/_noise，
+    // 若此时 resume 会把已 suspend 的 ctx 唤醒，切后台就静不下来。直接静默丢弃。
+    if (this.paused) return false;
     if (this.ctx) {
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       return true;
@@ -141,6 +145,18 @@ export class AudioManager {
   /** 首次用户手势后调用，解锁/恢复 AudioContext（浏览器自动播放策略） */
   resume() {
     this._ensure();
+  }
+
+  /** 暂停（切后台/手动暂停）：挂起 AudioContext，并阻止排队音效把它唤醒。 */
+  pause() {
+    this.paused = true;
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+  }
+
+  /** 恢复：解除静默标志并恢复 ctx。未初始化过则不创建（等首次手势）。 */
+  unpause() {
+    this.paused = false;
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   toggleMute() { this.setMuted(!this.muted); return this.muted; }
@@ -266,6 +282,9 @@ export class AudioManager {
         setTimeout(() => this._tone(659, 0.5, { type: 'sine', gain: 0.26 }), 90);
         setTimeout(() => this._tone(784, 0.7, { type: 'triangle', gain: 0.24 }), 180);
         this._noise(0.25, { type: 'bandpass', freq: 2600, q: 0.7, gain: 0.1 });
+        break;
+      case 'denied': // 资源不足/冷却中：低沉短促的"噗"，明确告诉玩家这一下没放出来
+        this._tone(150, 0.12, { type: 'triangle', gain: 0.22, slideTo: 95 });
         break;
       default:
         break;

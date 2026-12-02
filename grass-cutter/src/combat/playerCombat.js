@@ -486,9 +486,20 @@ export class PlayerCombat {
     const cfg = ARTS[id];
     const a = this.arts[id];
     if (!cfg || !a) return;
+    // 资源不足时保留输入缓冲（不吞按下沿），只发一次拒绝反馈：
+    // 玩家在冷却末尾/斗气将满时按下的键，条件一满足就立刻出招，不会白按。
+    if (a.cd > 0 || this.ki < cfg.KI_COST) {
+      if (this.input.hasActionPress(action)) {
+        // 同一招 0.35s 内只提示一次，避免按住/缓冲窗口内每帧刷事件
+        const last = this._denyAt?.[id] ?? -Infinity;
+        if (this.time - last >= 0.35) {
+          this.events.push({ type: 'art-denied', id, reason: a.cd > 0 ? 'cd' : 'ki' });
+          (this._denyAt ||= {})[id] = this.time;
+        }
+      }
+      return;
+    }
     if (!this.input.consumeActionPress(action)) return;
-    if (a.cd > 0) return; // 冷却中
-    if (this.ki < cfg.KI_COST) return; // 斗气不足
     this.ki -= cfg.KI_COST;
     /* 内容批：出招速度（attackSpeed）越大冷却越短。
        ★ 用除法而不是减法：倍率是无上限累加（1 → 1.23 → 1.53 …），

@@ -198,6 +198,9 @@ export class InputState {
       const code = b.dataset.code;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        // 捕获指针：手指在按钮上轻微滑动离开时不会触发 pointerleave，
+        // 避免"按住防御/蓄力"被打断；释放只认 pointerup/pointercancel。
+        try { b.setPointerCapture(e.pointerId); } catch (_) {}
         this.held.add(code);
         this.pressedAt.set(code, this._t);
         b.classList.add('on');
@@ -205,7 +208,6 @@ export class InputState {
       const up = () => { this.held.delete(code); b.classList.remove('on'); };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointercancel', up);
-      b.addEventListener('pointerleave', up);
     }
 
     // ── 2) 左摇杆：相对圆心归一化到 [-1,1]，直接写进 this.stick
@@ -305,6 +307,21 @@ export class InputState {
       posAction === 'right' ? s.x :
       posAction === 'left' ? -s.x : 0;
     return Math.max(-1, Math.min(1, digital + analog));
+  }
+
+  /** 非破坏性地查"窗口内是否有按下沿"（不清除）。用于资源不足时检测按键但不吞缓冲。 */
+  hasActionPress(action, windowSec = 0.12) {
+    const codes = ACTIONS[action] || [];
+    const btns = MOUSE_ACTIONS[action] || [];
+    for (const c of codes) {
+      const at = this.pressedAt.get(c);
+      if (at !== undefined && this._t - at <= windowSec) return true;
+    }
+    for (const b of btns) {
+      const at = this.mouse.pressedAt.get(b);
+      if (at !== undefined && this._t - at <= windowSec) return true;
+    }
+    return false;
   }
 
   /**

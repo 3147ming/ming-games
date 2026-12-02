@@ -336,6 +336,8 @@ const setPaused = (on, byHidden = false) => {
     pausedByHidden = false;
     clearBufferedInput(); // 恢复瞬间同样清一遍，杜绝暂停期间的残留按键补发
   }
+  // 切后台/暂停时挂起音频（含排队的多段音），恢复时再唤醒
+  if (runPaused) audio.pause(); else audio.unpause();
   if (runPaused && !blocked) battleHud.showPause(); else battleHud.hidePause();
 };
 document.addEventListener('visibilitychange', () => {
@@ -630,6 +632,11 @@ function tick() {
   for (const ev of combat.events) {
     if (ev.type === 'damage' && ev.result?.killed) run.addKill(1); // P0-5：击杀得经验
     else if (ev.type === 'art') cinnabarTimer = Math.max(cinnabarTimer, HERO.OUTLINE_ART_FLASH);
+    else if (ev.type === 'art-denied') {
+      // 冷却/斗气不足的即时反馈：此前按下沿被静默吞掉，玩家不知道为何不出招
+      audio.play('denied');
+      battleHud.setPhaseLabel(ev.reason === 'cd' ? '武艺冷却中' : '斗气不足');
+    }
     else if (ev.type === 'musou-release') {
       musouUses++; // 评级维度：资源用出来才算数（满槽憋着不放不该拿这一项）
       cinnabarTimer = Math.max(cinnabarTimer, ev.duration || HERO.OUTLINE_ART_FLASH);
@@ -728,7 +735,14 @@ function tick() {
   // 据点占领 + 士气推进（喂"活着的敌人"，含 guardOf 标记）
   capture.update(pdt, player.position, enemyPool.alive);
   for (const ev of capture.events) {
-    if (ev.type === 'capture' || ev.type === 'recapture') battleHud.setPhaseLabel('据点争夺');
+    if (ev.type === 'capture') {
+      battleHud.setPhaseLabel('据点争夺');
+      audio.play('point');     // 铜锣「铛」——据点插旗的即时反馈
+      audio.play('moraleUp');  // 士气升战鼓
+    } else if (ev.type === 'recapture') {
+      battleHud.setPhaseLabel('据点失守！');
+      audio.play('moraleDown'); // 士气降低闷鼓
+    }
   }
 
   // 关卡三阶段推进：用"真实敌人击杀数"驱动（不含练武场靶子），据点全占 → boss，boss 死 → 通关

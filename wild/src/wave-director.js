@@ -161,6 +161,9 @@ export class WaveDirector {
     const gain = waveEndMaterials(this.wave, this);
     this.materials += gain;
     this.totalMaterials += gain;
+    // 无尽模式长时间挂机时 history 只增不减（每波 1 条），与 hpLog 同口径封顶，
+    // 避免跑几千波后结算对象随之膨胀。
+    if (this.history.length >= 200) this.history.shift();
     this.history.push({
       wave: this.wave, gain, materials: this.materials,
       kills: c.kills, level: c.level, damage: Object.assign({}, dmg),

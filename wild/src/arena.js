@@ -1487,6 +1487,7 @@ export class ArenaCore {
     this.combo = 0;
     this.comboT = 0;          // 剩余窗口 s；归零即断连
     this.comboBest = 0;       // 本局最高连击（结算读数）
+    this.comboTierIdx = 0;    // 当前连杀档位下标，跨档时给一次反馈
     // ── 阶段 4-3：局内里程碑（spec 二-3）──
     // mileFlags 与 MILESTONES 一一对应：第 i 条是否已触发过（不重复弹）。
     // milestones 是**待渲染层消费的队列**：core 只管 push，渲染层取走并显示。
@@ -1823,7 +1824,7 @@ export class ArenaCore {
     // ★ combo 是**纯显示**：断连只清这两个字段，不碰任何伤害/经济/刷怪口径。
     if (this.comboT > 0) {
       this.comboT -= dt;
-      if (this.comboT <= 0) { this.comboT = 0; this.combo = 0; }
+      if (this.comboT <= 0) { this.comboT = 0; this.combo = 0; this.comboTierIdx = 0; }
     }
     // 阶段 3「持续回复」被动：每秒回一点血（不超上限）。放在计时器段，和闪现无敌/白闪同口径。
     if (this.regenRate > 0) this.healPlayer(this.regenRate * dt);
@@ -2678,6 +2679,15 @@ export class ArenaCore {
     this.combo += 1;
     this.comboT = ARENA.COMBO_WINDOW;
     if (this.combo > this.comboBest) this.comboBest = this.combo;
+    // 连杀跨档反馈：跨越 5/12/25 档时给一次短促升调 + 小横幅，不打断战斗。
+    let ti = 0;
+    for (let i = 0; i < ARENA.COMBO_TIERS.length; i++) if (this.combo >= ARENA.COMBO_TIERS[i].n) ti = i;
+    if (ti > this.comboTierIdx) {
+      this.comboTierIdx = ti;
+      const t = ARENA.COMBO_TIERS[ti];
+      if (typeof Sfx !== 'undefined' && typeof Sfx.comboTier === 'function') Sfx.comboTier();
+      this._banners.push({ text: `连杀 ×${t.n}！`, t: 0, life: 1.0 });
+    }
     this._checkMilestones();   // 击杀型里程碑（100 / 300 / 500 / 1000 只）
     // 阶段 4-1：宝石按**世界坐标**落在敌人倒下的地方，不再夹回场地。
     // ★ 旧代码夹回 6..w-6 的前提是"敌人从四边屏幕外刷出、可能刚露头就被打死，
@@ -5251,8 +5261,16 @@ export class Arena {
       btn.innerHTML = `<span class="shop-name">${g.name}${sold ? ' · 已购' : ''}</span>`
         + `<span class="shop-desc">${g.desc}</span>`
         + `<span class="shop-cost">${sold ? '—' : g.cost + ' 魂火'}</span>`;
-      btn.disabled = !afford;
+      // 买不起时不禁用（禁用态点不动、玩家不知道差多少），改为点击给出差额提示
       btn.onclick = () => {
+        if (!afford && !sold) {
+          const debt = Math.ceil(g.cost - this.core.soulfire);
+          const base = `魂火：${Math.floor(this.core.soulfire)} · 第 ${this.core.shopVisits} 次 · 每件限购 1 件`;
+          this.shopBalanceEl.textContent = `还差 ${debt} 魂火`;
+          clearTimeout(this._shopHintT);
+          this._shopHintT = setTimeout(() => { this.shopBalanceEl.textContent = base; }, 1200);
+          return;
+        }
         const r = this.core.buyShopGood(g.id);
         if (!r || !r.bought) return;
         this._needsPaint = true;
@@ -6334,6 +6352,23 @@ export class Arena {
       rg.addColorStop(1, `rgba(224,40,40,${0.52 * k})`);
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    // ── 濒死持续提示：HP < 30% 时屏幕边缘暗红脉动（与受击红屏叠加，脱离阈值淡出）。
+    //    与 hurtT 的一次性脉冲不同，这是按血量比例的持续状态，玩家一眼就知道"该走了"。
+    if (c.maxHp > 0) {
+      const hpR = clamp(c.hp / c.maxHp, 0, 1);
+      if (hpR < 0.3) {
+        const sev = (0.3 - hpR) / 0.3;                      // 0→1，越低越强
+        const pulse = this.reduced ? 0.5 : 0.55 + 0.45 * Math.sin(c.time / 120);
+        const a = 0.10 + 0.28 * sev * pulse;                // 边缘强度
+        const lg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.76);
+        lg.addColorStop(0, 'rgba(150,0,0,0)');
+        lg.addColorStop(0.62, `rgba(150,0,0,${a * 0.35})`);
+        lg.addColorStop(1, `rgba(150,0,0,${a})`);
+        ctx.fillStyle = lg;
+        ctx.fillRect(0, 0, w, h);
+      }
     }
 
     // ── 阶段 4-11：升级全屏暖光扩散 —— 等级提升那一刻从屏幕中心荡开一圈暖色光环（纯视觉）。

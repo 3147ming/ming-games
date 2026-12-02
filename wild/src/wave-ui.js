@@ -116,7 +116,21 @@ function renderWaveShop(a, d, el) {
     b.onclick = () => { if (d.sellSlot(Number(b.dataset.slot))) renderWaveShop(a, d, el); };
   });
   const rr = el.querySelector('.ws-reroll');
-  if (rr) rr.onclick = () => { if (d.reroll()) renderWaveShop(a, d, el); };
+  if (rr) rr.onclick = () => {
+    // 材料不足时给出差额提示（此前 reroll 返回 false 静默无反馈）
+    const cost = d.rerollCost();
+    if (d.materials < cost) {
+      const mat = el.querySelector('.ws-mat');
+      if (mat) {
+        const base = mat.innerHTML;
+        mat.innerHTML = `刷新还差 <b style="color:var(--danger)">${cost - d.materials}</b> 材料`;
+        clearTimeout(el._wsMatT);
+        el._wsMatT = setTimeout(() => { if (mat.isConnected) mat.innerHTML = base; }, 1200);
+      }
+      return;
+    }
+    if (d.reroll()) renderWaveShop(a, d, el);
+  };
   const nx = el.querySelector('.ws-next');
   if (nx) nx.onclick = () => {
     d.nextWave();

@@ -30,6 +30,9 @@ export class SynergyBanner {
     this.root = document.createElement('div');
     this.root.className = 'syn-banner';
     this.root.id = 'synergy-banner';
+    // 读屏可访问性：动态插入的觉醒横幅若无 role/aria-live，辅助技术完全感知不到
+    this.root.setAttribute('role', 'status');
+    this.root.setAttribute('aria-live', 'polite');
     this.root.innerHTML =
       '<div class="k">流派觉醒</div><div class="n" data-name></div>' +
       '<div class="d" data-desc></div><div class="bar"></div>';

@@ -133,3 +133,73 @@ test('gen-sw.mjs 路径基于脚本位置推导，无硬编码作者本机路径
   assert.match(gen, /process\.argv\.slice\(2\)/, '不支持只重建指定游戏');
   assert.match(gen, /statSync\(dirPath\)\.isDirectory\(\)/, '缺目录存在性检查');
 });
+
+// ── 收尾轮：三路审计遗留的 8 项细节（此前未做，本轮补齐）──
+
+test('流派觉醒横幅对读屏可见（role=status + aria-live）', () => {
+  const sb = read('grass-cutter/src/ui/synergyBanner.js');
+  assert.match(sb, /setAttribute\('role', 'status'\)/, '觉醒横幅缺 role=status');
+  assert.match(sb, /setAttribute\('aria-live', 'polite'\)/, '觉醒横幅缺 aria-live');
+});
+
+test('据点占领/失守接线 point/moraleUp/moraleDown 音效', () => {
+  const m = read('grass-cutter/src/main.js');
+  assert.match(m, /ev\.type === 'capture'\)[\s\S]{0,200}audio\.play\('point'\)/, '占领未播 point 铜锣');
+  assert.match(m, /audio\.play\('moraleUp'\)/, '占领未播 moraleUp');
+  assert.match(m, /ev\.type === 'recapture'[\s\S]{0,160}audio\.play\('moraleDown'\)/, '失守未播 moraleDown');
+});
+
+test('切后台/暂停挂起音频，暂停期间音效不唤醒 ctx', () => {
+  const sfx = read('grass-cutter/src/audio/sfx.js');
+  assert.match(sfx, /pause\(\) \{[\s\S]{0,120}ctx\.suspend\(\)/, 'AudioManager 缺 pause()');
+  assert.match(sfx, /unpause\(\) \{[\s\S]{0,120}ctx\.resume\(\)/, 'AudioManager 缺 unpause()');
+  assert.match(sfx, /_ensure\(\) \{[\s\S]{0,240}if \(this\.paused\) return false/, '_ensure 未在暂停时拦截');
+  const m = read('grass-cutter/src/main.js');
+  assert.match(m, /runPaused\) audio\.pause\(\); else audio\.unpause\(\)/, 'setPaused 未挂接音频');
+});
+
+test('荒野低血边缘脉动（HP<30% 持续提示，reduced 降级）', () => {
+  assert.match(arena, /hpR < 0\.3[\s\S]{0,400}createRadialGradient/, '缺低血脉动晕影');
+  assert.match(arena, /this\.reduced \? 0\.5 : 0\.55 \+ 0\.45 \* Math\.sin/, '低血脉动未做 reduced 降级');
+});
+
+test('武艺资源不足保留输入缓冲并发拒绝反馈', () => {
+  const inp = read('grass-cutter/src/player/input.js');
+  assert.match(inp, /hasActionPress\(action/, '缺非破坏性按下沿查询');
+  const pc = read('grass-cutter/src/combat/playerCombat.js');
+  assert.match(pc, /a\.cd > 0 \|\| this\.ki < cfg\.KI_COST[\s\S]{0,200}hasActionPress/, '资源不足未走 hasActionPress');
+  assert.match(pc, /events\.push\(\{ type: 'art-denied'/, '缺 art-denied 事件');
+  const m = read('grass-cutter/src/main.js');
+  assert.match(m, /ev\.type === 'art-denied'[\s\S]{0,120}audio\.play\('denied'\)/, '未消费拒绝反馈');
+  const sfx = read('grass-cutter/src/audio/sfx.js');
+  assert.match(sfx, /case 'denied':/, '缺 denied 音效');
+});
+
+test('商店买不起给出差额提示（旧商店 + 波次刷新）', () => {
+  assert.match(arena, /还差 \$\{debt\} 魂火/, '旧商店买不起无差额提示');
+  const wui = read('wild/src/wave-ui.js');
+  assert.match(wui, /刷新还差 <b style="color:var\(--danger\)">\$\{cost - d\.materials\}/, '波次刷新材料不足无提示');
+});
+
+test('连杀跨档给一次升调音 + 小横幅，断连重置档位', () => {
+  assert.match(arena, /comboTierIdx/, '缺连杀档位字段');
+  assert.match(arena, /ti > this\.comboTierIdx[\s\S]{0,260}Sfx\.comboTier\(\)/, '跨档未播 comboTier');
+  assert.match(arena, /life: 1\.0 \}/, '跨档无小横幅');
+  assert.match(arena, /comboTierIdx = 0; \}/, '断连未重置档位');
+  const sfx = read('wild/src/sfx.js');
+  assert.match(sfx, /comboTier\(\) \{/, '缺 comboTier 音效');
+});
+
+test('触屏动作键用 setPointerCapture 防 pointerleave 误松', () => {
+  const inp = read('grass-cutter/src/player/input.js');
+  assert.match(inp, /setPointerCapture\(e\.pointerId\)/, '触屏键未捕获指针');
+  // 按钮绑定块：从 data-code 循环起点到左摇杆段之前
+  const start = inp.indexOf("for (const b of root.querySelectorAll('[data-code]'))");
+  const btnBlock = inp.slice(start, inp.indexOf('左摇杆', start));
+  assert.doesNotMatch(btnBlock, /addEventListener\('pointerleave'/, '触屏键仍监听 pointerleave 提前松手');
+});
+
+test('波次 history 封顶 200，防无尽模式膨胀', () => {
+  const wd = read('wild/src/wave-director.js');
+  assert.match(wd, /if \(this\.history\.length >= 200\) this\.history\.shift\(\)/, 'history 未封顶');
+});

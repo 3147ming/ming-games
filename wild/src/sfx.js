@@ -152,6 +152,10 @@ export const Sfx = {
     this._blip({ type: 'sine', f0: 784, dur: 0.09, gain: 0.26 });
     this._blip({ type: 'sine', f0: 1047, dur: 0.14, gain: 0.28, delay: 0.09 });
   },
+  comboTier() { // 连杀跨档：短促升调双音，不打断战斗（区别于升级/进化的大音）
+    this._blip({ type: 'triangle', f0: 660, dur: 0.07, gain: 0.18 });
+    this._blip({ type: 'triangle', f0: 990, dur: 0.11, gain: 0.2, delay: 0.06 });
+  },
   evolve() { // 超武进化：更华丽的上行四音琶音，明确"质变"（区别于升级的三音）
     this._blip({ type: 'square', f0: 523, dur: 0.1, gain: 0.32 });
     this._blip({ type: 'square', f0: 659, dur: 0.1, gain: 0.32, delay: 0.1 });
