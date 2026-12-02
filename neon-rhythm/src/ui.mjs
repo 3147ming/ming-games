@@ -340,6 +340,7 @@ let lastClockT = Number.NaN;
 let stallStart = 0;
 let lastFrameAt = 0;
 let clockNoteShown = false;
+let clockWarnTimer = 0;
 
 function noteClockFallback() {
   if (clockNoteShown) return;
@@ -347,7 +348,21 @@ function noteClockFallback() {
   const el = $('clock-warning');
   if (!el) return;
   el.hidden = false;
-  setTimeout(() => { el.hidden = true; }, 4200);
+  const retry = $('clock-retry');
+  const txt = $('clock-warning-text');
+  if (retry && !retry._mgBound) {
+    retry._mgBound = true;
+    retry.addEventListener('click', function () {
+      /* 必须在用户手势的调用栈里 resume，浏览器才放行 —— 本局已切挂钟，下一局恢复有声 */
+      unlockAudio();
+      if (txt) txt.textContent = '已开启，下一局会正常播放（本局仍为静音计时）';
+      retry.hidden = true;
+      clearTimeout(clockWarnTimer);
+      clockWarnTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    });
+  }
+  clearTimeout(clockWarnTimer);
+  clockWarnTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
 /**

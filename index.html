@@ -377,6 +377,153 @@
 /* 首页卡片辅助标签可读性：10px -> 11px，字距略收，保持卡片密度不变 */
 .card-status,.card-tag,.card-orient{font-size:11px!important;letter-spacing:.02em}
 .card-name{letter-spacing:.01em}
+
+<!-- hub-polish-1202 hub-polish-1202-g07 -->
+<style>
+/* 存档说明折叠 */
+.hub-foot { display:flex; flex-direction:column; align-items:center; gap:7px; }
+.foot-brief { margin:0; }
+.foot-toggle {
+  min-height:34px; padding:0 13px; border:1px solid var(--line); border-radius:999px;
+  background:rgba(20,17,13,.72); color:var(--paper-dim);
+  font:inherit; font-size:11px; letter-spacing:.06em; cursor:pointer;
+  -webkit-tap-highlight-color:transparent; transition:color .15s,border-color .15s;
+}
+.foot-toggle:hover,.foot-toggle[aria-expanded="true"] { color:var(--gold); border-color:rgba(214,171,88,.55); }
+.foot-toggle:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+.hub-foot-detail { max-width:560px; text-align:left; line-height:1.85; }
+.hub-foot-detail[hidden] { display:none; }
+.hub-foot-detail p { margin:0 0 6px; }
+
+/* 旧域名提示条 */
+.hub-notice {
+  width:min(94%,760px); display:flex; align-items:center; gap:9px;
+  padding:9px 12px; border:1px solid rgba(214,171,88,.32); border-radius:12px;
+  background:rgba(214,171,88,.08); color:var(--paper-dim);
+  font-size:12px; line-height:1.5; letter-spacing:.02em;
+}
+.hub-notice[hidden] { display:none; }
+.hub-notice .nt-ico { flex:0 0 auto; font-size:15px; }
+.hub-notice .nt-text { flex:1; min-width:0; }
+.hub-notice .nt-text b { color:var(--paper); font-weight:500; }
+.hub-notice .nt-act {
+  flex:0 0 auto; min-height:34px; padding:0 10px; border:1px solid rgba(214,171,88,.45);
+  border-radius:999px; background:transparent; color:var(--gold);
+  font:inherit; font-size:11px; cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+.hub-notice .nt-close {
+  flex:0 0 auto; width:34px; height:34px; padding:0; border:0; border-radius:50%;
+  background:transparent; color:var(--paper-dim); font:inherit; font-size:16px;
+  cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+.hub-notice .nt-act:active,.hub-notice .nt-close:active { transform:scale(.9); }
+.hub-notice .nt-act:focus-visible,.hub-notice .nt-close:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+
+/* 今日主打 */
+.feature {
+  display:flex; align-items:center; gap:12px; padding:12px;
+  border:1px solid rgba(214,171,88,.32); border-radius:14px;
+  background:linear-gradient(120deg, rgba(214,171,88,.10), rgba(168,154,230,.06));
+}
+.feature[hidden] { display:none; }
+.feature-cover {
+  flex:0 0 auto; width:74px; height:74px; border-radius:10px; overflow:hidden;
+  border:1px solid var(--line); background:#0a0908;
+}
+.feature-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+.feature-body { flex:1; min-width:0; }
+.feature-kicker { margin:0 0 4px; font-size:10px; letter-spacing:.18em; color:var(--gold); }
+.feature-name { margin:0 0 4px; font-size:16px; font-weight:600; letter-spacing:.04em; }
+.feature-desc {
+  margin:0; font-size:11px; line-height:1.5; color:var(--paper-dim);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.feature-go {
+  flex:0 0 auto; min-height:42px; padding:0 14px; border:1px solid rgba(214,171,88,.5);
+  border-radius:10px; background:rgba(214,171,88,.1); color:var(--gold);
+  font:inherit; font-size:12px; letter-spacing:.06em; text-decoration:none;
+  display:inline-flex; align-items:center; -webkit-tap-highlight-color:transparent;
+}
+.feature-go:active { transform:scale(.96); }
+.feature-go:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+
+/* 卡片进入即时反馈 */
+.card.launching { border-color:var(--gold); }
+.card.launching .card-enter { background:rgba(214,171,88,.2); }
+.card.launching .card-enter::after { content:' · 正在打开…'; }
+
+/* 加载兜底 toast */
+.hub-toast {
+  position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom));
+  transform:translateX(-50%); z-index:80; max-width:min(92vw,430px);
+  padding:11px 14px; border:1px solid rgba(214,171,88,.45); border-radius:12px;
+  background:rgba(18,15,12,.97); color:var(--paper); font-size:12px; line-height:1.6;
+  box-shadow:0 10px 32px rgba(0,0,0,.55); display:flex; align-items:center; gap:10px;
+  animation:toast-in .2s ease-out;
+}
+.hub-toast[hidden] { display:none; }
+@keyframes toast-in { from{opacity:0;transform:translate(-50%,10px)} to{opacity:1;transform:translate(-50%,0)} }
+.hub-toast span { flex:1; }
+.hub-toast button {
+  flex:0 0 auto; min-height:32px; padding:0 10px; border:1px solid rgba(214,171,88,.5);
+  border-radius:8px; background:transparent; color:var(--gold);
+  font:inherit; font-size:11px; cursor:pointer; -webkit-tap-highlight-color:transparent;
+}
+
+/* 首访引导 */
+.onboard {
+  position:fixed; inset:0; z-index:70; display:flex; align-items:flex-end; justify-content:center;
+  background:rgba(6,5,4,.78); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
+}
+.onboard[hidden] { display:none; }
+.onboard-card {
+  width:min(100%,520px); max-height:88vh; overflow-y:auto;
+  padding:20px 18px calc(20px + env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,#1a1611,#0f0d0a);
+  border:1px solid var(--line); border-radius:18px 18px 0 0;
+  animation:hub-rise .22s ease-out;
+}
+.onboard-kicker { margin:0 0 5px; font-size:10px; letter-spacing:.2em; color:var(--gold); }
+.onboard-title { margin:0 0 6px; font-size:19px; letter-spacing:.06em; }
+.onboard-sub { margin:0 0 12px; font-size:12px; line-height:1.65; color:var(--paper-dim); }
+.onboard-q { margin:13px 0 8px; font-size:12px; color:var(--paper); letter-spacing:.04em; }
+.onboard-opts { display:flex; flex-wrap:wrap; gap:8px; }
+.onboard-opt {
+  min-height:42px; padding:0 14px; border:1px solid var(--line); border-radius:999px;
+  background:rgba(20,17,13,.7); color:var(--paper-dim); font:inherit; font-size:13px;
+  cursor:pointer; -webkit-tap-highlight-color:transparent; transition:all .15s;
+}
+.onboard-opt[aria-pressed="true"] { border-color:var(--flux); color:var(--flux); background:rgba(168,154,230,.14); }
+.onboard-opt:focus-visible { outline:2px solid var(--flux); outline-offset:2px; }
+.onboard-picks { margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
+.onboard-picks[hidden] { display:none; }
+.onboard-pick {
+  display:flex; align-items:center; gap:10px; padding:8px; margin-bottom:6px;
+  border:1px solid var(--line); border-radius:10px; background:rgba(10,9,8,.5);
+  color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent;
+}
+.onboard-pick img { width:44px; height:44px; border-radius:8px; object-fit:cover; background:#0a0908; }
+.onboard-pick b { font-size:13px; font-weight:500; }
+.onboard-pick small { display:block; color:var(--paper-dim); font-size:11px; margin-top:2px; }
+.onboard-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:14px; }
+.onboard-go {
+  min-height:44px; padding:0 18px; border:1px solid rgba(214,171,88,.5); border-radius:10px;
+  background:rgba(214,171,88,.14); color:var(--gold); font:inherit; font-size:13px; cursor:pointer;
+}
+.onboard-skip { min-height:44px; padding:0 12px; border:0; background:transparent; color:var(--paper-dim); font:inherit; font-size:12px; cursor:pointer; }
+.onboard-go:focus-visible,.onboard-skip:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+@media (min-width:1100px) {
+  .hub-notice { width:min(94%,1180px); }
+}
+@media (min-width:700px) {
+  .onboard { align-items:center; padding:24px; }
+  .onboard-card { border-radius:18px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .hub-toast,.onboard-card { animation:none; }
+  .hub-notice .nt-act:active,.hub-notice .nt-close:active,.feature-go:active { transform:none; }
+}
+</style>
 </style>
 </head>
 <body>
@@ -384,6 +531,14 @@
     <h1 class="hub-title">游戏大厅</h1>
     <p class="hub-sub">GAME HUB</p>
   </header>
+
+  <!-- 旧域名存档提示：默认显示一次，可永久关闭 -->
+  <aside class="hub-notice" id="oldlink-tip" hidden role="note">
+    <span class="nt-ico" aria-hidden="true">🧭</span>
+    <span class="nt-text">从<b>旧链接</b>进来的？那份存档只在原链接有效 —— <b>进度不会跟着域名走</b>。</span>
+    <button class="nt-act" id="nt-detail" type="button">了解详情</button>
+    <button class="nt-close" id="nt-close" type="button" aria-label="关闭提示">✕</button>
+  </aside>
 
   <div class="hub-shell">
     <!-- 工具层：搜索 / 收藏筛选 / 成就 / 每日聚合 -->
@@ -405,6 +560,17 @@
       <p class="hub-count" id="count" hidden></p>
     </section>
 
+    <!-- 今日主打：每天一款，按日期确定性轮换 -->
+    <section class="feature" id="feature" hidden aria-label="今日主打">
+      <span class="feature-cover" aria-hidden="true"><img id="feature-img" alt="" loading="lazy"></span>
+      <div class="feature-body">
+        <p class="feature-kicker">今日主打 · DAILY PICK</p>
+        <p class="feature-name" id="feature-name"></p>
+        <p class="feature-desc" id="feature-desc"></p>
+      </div>
+      <a class="feature-go" id="feature-go" href="javascript:void(0)">进入 ▶</a>
+    </section>
+
     <!-- 最近在玩：空态整块隐藏 -->
     <section class="hub-recent" id="recent" hidden aria-label="最近在玩">
       <h2 class="hub-sec">最近在玩</h2>
@@ -416,8 +582,13 @@
   </div>
 
   <footer class="hub-foot">
-    <b>存档说明</b>：各游戏存档保存在各自浏览器的本地（localStorage），<b>不同域名之间不互通</b> —— 例如荒野的旧档在 ming-game-0714 链有效，其他游戏从第一次进入开始累积。全部纯单机离线可玩。<br>
-    <b>最近在玩 / 收藏 / 成就页</b>只存在你这台设备的大厅里（<code>hub.recent</code> / <code>hub.fav</code>），成就页对所有游戏存档<b>只读不写</b>。
+    <p class="foot-brief">🎮 全部单机离线可玩 · 进度保存在这台设备</p>
+    <button class="foot-toggle" id="foot-toggle" type="button" aria-expanded="false" aria-controls="foot-detail">ⓘ 存档说明</button>
+    <div class="hub-foot-detail" id="foot-detail" hidden>
+      <p><b>你的进度保存在这台设备的浏览器里</b>。换设备、换浏览器、换域名，进度都不会跟过去 —— 游戏完全离线，不上传任何数据。</p>
+      <p><b>从旧链接进来的</b>（比如 ming-game-0714），那份旧档只在旧链接有效；从现在这个链接开始玩，就会在这里累积新档。</p>
+      <p><b>最近在玩 / 收藏 / 成就</b>只存在你这台设备的大厅里；成就页只读取各游戏的存档，不会改动它们。</p>
+    </div>
   </footer>
 
   <!-- 弹层：成就页与每日聚合页共用 -->
@@ -430,6 +601,33 @@
       <p class="hub-sheet-note" id="hub-sheet-note"></p>
       <div id="hub-sheet-body"></div>
     </div>
+  </div>
+
+  <!-- 首访引导 -->
+  <div class="onboard" id="onboard" hidden role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+    <div class="onboard-card">
+      <p class="onboard-kicker">FIRST TIME HERE?</p>
+      <h2 class="onboard-title" id="onboard-title">第一次来？3 步找对游戏</h2>
+      <p class="onboard-sub">30 款游戏挑花眼？回答三个小问题，给你挑 3 款试试。随时可以跳过。</p>
+      <p class="onboard-q">1 · 喜欢哪类玩法？</p>
+      <div class="onboard-opts" id="ob-type"></div>
+      <p class="onboard-q">2 · 一局想玩多久？</p>
+      <div class="onboard-opts" id="ob-time"></div>
+      <p class="onboard-q">3 · 手机怎么拿？</p>
+      <div class="onboard-opts" id="ob-orient"></div>
+      <div class="onboard-picks" id="ob-picks" hidden></div>
+      <div class="onboard-foot">
+        <button class="onboard-skip" id="ob-skip" type="button">先逛逛</button>
+        <button class="onboard-go" id="ob-go" type="button">看看推荐 ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 进入游戏异常兜底 -->
+  <div class="hub-toast" id="hub-toast" hidden role="status">
+    <span id="toast-msg"></span>
+    <button id="toast-act" type="button">重试</button>
+    <button id="toast-close" type="button" aria-label="关闭">✕</button>
   </div>
 
 <script>
@@ -964,6 +1162,60 @@ function toggleFav(id) {
 function hrefOf(g) { return g.status === 'dev' ? 'javascript:void(0)' : BASE + g.url; }
 function isLive(g) { return g.status !== 'dev'; }
 
+
+/* ---------- 进入游戏反馈链（I-01 过渡 / F-02 加载兜底）---------- */
+let _toastAct = null;
+function showToast(msg, act, actLabel) {
+  const t = document.getElementById('hub-toast');
+  if (!t) return;
+  document.getElementById('toast-msg').textContent = msg;
+  const b = document.getElementById('toast-act');
+  _toastAct = act || null;
+  b.textContent = actLabel || '重试';
+  b.hidden = !act;
+  t.hidden = false;
+}
+function hideToast() { const t = document.getElementById('hub-toast'); if (t) t.hidden = true; }
+
+function launchGame(g, host) {
+  pushRecent(g.id);
+  const url = hrefOf(g);
+  const open = function () {
+    if (host) host.classList.add('launching');
+    let win = null;
+    try { win = window.open(url, '_blank'); } catch (e) { win = null; }
+    if (!win) { window.location.href = url; return; }   /* 被拦截：同窗跳转兜底 */
+    let done = false;
+    const finish = function () {
+      if (done) return;
+      done = true;
+      clearInterval(timer); clearTimeout(timeout);
+      if (host) host.classList.remove('launching');
+      hideToast();
+    };
+    const timer = setInterval(function () {
+      try {
+        if (win.closed) { finish(); return; }
+        const d = win.document;
+        if (d && d.readyState === 'complete' && String(win.location.href).indexOf('about:blank') < 0) finish();
+      } catch (e) { finish(); }   /* 跨域读不到 = 页面已跳转，视为成功 */
+    }, 120);
+    const timeout = setTimeout(function () {
+      if (done) return;
+      if (host) host.classList.remove('launching');
+      showToast('《' + g.name + '》加载较慢，新标签若仍是空白可以重试。', function () {
+        try { window.open(url, '_blank'); } catch (e) { window.location.href = url; }
+      });
+    }, 5000);
+  };
+  /* G-07：竖屏设备上点横屏游戏，先给一句建议；可继续、也可关掉提示 */
+  if (g.orientation === 'landscape' && window.innerHeight > window.innerWidth) {
+    showToast('《' + g.name + '》是横屏游戏，横屏玩更尽兴。', open, '仍以竖屏继续');
+    return;
+  }
+  open();
+}
+
 function buildCard(g) {
   const live = isLive(g);
   const landscape = g.orientation === 'landscape';
@@ -974,7 +1226,7 @@ function buildCard(g) {
   card.dataset.id = g.id;
   card.setAttribute('data-tag', g.tag || '');
   card.href = hrefOf(g);
-  if (live) { card.target = '_blank'; card.rel = 'noopener'; }
+  if (live) card.rel = 'noopener';   /* target 由 launchGame 接管：先给点击反馈再开窗 */
   card.innerHTML =
     '<div class="card-cover skel" style="--ar:' + esc(g.ar) + '" data-ph="' + esc(g.name) + ' · 封面加载失败">' +
       '<img src="' + esc(g.cover) + '" alt="' + esc(g.name) + ' 封面" loading="lazy" decoding="async">' +
@@ -1014,8 +1266,8 @@ function buildCard(g) {
     else updateCount();
   });
 
-  /* 进入游戏时记一笔「最近在玩」（开发中的卡不记） */
-  card.addEventListener('click', function () { if (live) pushRecent(g.id); });
+  /* 进入游戏：即时反馈 + 新标签 + 5s 加载兜底 */
+  if (live) card.addEventListener('click', function (ev) { ev.preventDefault(); launchGame(g, card); });
 
   return card;
 }
@@ -1745,12 +1997,141 @@ function bindSheet() {
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeSheet(); });
 }
 
+
+/* ---------- 门户细节：存档折叠 / 旧域名提示 / 今日主打 / 首访引导 ---------- */
+function bindFootToggle() {
+  const btn = document.getElementById('foot-toggle');
+  const detail = document.getElementById('foot-detail');
+  btn.addEventListener('click', function () {
+    const open = detail.hidden;
+    detail.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'ⓘ 收起存档说明' : 'ⓘ 存档说明';
+  });
+}
+
+function bindOldLinkTip() {
+  const tip = document.getElementById('oldlink-tip');
+  if (lsGet('hub.oldlink.tip') === 'off') { tip.hidden = true; return; }
+  tip.hidden = false;
+  document.getElementById('nt-close').addEventListener('click', function () {
+    lsSet('hub.oldlink.tip', 'off'); tip.hidden = true;
+  });
+  document.getElementById('nt-detail').addEventListener('click', function () {
+    const btn = document.getElementById('foot-toggle');
+    if (document.getElementById('foot-detail').hidden) btn.click();
+    document.querySelector('.hub-foot').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+}
+
+const PICK_NOTES = [
+  '想放松一下？这款不用太动脑。',
+  '单局不长，碎片时间刚好。',
+  '今天换换口味，试试这一款。',
+  '老玩法新花样，进来看看。',
+];
+function renderFeature() {
+  const live = ORDERED.filter(isLive);
+  if (!live.length) return;
+  const d = new Date();
+  const seed = d.getFullYear() * 372 + (d.getMonth() + 1) * 31 + d.getDate();
+  const g = live[seed % live.length];
+  document.getElementById('feature-img').src = g.cover;
+  document.getElementById('feature-name').textContent = g.name;
+  document.getElementById('feature-desc').textContent = PICK_NOTES[seed % PICK_NOTES.length] + ' ' + (g.desc || '');
+  const go = document.getElementById('feature-go');
+  go.addEventListener('click', function (ev) { ev.preventDefault(); launchGame(g, null); });
+  document.getElementById('feature').hidden = false;
+}
+
+const OB = {
+  type: [{ k:'quick', l:'轻松小游戏' }, { k:'think', l:'动脑解谜' }, { k:'action', l:'刺激动作' }, { k:'card', l:'卡牌策略' }],
+  time: [{ k:'short', l:'5 分钟内' }, { k:'mid', l:'10~20 分钟' }, { k:'long', l:'不限时' }],
+  orient: [{ k:'portrait', l:'竖屏单手' }, { k:'landscape', l:'横屏沉浸' }, { k:'any', l:'都行' }],
+};
+function maybeOnboard() {
+  if (lsGet('hub.onboarded') === '1') return;
+  const modal = document.getElementById('onboard');
+  const choice = { type:'', time:'', orient:'' };
+  const picks = document.getElementById('ob-picks');
+  const goBtn = document.getElementById('ob-go');
+
+  function renderPicks() {
+    if (!choice.type) { picks.hidden = true; return; }
+    let list = ORDERED.filter(isLive);
+    const map = { quick:['街机','音游','塔防'], think:['益智','解谜'], action:['动作','射击','战棋'], card:['卡牌','策略','模拟'] };
+    if (map[choice.type]) list = list.filter(function (g) { return map[choice.type].indexOf(g.tag) >= 0; });
+    if (choice.orient && choice.orient !== 'any') list = list.filter(function (g) { return (g.orientation || 'portrait') === choice.orient; });
+    if (choice.time === 'short') list = list.filter(function (g) { return ['jigsaw','sudoku','brick','trio','slide','tap','archer'].indexOf(g.id) >= 0; });
+    if (!list.length) list = ORDERED.filter(isLive);
+    picks.hidden = false;
+    picks.innerHTML = '<div style="font-size:11px;color:var(--paper-dim);margin-bottom:8px">为你挑了这 3 款（点封面直接进）：</div>' +
+      list.slice(0, 3).map(function (g) {
+        return '<a class="onboard-pick" href="' + esc(hrefOf(g)) + '" target="_blank" rel="noopener" data-id="' + esc(g.id) + '">' +
+          '<img src="' + esc(g.cover) + '" alt=""><span><b>' + esc(g.name) + '</b><small>' + esc(g.tag) +
+          ' · ' + (g.orientation === 'landscape' ? '横屏' : '竖屏') + '</small></span></a>';
+      }).join('');
+    Array.prototype.forEach.call(picks.querySelectorAll('.onboard-pick'), function (a) {
+      a.addEventListener('click', function () { pushRecent(a.dataset.id); });
+    });
+  }
+  function renderOpts(key, hostId) {
+    const host = document.getElementById(hostId);
+    host.innerHTML = OB[key].map(function (o) {
+      return '<button class="onboard-opt" type="button" data-k="' + o.k + '" aria-pressed="' +
+        (choice[key] === o.k) + '">' + o.l + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(host.querySelectorAll('.onboard-opt'), function (b) {
+      b.addEventListener('click', function () {
+        choice[key] = b.dataset.k;
+        Array.prototype.forEach.call(host.querySelectorAll('.onboard-opt'), function (x) {
+          x.setAttribute('aria-pressed', String(x.dataset.k === choice[key]));
+        });
+        renderPicks();
+      });
+    });
+  }
+  renderOpts('type', 'ob-type'); renderOpts('time', 'ob-time'); renderOpts('orient', 'ob-orient');
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  function close() {
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    lsSet('hub.onboarded', '1');
+  }
+  document.getElementById('ob-skip').addEventListener('click', close);
+  goBtn.addEventListener('click', function () {
+    if (!choice.type) { goBtn.textContent = '先选一个类型 ↑'; return; }
+    close();
+    const tag = { quick:'街机', think:'益智', action:'动作', card:'卡牌' }[choice.type];
+    const chip = document.querySelector('.tag-chip[data-tag="' + tag + '"]');
+    if (chip) chip.click();
+  });
+  modal.addEventListener('click', function (ev) { if (ev.target === modal) close(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !modal.hidden) close(); });
+}
+
+function bindLaunchToast() {
+  document.getElementById('toast-close').addEventListener('click', hideToast);
+  document.getElementById('toast-act').addEventListener('click', function () {
+    if (_toastAct) _toastAct();
+    hideToast();
+  });
+}
+
 /* ---------- 启动 ---------- */
 renderTags();
 bindTools();
 bindSheet();
 renderGrid();
 renderRecent();
+
+/* ---------- 门户细节启动 ---------- */
+bindFootToggle();
+bindOldLinkTip();
+renderFeature();
+maybeOnboard();
+bindLaunchToast();
 </script>
 </body>
 </html>

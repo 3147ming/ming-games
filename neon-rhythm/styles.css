@@ -312,10 +312,21 @@ html, body {
   background: rgba(60, 34, 8, .82);
   border: 1px solid rgba(255, 190, 90, .35);
   border-radius: 999px;
-  pointer-events: none;
+  pointer-events: auto;
   animation: screenIn .2s var(--ease) both;
 }
 .clock-warning[hidden] { display: none; }
+/* 降级提示里的「开启音效」：在用户手势内 resume AudioContext，下一局恢复有声 */
+.clock-warning button {
+  margin-left: 9px; min-height: 26px; padding: 0 11px;
+  border: 1px solid rgba(255,190,90,.55); border-radius: 999px;
+  background: rgba(255,190,90,.14); color: #ffe0b0;
+  font: inherit; font-size: 11px; letter-spacing: .04em; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .15s, transform .1s;
+}
+.clock-warning button:active { transform: scale(.95); }
+.clock-warning button:focus-visible { outline: 2px solid #ffbe5a; outline-offset: 2px; }
 .lane-hit {
   flex: 1 1 0; opacity: 0;
   background: linear-gradient(to top, rgba(0, 229, 255, .3), transparent 62%);
