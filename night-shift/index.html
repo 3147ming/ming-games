@@ -31,6 +31,11 @@
 </script>
   <link rel="stylesheet" href="../shared/detail-polish.css">
   <script src="../shared/detail-polish.js" defer></script>
+<!-- detail-fix -->
+<style>
+/* 提示条在窄屏下超出视口 5px：限制宽度，避免整页横向滚动 */
+.hintbar{max-width:100vw;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
 </head>
 <body>
 <div id="app" role="main">
