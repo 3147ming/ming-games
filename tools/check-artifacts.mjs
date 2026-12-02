@@ -56,6 +56,19 @@ for (const g of ready) {
   }
 }
 
+/* Cloudflare Pages 配置文件：仓库根是唯一真源，web 产物必须带同步副本。
+   _headers 管缓存头，_redirects 把旧 id 路径（/raid/ 等）重定向到现行目录名；
+   两者缺一个都会让线上行为与仓库不一致，且构建不报错——必须在这里挡住。 */
+for (const name of ['_headers', '_redirects']) {
+  const src = path.join(ROOT, name);
+  if (!fs.existsSync(src)) { problems.push(`${name}: 仓库根缺少配置文件`); continue; }
+  const srcBuf = fs.readFileSync(src);
+  const out = path.join(ROOT, 'dist', name);
+  if (!fs.existsSync(out)) { problems.push(`dist/${name}: 构建未复制（publishDir=dist 时配置失效）`); continue; }
+  if (!fs.readFileSync(out).equals(srcBuf)) problems.push(`dist/${name}: 与仓库根不一致`);
+  rows.push([`dist/${name}`, srcBuf.length + ' B', '-', fs.existsSync(out) && fs.readFileSync(out).equals(srcBuf)]);
+}
+
 if (!QUIET) {
   console.log('=== 三形态产物完整性 ===');
   rows.forEach((r) => console.log(`${r[3] ? '✓' : '✗'} ${r[0].padEnd(26)} ${String(r[1]).padStart(10)}  script=${r[2]}`));

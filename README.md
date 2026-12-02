@@ -599,3 +599,31 @@ rAF 在后台会停，但 `performance.now()` 不会。这条线上一共有三�
   head 元信息、首帧底色、沙盒版资源路径）。
 - 关键 12 款（brick / tap / legion / metro-runner / sudoku / shanhai / lab-sandbox / quiz / trio / diner / tongxin / wild）
   在 `dist/games/` 产物下逐款复跑，全部干净。
+
+### 遗留项收尾（2026-12-02）
+
+这一轮把之前提过「可以另外处理」的旧路径问题做完，并对两处疑似遗留做了甄别。
+
+#### 旧 id 路径：SPA fallback 导致打磨层 MIME 报错
+
+早期大厅用 `id` 当目录名，后来 `dir` 与 `id` 解耦（`raid→soudache`、`card→one-card`、
+`gym→brain-gym`、`sim→night-shift`、`lab→circuit-lab`）。旧书签 / 旧分享链接仍指向
+`/raid/` 等路径，但这些目录已不存在，Cloudflare Pages 的 SPA fallback 会把它们兜成
+首页 HTML（200），页面里的 `./shared/detail-polish.css` 在 `/raid/` 基址下解析成
+`/raid/shared/*`，拿到的是 `text/html` —— 控制台报 MIME 拒绝，用户只看到一屏错版首页。
+
+改法：新增仓库根 `_redirects`，5 条 301 精确重定向到现行目录。构建脚本仿照 `_headers`
+的既有机制，把 `_redirects` 复制进 `dist/`，两种 publishDir 都能生效；`check-artifacts`
+增加配置文件一致性检查，防止构建把它弄丢。
+
+#### 甄别后不动的两处
+
+| 疑似遗留 | 证据 | 结论 |
+|---|---|---|
+| `shared/screen-fit.css/js` 零页面引用（9KB+5KB） | 提交史显示 11-26/27 曾接入 19 款，11-27 首屏复检与 11-30 细节层是同一问题的更彻底替代；浏览器实测给浅色数独注入 sfit 后纵向溢出 55px、配色不协调 | **被迭代替换，不是做丢了**。恢复会倒退视觉并引入溢出，已删掉试验性注入工具 |
+| `enlisten` 仍 pending | 目录只有 `version.json`（APK 版本信息），网页版源码在作者本机 `D:/Projects/EN-LISTEN`，仓库与上传目录都没有 | **缺源码，无法上线**，保持 pending |
+
+#### 复检
+
+- 全站 31 款 × 2 视口线上巡检：零 console error、零 4xx。
+- `verify-all --unit` **13/13**，新增配置文件门禁；web 构建产物含同步的 `_redirects`。

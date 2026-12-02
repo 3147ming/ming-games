@@ -215,6 +215,10 @@ for (const target of targets) {
     const headersSrc = path.join(ROOT, '_headers');
     if (!fs.existsSync(headersSrc)) throw new Error('[build] 缺少仓库根 _headers');
     fs.copyFileSync(headersSrc, path.join(outDir, '_headers'));
+    /* _redirects 同理：旧 id 路径（/raid/ /card/ 等）重定向到现行目录名。
+       两种 publishDir 都要能生效，所以和 _headers 一起复制进 dist。 */
+    const redirectsSrc = path.join(ROOT, '_redirects');
+    if (fs.existsSync(redirectsSrc)) fs.copyFileSync(redirectsSrc, path.join(outDir, '_redirects'));
   }
   const manifest = writeManifest(outDir, target === 'web' ? 'dist' : 'offline', target, { built, covers });
 
