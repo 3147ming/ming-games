@@ -694,3 +694,43 @@ html, body {
 }
 .res-delta.good { color: var(--lime); background: rgba(0, 255, 163, .12); }
 .res-delta.bad  { color: var(--red);  background: rgba(255, 59, 92, .12); }
+
+/* ===== N-01 轻松模式 · V-08 自动校准 ===== */
+.res-mode {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--cyan, #00e5ff);
+  margin-top: 4px;
+}
+.res-mode[hidden] { display: none; }
+
+.calib-beat {
+  text-align: center;
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 1.1;
+  min-height: 72px;
+  color: var(--dim, #889);
+  user-select: none;
+}
+.calib-beat.flash { color: var(--gold, #ffd54f); animation: calibFlash .3s var(--ease) both; }
+@keyframes calibFlash {
+  0%   { transform: scale(.7); opacity: .4; text-shadow: 0 0 0 transparent; }
+  40%  { transform: scale(1.15); opacity: 1; text-shadow: 0 0 32px var(--gold, #ffd54f); }
+  100% { transform: scale(1); opacity: .85; text-shadow: 0 0 0 transparent; }
+}
+.calib-dots {
+  text-align: center;
+  font-size: 20px;
+  letter-spacing: .18em;
+  color: var(--cyan, #00e5ff);
+  margin: 6px 0 10px;
+  min-height: 24px;
+}
+.calib-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+.calib-actions .btn[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .calib-beat.flash { animation: none; color: var(--gold, #ffd54f); }
+}

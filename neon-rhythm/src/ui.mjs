@@ -20,10 +20,11 @@ import {
 import {
   LANES, chartKey, generateChart, validateChart, APPROACH_BY_DIFFICULTY,
 } from './chart.mjs';
-import { VERDICT_LABEL, MAX_OFFSET_MS, compareMetric } from './judge.mjs';
+import { VERDICT_LABEL, MAX_OFFSET_MS, compareMetric, EASY_WINDOW_MS } from './judge.mjs';
 import { createGame } from './game.mjs';
 import {
-  loadScores, saveScores, loadSettings, saveSettings, mergeResult, bestFor,
+  loadScores, saveScores, loadEasyScores, saveEasyScores,
+  loadSettings, saveSettings, mergeResult, bestFor,
   emptyScores, summarizeScores, resolveStorage, clearAll, SPEED_PRESETS,
 } from './save.mjs';
 
@@ -37,7 +38,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const fmtScore = (n) => Math.round(n).toLocaleString('en-US');
 
 const storage = resolveStorage(null);
-let scores = loadScores(storage);
+let scores = loadScores(storage);           // 标准榜
+let easyScores = loadEasyScores(storage);   // N-01 轻松榜（独立 key，互不污染）
 let settings = loadSettings(storage);
 
 const prefersReduced = window.matchMedia
@@ -233,11 +235,13 @@ function startGame(songId, difficulty, practice = false) {
   const song = songById(songId);
   engine.load(song);
 
+  const easy = settings.easyMode === true;
   game.chart = chart;
   game.g = createGame({
     chart,
     offsetMs: settings.offsetMs,
     practice,
+    easy,
     leadInMs: LEAD_IN * 1000,
   });
   game.countdownShown = -1;
@@ -707,10 +711,13 @@ function finishGame() {
   cancelAnimationFrame(game.raf);
   try { engine.stop(); } catch { /* 忽略 */ }
 
-  const r = game.g.result();
+  const r = game.g.result();                 // r.easy / r.mode 由 game 层给出
   const key = game.chart.key;
-  const prev = bestFor(scores, key);
-  const merged = mergeResult(scores, key, {
+  const easyRun = r.easy === true;
+  /* N-01：轻松模式读写独立榜，标准榜一个字节都不碰 */
+  const board = easyRun ? easyScores : scores;
+  const prev = bestFor(board, key);
+  const merged = mergeResult(board, key, {
     score: r.score,
     maxCombo: r.maxCombo,
     accuracy: r.accuracy,
@@ -718,15 +725,24 @@ function finishGame() {
     fullCombo: r.fullCombo,
     cleared: r.cleared,
     counts: r.counts,
+    mode: r.mode,
     at: Date.now(),
   }, { practice: game.g.practice });
 
   if (merged.wrote) {
-    scores = merged.store;
-    saveScores(storage, scores);
+    if (easyRun) {
+      easyScores = merged.store;
+      saveEasyScores(storage, easyScores);
+    } else {
+      scores = merged.store;
+      saveScores(storage, scores);
+    }
   }
 
   show('result');
+  /* 结果页模式标记：轻松局明确标注，避免玩家误以为进了标准榜 */
+  const modeEl = $('res-mode');
+  if (modeEl) modeEl.hidden = !easyRun;
 
   const gradeEl = $('res-grade');
   gradeEl.textContent = r.grade;
@@ -957,6 +973,13 @@ function paintSettings() {
   qsa('#set-speed button').forEach((b) => b.classList.toggle('on', b.dataset.speed === settings.speed));
   $('set-fx').dataset.on = settings.flash === false ? '0' : '1';
   $('set-fx').textContent = settings.flash === false ? '关' : '开';
+  /* N-01：轻松模式开关态 */
+  const easyEl = $('set-easy');
+  if (easyEl) {
+    easyEl.dataset.on = settings.easyMode === true ? '1' : '0';
+    easyEl.textContent = settings.easyMode === true ? '开' : '关';
+    easyEl.setAttribute('aria-expanded', settings.easyMode === true ? 'true' : 'false');
+  }
 }
 
 function persistSettings() {
@@ -1000,11 +1023,19 @@ $('set-fx').addEventListener('click', () => {
   persistSettings();
 });
 
+/* N-01：轻松模式开关。开关只改设置，下一局生效；不改正在进行的对局。 */
+$('set-easy').addEventListener('click', () => {
+  settings.easyMode = settings.easyMode !== true;
+  persistSettings();
+});
+
 $('btn-clear').addEventListener('click', () => {
-  if (!confirm('清除全部成绩？（不可恢复）')) return;
+  if (!confirm('清除全部成绩？（含标准榜与轻松榜，不可恢复）')) return;
   scores = emptyScores();
+  easyScores = emptyScores();
   clearAll(storage);
   saveScores(storage, scores);
+  saveEasyScores(storage, easyScores);
   $('overlay-settings').hidden = true;
   renderMenu();
 });
@@ -1025,6 +1056,174 @@ $('btn-again').addEventListener('click', () => {
   startGame(game.chart.songId, game.chart.difficulty, game.g && game.g.practice);
 });
 $('btn-res-menu').addEventListener('click', () => { show('menu'); renderMenu(); });
+
+/* ============================ 自动校准 V-08 ============================
+ * 8 拍跟随点击：用固定节拍（600ms / 100BPM）视觉打点，玩家跟着点，
+ * 取「点击时刻 - 节拍时刻」的中位数作为建议 offset（正值=习惯偏晚）。
+ * 纯 performance.now() 计时，不碰 AudioContext / beginPlay / 看门狗。
+ * 幂等：所有监听只绑一次（dataset.bound 守卫），状态存在闭包对象里，
+ *       重复开关面板会 reset，绝不累积拍子或监听。
+ */
+const BEAT_MS = 600;
+const BEATS = 8;
+const calib = {
+  running: false,
+  startAt: 0,
+  nextBeat: 0,
+  beatIndex: 0,
+  deltas: [],
+  raf: 0,
+  timer: 0,
+  prevOffset: 0,
+  suggestion: null,
+};
+
+function calibReset() {
+  calib.running = false;
+  calib.beatIndex = 0;
+  calib.deltas = [];
+  calib.suggestion = null;
+  if (calib.raf) { cancelAnimationFrame(calib.raf); calib.raf = 0; }
+  if (calib.timer) { clearTimeout(calib.timer); calib.timer = 0; }
+  const dots = $('calib-dots');
+  if (dots) dots.textContent = '';
+  const beat = $('calib-beat');
+  if (beat) beat.textContent = '准备开始…';
+  const tap = $('calib-tap');
+  if (tap) { tap.disabled = false; tap.textContent = '点我开始'; }
+  const result = $('calib-result');
+  if (result) result.textContent = '';
+  const apply = $('calib-apply');
+  if (apply) apply.hidden = true;
+  const undo = $('calib-undo');
+  if (undo) undo.hidden = true;
+}
+
+function calibOpen() {
+  calib.prevOffset = settings.offsetMs;      // 记住原值，供撤销
+  calib.suggestion = null;
+  calibReset();
+  $('overlay-calib').hidden = false;
+}
+
+function calibClose() {
+  calibReset();
+  $('overlay-calib').hidden = true;
+  $('overlay-settings').hidden = false;
+}
+
+/** 中位数（抗离群：偶尔一次手抖不影响结果）。 */
+function medianOf(nums) {
+  if (!nums.length) return 0;
+  const s = nums.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function calibTick() {
+  if (!calib.running) return;
+  const now = performance.now();
+  const beat = $('calib-beat');
+  /* 逐拍推进：到点就闪一下 */
+  while (calib.beatIndex < BEATS && now >= calib.startAt + calib.beatIndex * BEAT_MS) {
+    if (beat) {
+      beat.textContent = '哒';
+      beat.classList.remove('flash');
+      void beat.offsetWidth;              // 重启动画（幂等：先 remove 再 reflow）
+      beat.classList.add('flash');
+    }
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch { /* 忽略 */ }
+    calib.beatIndex++;
+  }
+  if (calib.beatIndex >= BEATS) {
+    /* 最后一拍后再留一个 BEAT_MS 收尾（仍接受点击），然后结算 */
+    if (!calib.timer) calib.timer = setTimeout(calibFinish, BEAT_MS);
+    calib.raf = requestAnimationFrame(calibTick);   // 保持循环，靠 timer 收尾
+    return;
+  }
+  calib.raf = requestAnimationFrame(calibTick);
+}
+
+function calibFinish() {
+  const raw = medianOf(calib.deltas.map((d) => d.delta));
+  /* 建议偏移 = 中位差，夹到 ±200ms（与 clampOffset 同口径），取整到 5ms 步长 */
+  const suggestion = clamp(Math.round(raw / 5) * 5, -MAX_OFFSET_MS, MAX_OFFSET_MS);
+  calib.suggestion = suggestion;
+  const result = $('calib-result');
+  if (result) {
+    result.textContent = calib.deltas.length
+      ? `建议偏移 ${suggestion > 0 ? '+' : ''}${suggestion} ms（基于 ${calib.deltas.length} 次点击中位数）`
+      : '没记录到点击，请跟随节拍再试一次';
+  }
+  const apply = $('calib-apply');
+  if (apply) apply.hidden = !calib.deltas.length;
+  const tap = $('calib-tap');
+  if (tap) { tap.disabled = true; tap.textContent = '已完成'; }
+  const beat = $('calib-beat');
+  if (beat) beat.textContent = '完成';
+}
+
+function calibStart() {
+  calibReset();
+  calib.running = true;
+  calib.startAt = performance.now() + 400;   // 400ms 预备
+  const tap = $('calib-tap');
+  if (tap) { tap.textContent = '跟着「哒」点我'; }
+  const result = $('calib-result');
+  if (result) result.textContent = '听到「哒」就点，共 8 次…';
+  calib.raf = requestAnimationFrame(calibTick);
+}
+
+function calibOnTap() {
+  if (!calib.running) return;
+  const now = performance.now();
+  /* 找最近一拍的时刻 */
+  let nearest = -1;
+  let bestDiff = Infinity;
+  for (let i = 0; i < BEATS; i++) {
+    const t = calib.startAt + i * BEAT_MS;
+    const diff = Math.abs(now - t);
+    if (diff < bestDiff) { bestDiff = diff; nearest = i; }
+  }
+  if (nearest < 0 || bestDiff > BEAT_MS / 2) return;  // 点得太偏，忽略
+  /* 同一拍只记一次，防止连点刷数据 */
+  if (calib.deltas.some((d) => d.idx === nearest)) return;
+  calib.deltas.push({ idx: nearest, delta: now - (calib.startAt + nearest * BEAT_MS) });
+  const dots = $('calib-dots');
+  if (dots) dots.textContent = '●'.repeat(calib.deltas.length) + '○'.repeat(Math.max(0, BEATS - calib.deltas.length));
+}
+
+/* 绑定一次（幂等守卫） */
+(function bindCalib() {
+  const open = $('btn-calibrate');
+  if (!open || open.dataset.bound) return;
+  open.dataset.bound = '1';
+  open.addEventListener('click', () => { calibOpen(); });
+  $('calib-tap').addEventListener('click', () => {
+    if (!calib.running && calib.beatIndex === 0) calibStart();
+    else calibOnTap();
+  });
+  $('calib-close').addEventListener('click', calibClose);
+  $('overlay-calib').addEventListener('click', (e) => {
+    if (e.target === $('overlay-calib')) calibClose();
+  });
+  $('calib-apply').addEventListener('click', () => {
+    if (calib.suggestion == null) return;
+    settings.offsetMs = calib.suggestion;
+    persistSettings();
+    const result = $('calib-result');
+    if (result) result.textContent = `已应用 ${settings.offsetMs > 0 ? '+' : ''}${settings.offsetMs} ms，可随时撤销或手动拖动`;
+    $('calib-apply').hidden = true;
+    $('calib-undo').hidden = false;
+  });
+  $('calib-undo').addEventListener('click', () => {
+    settings.offsetMs = calib.prevOffset;
+    persistSettings();
+    const result = $('calib-result');
+    if (result) result.textContent = `已撤销，恢复为 ${settings.offsetMs > 0 ? '+' : ''}${settings.offsetMs} ms`;
+    $('calib-undo').hidden = true;
+  });
+})();
 
 /* ============================ 启动 ============================ */
 

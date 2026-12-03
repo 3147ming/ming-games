@@ -12,6 +12,8 @@
  */
 
 export const SCORES_KEY = 'neonrhythm.scores.v1';
+/* N-01：轻松模式独立成绩 key —— 与标准榜物理隔离，绝不互相污染。 */
+export const EASY_SCORES_KEY = 'neonrhythm.scores.easy.v1';
 export const SETTINGS_KEY = 'neonrhythm.settings.v1';
 export const SCHEMA_VERSION = 1;
 
@@ -30,6 +32,7 @@ export function defaultSettings() {
     flash: true,          // 判定爆闪
     vibrate: true,        // navigator.vibrate（设备不支持时静默忽略）
     practice: false,      // 练习模式（不记分）
+    easyMode: false,      // N-01 轻松模式（放宽判定，成绩进独立榜）
     lastSong: 'neon-dash',
     lastDifficulty: 'normal',
     reducedMotionSeen: false,
@@ -59,6 +62,8 @@ export function normalizeEntry(raw) {
     grade: typeof raw.grade === 'string' && raw.grade.length <= 2 ? raw.grade : 'D',
     fullCombo: raw.fullCombo === true,
     cleared: raw.cleared === true,
+    /* N-01：成绩自带模式标记；老数据无此字段一律当 standard */
+    mode: raw.mode === 'easy' ? 'easy' : 'standard',
     plays: Math.max(1, Math.round(Number(raw.plays) || 1)),
     at: Number.isFinite(Number(raw.at)) ? Number(raw.at) : 0,
     counts: {
@@ -109,6 +114,7 @@ export function normalizeSettings(raw) {
     flash: data.flash !== false,
     vibrate: data.vibrate !== false,
     practice: data.practice === true,
+    easyMode: data.easyMode === true,
     lastSong: typeof data.lastSong === 'string' && data.lastSong ? data.lastSong : d.lastSong,
     lastDifficulty: typeof data.lastDifficulty === 'string' && data.lastDifficulty ? data.lastDifficulty : d.lastDifficulty,
     reducedMotionSeen: data.reducedMotionSeen === true,
@@ -196,17 +202,21 @@ export function resolveStorage(injected) {
   return createMemoryStorage();
 }
 
-/** 读成绩墙（任何损坏 → 空墙）。 */
-export function loadScores(storage) {
+/** 读成绩墙（任何损坏 → 空墙）。可传 key 读标准榜或轻松榜。 */
+export function loadScores(storage, key = SCORES_KEY) {
   const st = resolveStorage(storage);
-  try { return normalizeScores(st.getItem(SCORES_KEY)); } catch { return emptyScores(); }
+  try { return normalizeScores(st.getItem(key)); } catch { return emptyScores(); }
 }
 
 /** 写成绩墙；配额满/被禁用时静默失败（返回 false 供 UI 决定是否提示）。 */
-export function saveScores(storage, store) {
+export function saveScores(storage, store, key = SCORES_KEY) {
   const st = resolveStorage(storage);
-  try { st.setItem(SCORES_KEY, JSON.stringify(normalizeScores(store))); return true; } catch { return false; }
+  try { st.setItem(key, JSON.stringify(normalizeScores(store))); return true; } catch { return false; }
 }
+
+/** N-01：轻松模式成绩墙读/写（独立 key，与标准榜物理隔离）。 */
+export const loadEasyScores = (storage) => loadScores(storage, EASY_SCORES_KEY);
+export const saveEasyScores = (storage, store) => saveScores(storage, store, EASY_SCORES_KEY);
 
 /** 读设置。 */
 export function loadSettings(storage) {
@@ -223,10 +233,16 @@ export function saveSettings(storage, settings) {
 /** 清空全部本地数据（设置页的"重置"）。 */
 export function clearAll(storage) {
   const st = resolveStorage(storage);
-  try { st.removeItem(SCORES_KEY); st.removeItem(SETTINGS_KEY); return true; } catch { return false; }
+  try {
+    st.removeItem(SCORES_KEY);
+    st.removeItem(EASY_SCORES_KEY);   /* N-01：轻松榜一并清，避免重置后残留 */
+    st.removeItem(SETTINGS_KEY);
+    return true;
+  } catch { return false; }
 }
 
 export default {
-  SCORES_KEY, SETTINGS_KEY, loadScores, saveScores, loadSettings, saveSettings,
+  SCORES_KEY, EASY_SCORES_KEY, SETTINGS_KEY, loadScores, saveScores,
+  loadEasyScores, saveEasyScores, loadSettings, saveSettings,
   normalizeScores, normalizeSettings, mergeResult, summarizeScores,
 };

@@ -11,7 +11,7 @@
  */
 import {
   createScoreState, applyVerdict, pickNote, findMissed, judgeHold,
-  summarize, verdictFor, WINDOW_MS, VERDICTS,
+  summarize, verdictFor, WINDOW_MS, VERDICTS, windowsForMode,
 } from './judge.mjs';
 
 /** 结算前的收尾时间（毫秒）：最后一颗音符之后再等这么久才弹结算。 */
@@ -26,13 +26,16 @@ export const COMBO_MILESTONES = [10, 25, 50, 100, 200, 400];
  * @param {boolean} [o.practice]       练习模式（不记分，UI 负责不写存档）
  * @param {number} [o.leadInMs]        起播预留（与 engine.LEAD_IN 对齐）
  * @param {number} [o.windows]         判定窗口覆盖（调试用）
+ * @param {boolean} [o.easy]           N-01 轻松模式：放宽判定窗口 + S 阈值降到 90%
  */
 export function createGame(o = {}) {
   const chart = o.chart;
   if (!chart || !Array.isArray(chart.notes)) throw new Error('createGame: 需要 chart');
   const notes = chart.notes;
   const offsetMs = Number(o.offsetMs) || 0;
-  const windows = o.windows || WINDOW_MS;
+  const easy = o.easy === true;
+  /* 显式 windows（调试）优先；否则按模式取标准 / 轻松窗口 */
+  const windows = o.windows || windowsForMode(easy ? 'easy' : 'standard');
   const leadInMs = Number.isFinite(Number(o.leadInMs)) ? Number(o.leadInMs) : 1200;
   const practice = o.practice === true;
 
@@ -74,6 +77,7 @@ export function createGame(o = {}) {
     chart,
     notes,
     practice,
+    easy,
     offsetMs,
     windows,
 
@@ -221,13 +225,15 @@ export function createGame(o = {}) {
 
     /** 结算（纯函数 summarize 的出口）。 */
     result() {
-      const s = summarize(score);
+      const s = summarize(score, { easy });
       return {
         ...s,
         chartKey: chart.key,
         songId: chart.songId,
         difficulty: chart.difficulty,
         practice,
+        easy,
+        mode: easy ? 'easy' : 'standard',
         durationMs: Math.max(0, Math.round(endedAtMs - startedAtMs)),
         history,
         comboEvents,

@@ -23,6 +23,14 @@
 /** 判定窗口（毫秒，闭区间）。 */
 export const WINDOW_MS = { perfect: 45, great: 90, good: 140 };
 
+/** 轻松模式（N-01）判定窗口：比标准宽松约 55%，让新手也能打出 PERFECT/GREAT。 */
+export const EASY_WINDOW_MS = { perfect: 70, great: 120, good: 180 };
+
+/** 判定模式 → 窗口。mode 非法一律回退标准，绝不因坏值放宽判定。 */
+export function windowsForMode(mode) {
+  return mode === 'easy' ? EASY_WINDOW_MS : WINDOW_MS;
+}
+
 /** 校准偏移上下限（毫秒）。 */
 export const MAX_OFFSET_MS = 200;
 
@@ -48,6 +56,15 @@ export const SCORE_COMBO_PART = 100000;
 /** 评级阈值（准确率为 0..1 的加权值）。S 额外要求零 miss。 */
 export const RATING_THRESHOLDS = [
   { grade: 'S', min: 0.95, noMiss: true },
+  { grade: 'A', min: 0.88, noMiss: false },
+  { grade: 'B', min: 0.75, noMiss: false },
+  { grade: 'C', min: 0.6, noMiss: false },
+  { grade: 'D', min: 0, noMiss: false },
+];
+
+/** 轻松模式评级阈值（N-01）：S 降到 90%，其余档保持，仍要求零 miss 才给 S。 */
+export const EASY_RATING_THRESHOLDS = [
+  { grade: 'S', min: 0.90, noMiss: true },
   { grade: 'A', min: 0.88, noMiss: false },
   { grade: 'B', min: 0.75, noMiss: false },
   { grade: 'C', min: 0.6, noMiss: false },
@@ -228,14 +245,15 @@ export function scoreOf(state) {
 export function gradeOf(accuracy, o = {}) {
   const acc = Number.isFinite(accuracy) ? Math.max(0, Math.min(1, accuracy)) : 0;
   const miss = Number(o.miss) || 0;
-  for (const r of RATING_THRESHOLDS) {
+  const thresholds = o.easy === true ? EASY_RATING_THRESHOLDS : RATING_THRESHOLDS;
+  for (const r of thresholds) {
     if (acc >= r.min && (!r.noMiss || miss === 0)) return r.grade;
   }
   return 'D';
 }
 
 /** 结算面板需要的全部数字（纯函数，UI 只负责排版）。 */
-export function summarize(state) {
+export function summarize(state, o = {}) {
   const acc = accuracyOf(state.counts);
   const miss = state.counts.miss;
   return {
@@ -243,7 +261,7 @@ export function summarize(state) {
     accuracy: acc,
     accuracyPct: Math.round(acc * 10000) / 100,
     score: scoreOf(state),
-    grade: gradeOf(acc, { miss }),
+    grade: gradeOf(acc, { miss, easy: o.easy === true }),
     fullCombo: isFullCombo(state),
     allPerfect: isAllPerfect(state),
     cleared: acc >= 0.6,          // 及格线 = C 线以下算"没过"
