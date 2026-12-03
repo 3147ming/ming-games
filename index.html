@@ -131,6 +131,63 @@
     text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 
+  /* ---------- M-06 棋艺导流卡 ---------- */
+  .chess-link {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px;
+    background: linear-gradient(135deg, rgba(111,211,255,.06), rgba(10,9,8,.2));
+  }
+  .chess-ico {
+    flex: none; width: 44px; height: 44px; display: grid; place-items: center;
+    font-size: 24px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.03);
+  }
+  .chess-meta { flex: 1; min-width: 0; }
+  .chess-kicker { margin: 0; font-size: 10px; letter-spacing: .2em; color: #6FD3FF; }
+  .chess-desc { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--paper-dim); }
+  .chess-go {
+    flex: none; padding: 8px 14px; font-size: 12px; font-weight: 600;
+    text-decoration: none; color: #6FD3FF; border: 1px solid rgba(111,211,255,.4);
+    border-radius: 999px; -webkit-tap-highlight-color: transparent;
+  }
+  .chess-go:hover { background: rgba(111,211,255,.12); }
+
+  /* ---------- M-01 本周挑战卡 ---------- */
+  .weekly-card {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px;
+    background: linear-gradient(135deg, rgba(214,171,88,.06), rgba(10,9,8,.2));
+  }
+  .weekly-head { display: flex; align-items: center; gap: 12px; }
+  .weekly-badge {
+    flex: none; width: 44px; height: 44px; display: grid; place-items: center;
+    font-size: 24px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.03); filter: grayscale(1); opacity: .55;
+  }
+  .weekly-card.done .weekly-badge {
+    filter: none; opacity: 1; border-color: var(--gold);
+    background: rgba(214,171,88,.14); box-shadow: 0 0 16px rgba(214,171,88,.3);
+  }
+  .weekly-meta { flex: 1; min-width: 0; }
+  .weekly-kicker { margin: 0; font-size: 10px; letter-spacing: .2em; color: var(--paper-dim); }
+  .weekly-title { margin: 3px 0 0; font-size: 16px; font-weight: 600; }
+  .weekly-progress {
+    flex: none; font-size: 13px; font-weight: 700; color: var(--gold);
+    padding: 4px 10px; border: 1px solid rgba(214,171,88,.4); border-radius: 999px;
+  }
+  .weekly-targets { display: flex; gap: 8px; flex-wrap: wrap; }
+  .weekly-target {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; font-size: 11px; text-decoration: none; color: inherit;
+    border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.02);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .weekly-target:hover { border-color: var(--gold); background: rgba(214,171,88,.1); }
+  .weekly-target .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--paper-dim); }
+  .weekly-target.played { color: var(--live); }
+  .weekly-target.played .dot { background: var(--live); box-shadow: 0 0 8px var(--live); }
+  .weekly-note { margin: 0; font-size: 10px; color: var(--paper-dim); line-height: 1.5; }
+
   /* ---------- 卡片网格（结构 / 排序 / 视觉基调与旧版一致，只加星标与分类标签） ---------- */
   .grid {
     display: grid;
@@ -575,6 +632,30 @@
     <section class="hub-recent" id="recent" hidden aria-label="最近在玩">
       <h2 class="hub-sec">最近在玩</h2>
       <div class="recent-row" id="recent-row"></div>
+    </section>
+
+    <!-- M-06：棋艺导流（复用山海拾遗入口 URL，不改其内部逻辑） -->
+    <section class="chess-link" id="chess-link" aria-label="棋艺">
+      <span class="chess-ico" aria-hidden="true">♟️</span>
+      <div class="chess-meta">
+        <p class="chess-kicker">棋艺 · CHESS CORNER</p>
+        <p class="chess-desc">象棋 / 五子棋 / 跳棋 / 暗棋 / 翻棋 —— 从山海拾遗「另开 · 棋艺」进入</p>
+      </div>
+      <a class="chess-go" id="chess-go" href="shanhai/index.html" target="_blank" rel="noopener">去棋艺 ▶</a>
+    </section>
+
+    <!-- M-01：本周挑战（累计玩 3 种不同游戏，授予大厅徽章） -->
+    <section class="weekly-card" id="weekly" aria-label="本周挑战">
+      <div class="weekly-head">
+        <span class="weekly-badge" id="weekly-badge" aria-hidden="true">🗓</span>
+        <div class="weekly-meta">
+          <p class="weekly-kicker">本周挑战 · WEEKLY QUEST</p>
+          <p class="weekly-title" id="weekly-title">已玩 0 / 3 种</p>
+        </div>
+        <span class="weekly-progress" id="weekly-progress">0/3</span>
+      </div>
+      <div class="weekly-targets" id="weekly-targets"></div>
+      <p class="weekly-note" id="weekly-note">玩过 3 种不同游戏即可点亮徽章 · 每周一重置 · 只存在这台设备</p>
     </section>
 
     <main class="grid" id="grid"></main>
@@ -1076,8 +1157,10 @@ const STATUS_TEXT = { live: '已上线', dev: '开发中' };
  * A 包 · 平台层（最近在玩 / 收藏 / 搜索 / 分类 / 骨架屏 / 成就页 / 每日聚合）
  * 唯一持久化 = localStorage；两个键：hub.recent / hub.fav
  * ========================================================================== */
-const LS = { recent: 'hub.recent', fav: 'hub.fav' };
+const LS = { recent: 'hub.recent', fav: 'hub.fav', weekly: 'hub.weekly' };
 const RECENT_MAX = 6;
+/* M-01：本周挑战——累计玩 3 种不同游戏。任务态独立存 hub.weekly，不写进任何单游戏存档。 */
+const WEEKLY_GOAL = 3;
 
 /** 全部读取都兜异常：隐私模式 / 配额写满 / 存档被手改成非法 JSON 都不许抛。 */
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -1106,6 +1189,17 @@ function esc(s) {
 function todayKey(d) {
   const t = d || new Date();
   return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+}
+/** 本地自然周键（周一为一周之始）：YYYY-Www，用于本周挑战跨周自动重置。 */
+function weekKey(d) {
+  const t = d || new Date();
+  const day = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  const dow = (day.getDay() + 6) % 7;              // 周一=0
+  day.setDate(day.getDate() - dow);                // 回到本周一
+  const year = day.getFullYear();
+  const jan1 = new Date(year, 0, 1);
+  const week = Math.floor((day - jan1) / 86400000 / 7) + 1;
+  return year + '-W' + String(week).padStart(2, '0');
 }
 
 const GAME_BY_ID = new Map(GAMES.map(function (g) { return [g.id, g]; }));
@@ -1143,6 +1237,39 @@ function pushRecent(id) {
   const list = loadRecent().filter(function (x) { return x.id !== id; });
   list.unshift({ id: id, t: Date.now() });
   lsSet(LS.recent, JSON.stringify(list.slice(0, RECENT_MAX)));
+  noteWeeklyPlay(id);   /* M-01：同一入口同步记本周挑战（独立 key，不碰单游戏存档） */
+}
+
+/* ---------- M-01：本周挑战（hub.weekly） ---------- */
+function loadWeekly() {
+  const wk = weekKey();
+  const raw = jparse(lsGet(LS.weekly), {});
+  /* 跨周：旧任务态整体作废，只保留本周结构 */
+  if (!raw || typeof raw !== 'object' || raw.week !== wk) {
+    return { week: wk, played: {}, badge: false };
+  }
+  const played = {};
+  const p = raw.played && typeof raw.played === 'object' ? raw.played : {};
+  Object.keys(p).forEach(function (id) { if (GAME_BY_ID.has(id)) played[id] = 1; });
+  return { week: wk, played: played, badge: raw.badge === true };
+}
+function saveWeekly(w) { lsSet(LS.weekly, JSON.stringify(w)); }
+function noteWeeklyPlay(id) {
+  if (!GAME_BY_ID.has(id)) return loadWeekly();
+  const w = loadWeekly();
+  const wasDone = objTrue(w.played) >= WEEKLY_GOAL;
+  w.played[id] = 1;
+  if (!w.badge && objTrue(w.played) >= WEEKLY_GOAL) w.badge = true;
+  saveWeekly(w);
+  /* 刚达成时给一次提示（幂等：badge 从 false→true 只触发一次） */
+  if (!wasDone && w.badge && !w._notified) {
+    w._notified = true;
+    saveWeekly(w);
+    try { showToast && showToast('🗓 本周挑战完成 · 徽章已点亮'); } catch (e) {}
+  }
+  /* 同步刷新本周挑战卡（幂等：innerHTML 整体重写，不累积监听） */
+  try { renderWeekly(); } catch (e) {}
+  return w;
 }
 
 /* ---------- 2. 收藏 ---------- */
@@ -1330,6 +1457,38 @@ function renderRecent() {
       '<span class="recent-name">' + esc(g.name) + '</span></a>';
   }).join('');
   Array.prototype.forEach.call(row.querySelectorAll('.recent-item'), function (el) {
+    el.addEventListener('click', function () { pushRecent(el.dataset.id); });
+  });
+}
+
+/* ---------- M-01：本周挑战渲染 ---------- */
+function renderWeekly() {
+  const host = document.getElementById('weekly');
+  if (!host) return;
+  const w = loadWeekly();
+  const n = objTrue(w.played);
+  const done = n >= WEEKLY_GOAL || w.badge;
+  host.classList.toggle('done', !!done);
+  document.getElementById('weekly-title').textContent =
+    done ? '本周挑战完成 · 徽章已点亮 🗓' : '已玩 ' + n + ' / ' + WEEKLY_GOAL + ' 种';
+  document.getElementById('weekly-progress').textContent = Math.min(n, WEEKLY_GOAL) + '/' + WEEKLY_GOAL;
+  document.getElementById('weekly-badge').textContent = done ? '🏅' : '🗓';
+
+  /* 目标游戏：优先展示未玩过的 3 款 live 游戏（可点击导流）；已玩的打勾置前 */
+  const playedIds = Object.keys(w.played);
+  const candidates = ORDERED.filter(function (g) { return isLive(g); });
+  const targets = playedIds.map(function (id) { return GAME_BY_ID.get(id); }).filter(Boolean)
+    .concat(candidates.filter(function (g) { return !w.played[g.id]; }))
+    .slice(0, WEEKLY_GOAL + 2);
+  const box = document.getElementById('weekly-targets');
+  if (!targets.length) { box.innerHTML = ''; return; }
+  box.innerHTML = targets.map(function (g) {
+    const played = !!w.played[g.id];
+    return '<a class="weekly-target' + (played ? ' played' : '') + '" data-id="' + esc(g.id) + '"' +
+      ' href="' + esc(hrefOf(g)) + '" target="_blank" rel="noopener">' +
+      '<span class="dot"></span>' + (played ? '✓ ' : '') + esc(g.name) + '</a>';
+  }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('.weekly-target'), function (el) {
     el.addEventListener('click', function () { pushRecent(el.dataset.id); });
   });
 }
@@ -2125,6 +2284,7 @@ bindTools();
 bindSheet();
 renderGrid();
 renderRecent();
+renderWeekly();
 
 /* ---------- 门户细节启动 ---------- */
 bindFootToggle();
