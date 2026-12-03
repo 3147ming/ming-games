@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/root/.nvm/versions/node/v22.13.1/lib/node_modules/playwright');
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8801';
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-http2'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 let checks = 0, fails = 0;
 const errs = [];

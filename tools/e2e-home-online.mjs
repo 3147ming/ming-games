@@ -6,21 +6,32 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('/root/.nvm/versions/node/v22.13.1/lib/node_modules/playwright');
 const BASE = (process.env.E2E_BASE || 'http://127.0.0.1:8801').replace(/\/$/, '');
 
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+/* 见 e2e-achievement-share.mjs：镜像 IPv6 + HTTP/2 会让动态 import() 挂起。 */
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-http2'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+page.setDefaultTimeout(60000);
+page.setDefaultNavigationTimeout(60000);
 let checks = 0, fails = 0;
 const errs = [];
 page.on('pageerror', (e) => errs.push(String(e).slice(0, 160)));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
 const ok = (c, l, d) => { checks++; if (c) console.log('  ✓ ' + l); else { fails++; console.log('  ✗ ' + l + (d ? ' — ' + d : '')); } };
+async function closeOnboard() {
+  if (await page.$('#onboard:not([hidden])')) {
+    await page.click('#ob-skip');
+    await page.waitForTimeout(120);
+  }
+}
 
 console.log('\n【首页加载与内容】');
-const resp = await page.goto(BASE + '/index.html', { waitUntil: 'domcontentloaded' });
+const resp = await page.goto(BASE + '/index.html', { waitUntil: 'commit' });
 ok(resp && resp.status() === 200, '首页 HTTP 200', resp && String(resp.status()));
+await page.waitForSelector('#grid .card', { timeout: 60000 });
 await page.evaluate(() => {
   ['hub.weekly', 'hub.recent', 'hub.fav', 'hub.onboarded', 'hub.oldlink.tip'].forEach((k) => localStorage.removeItem(k));
 });
-await page.reload({ waitUntil: 'domcontentloaded' });
+await page.reload({ waitUntil: 'commit' });
+await page.waitForSelector('#grid .card', { timeout: 60000 });
 await page.waitForTimeout(250);
 const title = await page.title();
 ok(!!title && title.length > 3, '首页标题有效', title);
@@ -31,10 +42,7 @@ ok(tagCount >= 4, '分类 chip 存在', String(tagCount));
 ok(await page.$('#feature:not([hidden])') !== null, '今日主打可见');
 
 console.log('\n【首访引导与搜索】');
-if (await page.$('#onboard:not([hidden])')) {
-  await page.click('#ob-skip');
-  await page.waitForTimeout(120);
-}
+await closeOnboard();
 ok(await page.$('#onboard:not([hidden])') === null, '首访引导可关闭');
 await page.fill('#q', '跑酷');
 await page.waitForTimeout(150);
@@ -69,8 +77,10 @@ await page.waitForTimeout(120);
 const weekly = await page.evaluate(() => JSON.parse(localStorage.getItem('hub.weekly') || '{}'));
 ok(weekly.badge === true && Object.keys(weekly.played || {}).length === 3, '玩 3 种后授予徽章', JSON.stringify(weekly.played));
 ok(await page.$('#weekly.done') !== null, '徽章点亮（完成态）');
-await page.reload({ waitUntil: 'domcontentloaded' });
+await page.reload({ waitUntil: 'commit' });
+await page.waitForSelector('#weekly', { timeout: 60000 });
 await page.waitForTimeout(200);
+await closeOnboard();
 ok(await page.$('#weekly.done') !== null, '刷新后徽章保持');
 const keys = await page.evaluate(() => Object.keys(localStorage));
 ok(keys.includes('hub.weekly') && keys.includes('hub.recent'), 'hub.weekly / hub.recent 各自独立');
@@ -78,19 +88,22 @@ ok(keys.includes('hub.weekly') && keys.includes('hub.recent'), 'hub.weekly / hub
 console.log('\n【棋艺导流 / 跨游戏弹层】');
 const chessHref = await page.getAttribute('#chess-go', 'href');
 ok(chessHref && chessHref.includes('shanhai'), '棋艺导流卡指向山海拾遗', chessHref);
-const shanhai = await page.request.get(BASE + '/shanhai/index.html');
-ok(shanhai.status() === 200, '山海拾遗入口可访问', String(shanhai.status()));
-ok(/另开 · 棋艺/.test(await shanhai.text()), '山海拾遗棋艺入口存在');
+const shanhaiPage = await browser.newPage();
+const shanhaiResp = await shanhaiPage.goto(BASE + '/shanhai/index.html', { waitUntil: 'commit', timeout: 60000 });
+ok(shanhaiResp && shanhaiResp.status() === 200, '山海拾遗入口可访问', shanhaiResp && String(shanhaiResp.status()));
+await shanhaiPage.waitForFunction(() => document.body?.textContent.includes('另开 · 棋艺'), null, { timeout: 30000 }).catch(() => {});
+ok(/另开 · 棋艺/.test(await shanhaiPage.content()), '山海拾遗棋艺入口存在');
+await shanhaiPage.close();
 await page.click('#btn-ach');
-await page.waitForTimeout(120);
+await page.waitForFunction(() => document.getElementById('hub-sheet-title')?.textContent.includes('成就'), null, { timeout: 30000 });
 ok((await page.textContent('#hub-sheet-title')).includes('成就') && /只读/.test(await page.textContent('#hub-sheet-note')), '成就总览只读说明正确');
 await page.click('#hub-sheet-close');
 await page.click('#btn-board');
-await page.waitForTimeout(120);
+await page.waitForFunction(() => document.getElementById('hub-sheet-title')?.textContent.includes('排行榜'), null, { timeout: 30000 });
 ok((await page.textContent('#hub-sheet-title')).includes('排行榜'), '全局排行榜可打开');
 await page.click('#hub-sheet-close');
 await page.click('#btn-daily');
-await page.waitForTimeout(120);
+await page.waitForFunction(() => document.getElementById('hub-sheet-title')?.textContent.includes('每日'), null, { timeout: 30000 });
 ok((await page.textContent('#hub-sheet-title')).includes('每日'), '每日挑战聚合页可打开');
 await page.click('#hub-sheet-close');
 

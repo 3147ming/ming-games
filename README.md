@@ -674,7 +674,7 @@ rAF 在后台会停，但 `performance.now()` 不会。这条线上一共有三�
 | 阶段3 N-02 / N-07 / N-08 | `ac9a4baa0107dd9018666210c4de1df348afe844` | 像素跑酷近失飘字 + 火花 + 连击倍率（每 5 次 +0.5、上限 3、碰撞清零、3 秒衰减，只作用近失分）；深夜食堂 5 格耐心条 + 操作扣减/连击补回 + 轻音效；躺平守夜常驻 HUD 显示第 N 晚/门耐久/猎梦者等级并高亮变化 |
 | 阶段4 M-01 / M-06 | `dac37d5fef7c6c70c2dff0b63e44a6df71568c94` | 大厅层「本周挑战」读 `hub.recent` 聚合玩 3 种，状态写独立 `hub.weekly`，徽章与可点目标游戏；首页新增「棋艺」导流卡复用山海拾遗现有 URL，未改其内部逻辑 |
 | 阶段5 A-03 | `d097a08d26fb3e3be7d382b64ecfee83d4344fa5` | night-shift 只读取内部 `achievements.list()/count()`，Canvas 生成 900×1200 成就分享图，可截图/下载；不写 state、不写 localStorage、不改判定 |
-| 阶段6 | 本提交 | 带并发防护的推送脚本 `tools/push-guard.sh`（fetch 后检查远端 HEAD 是否为本地祖先，有并发提交即 abort，不 rebase/force）+ 本轮记录 |
+| 阶段6 | `bc639c94936855dbc115d5f300447b385e4eeef6` | 带并发防护的推送脚本 `tools/push-guard.sh`（fetch 后检查远端 HEAD 是否为本地祖先，有并发提交即 abort，不 rebase/force）+ 本轮记录 |
 
 #### 先核实后决定
 
@@ -693,6 +693,30 @@ rAF 在后台会停，但 `performance.now()` 不会。这条线上一共有三�
   本周挑战 18/18；成就分享图 17/17；首页 `tools/e2e-home-online.mjs` **26/26**，全部零 console error。
 - `dist/` 离线产物本轮**不重建**（线上为仓库根直出，用户实际访问不受影响）。
 
-#### 线上验收
+#### 线上验收（推送后实测）
 
-待本提交推送并部署完成后补录：线上哈希对齐、13/13、首页 Playwright 26/26、本轮功能冒烟与镜像状态。
+推送 `bc639c94936855dbc115d5f300447b385e4eeef6` 后，Cloudflare Pages 与 GitHub Pages 镜像均已完成部署：
+两站根路径 `/` 的 `index.html` SHA-256 与仓库根一致，同为
+`63e18f6d428412f7e960079c0a9f40d60adbad5f724b4200a6527231b3fff57b`（注意 CF 的 `/index.html` 会 308 到 `/`，
+哈希须按站点根路径比对）。基线单测 `node tools/verify-all.mjs --unit` **13/13**。
+
+| 站点 | 首页 26 | 本周挑战 18 | 霓虹轻松/校准 18 | 评级模拟 4 | 像素近失 9 | 食堂耐心 8 | 守夜 HUD 9 | 成就分享 17 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 本地 `127.0.0.1:8801` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Cloudflare Pages | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GitHub Pages 镜像 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+三站全部零 console error / pageerror；`dist/` 离线产物本轮**未重建**（线上为仓库根直出）。
+
+#### 验收脚本的三处环境适配（推送后补记）
+
+这些只改验收脚本，不改任何功能代码；补记在此便于复现同一套绿灯：
+
+- **同源动态导入**：GitHub Pages 部署在 `/ming-games` 子路径，脚本里的 `/neon-rhythm/...` 这类绝对路径会 404。
+  各脚本改为 `PREFIX = new URL(BASE).pathname.replace(/\/$/, '')`，用 `${PREFIX}/...` 动态 `import()`。
+- **镜像 HTTP/2 挂起**：沙箱 DNS 只解析到 GitHub Pages 的 IPv6 地址，Chromium HTTP/2 连接报
+  `ERR_HTTP2_PROTOCOL_ERROR`，动态 `import()` 请求挂起（同一 URL 用 curl 走 HTTP/1.1 则 200）。
+  8 个 E2E 脚本统一加 `--disable-http2` 后，镜像排行榜（首页 26/26）与成就分享图（17/17）稳定通过。
+- **成就分享图宿主**：夜班主循环在无 WebGL 环境会停在说明页并干扰验收，脚本改用门户首页作同源宿主；
+  首页未引入夜班 `styles/tokens.css`，`.modal-mask` 会退化成静态流、按钮落到视口外，故在宿主内补齐
+  同一份 CSS 的 modal 定位规则。被测的仍是线上同一份 `hud.mjs` 渲染与点击链路，且只读边界、幂等、零报错断言不变。

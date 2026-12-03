@@ -2,7 +2,7 @@
 # tools/push-guard.sh —— 带并发防护的推送脚本
 #
 # 用法：bash tools/push-guard.sh [branch]
-# 流程：fetch 远端 → 比较本地 HEAD 与 origin/<branch> → 不一致直接 abort → 一致才普通 push。
+# 流程：fetch 远端 → 检查远端 HEAD 是否为本地 HEAD 的祖先 → 是则普通 push；否（远端有新提交）则 abort。
 # 不做 rebase、不做 force、不改工作区；有并发提交时必须人工处理。
 set -euo pipefail
 

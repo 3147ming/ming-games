@@ -6,8 +6,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/root/.nvm/versions/node/v22.13.1/lib/node_modules/playwright');
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8801';
+const PREFIX = new URL(BASE).pathname.replace(/\/$/, '');
 
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-http2'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 let checks = 0, fails = 0;
 const errs = [];
@@ -19,9 +20,9 @@ console.log('\n【A. 纯函数：评级阈值 & 判定窗口】');
 await page.goto(BASE + '/neon-rhythm/index.html', { waitUntil: 'networkidle' });
 await page.waitForTimeout(300);
 
-const logic = await page.evaluate(async () => {
-  const J = await import('/neon-rhythm/src/judge.mjs');
-  const S = await import('/neon-rhythm/src/save.mjs');
+const logic = await page.evaluate(async (prefix) => {
+  const J = await import(`${prefix}/neon-rhythm/src/judge.mjs`);
+  const S = await import(`${prefix}/neon-rhythm/src/save.mjs`);
   return {
     // 标准 S 要 ≥95%；轻松 S 降到 90%
     std92: J.gradeOf(0.92, { miss: 0, easy: false }),
@@ -38,7 +39,7 @@ const logic = await page.evaluate(async () => {
     scoreKey: S.SCORES_KEY,
     easyKey: S.EASY_SCORES_KEY,
   };
-});
+}, PREFIX);
 ok(logic.std92 === 'A' && logic.easy92 === 'S', '0.92 准确率：标准=A / 轻松=S（阈值不同）', JSON.stringify([logic.std92, logic.easy92]));
 ok(logic.std95 === 'S' && logic.easy90 === 'S', '标准 0.95=S / 轻松 0.90=S');
 ok(logic.easy92miss !== 'S', '轻松模式有 MISS 仍不给 S（零 MISS 要求保留）', logic.easy92miss);
@@ -47,8 +48,8 @@ ok(logic.v60std === 'great' && logic.v60easy === 'perfect', '同一 60ms：标�
 ok(logic.scoreKey !== logic.easyKey && logic.easyKey.includes('easy'), '标准榜/轻松榜 key 物理隔离', logic.scoreKey + ' | ' + logic.easyKey);
 
 console.log('\n【B. 存档：独立榜互不污染】');
-const iso = await page.evaluate(async () => {
-  const S = await import('/neon-rhythm/src/save.mjs');
+const iso = await page.evaluate(async (prefix) => {
+  const S = await import(`${prefix}/neon-rhythm/src/save.mjs`);
   const st = S.createMemoryStorage();
   let a = S.emptyScores(), b = S.emptyScores();
   a = S.mergeResult(a, 'song@normal', { score: 500000, maxCombo: 10, accuracy: 0.8, grade: 'B', counts: { perfect: 1, great: 0, good: 0, miss: 0 } }, { at: 1 }).store;
@@ -57,7 +58,7 @@ const iso = await page.evaluate(async () => {
     std: S.loadScores(st, S.SCORES_KEY).charts['song@normal']?.score,
     easy: S.loadScores(st, S.EASY_SCORES_KEY).charts['song@normal']?.score || 0,
   };
-});
+}, PREFIX);
 ok(iso.std === 500000 && iso.easy === 0, '写标准榜不进轻松榜（互不污染）', JSON.stringify(iso));
 
 console.log('\n【C. UI：设置开关 & 面板】');

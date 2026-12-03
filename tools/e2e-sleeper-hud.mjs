@@ -5,7 +5,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/root/.nvm/versions/node/v22.13.1/lib/node_modules/playwright');
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8801';
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+const PREFIX = new URL(BASE).pathname.replace(/\/$/, '');
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-http2'] });
 const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
 let checks = 0, fails = 0;
 const errs = [];
@@ -15,10 +16,10 @@ const ok = (c, l, d) => { checks++; if (c) console.log('  ✓ ' + l); else { fai
 
 console.log('\n【源码改动存在性】');
 await page.goto(BASE + '/sleeper/index.html', { waitUntil: 'domcontentloaded' });
-const src = await page.evaluate(async () => {
-  const r = await fetch('/sleeper/index.html');
+const src = await page.evaluate(async (prefix) => {
+  const r = await fetch(`${prefix}/sleeper/index.html`);
   return r.text();
-});
+}, PREFIX);
 ok(/function drawStatusStrip\(/.test(src), 'drawStatusStrip 状态条函数存在');
 ok(/第 ' \+ G\.night \+ ' 晚/.test(src), '显示「第 N 晚」');
 ok(/门耐久/.test(src) && /G\.doorHp/.test(src) && /G\.doorMax/.test(src), '显示门耐久 HP/MAX');

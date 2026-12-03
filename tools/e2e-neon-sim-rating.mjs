@@ -8,15 +8,16 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('/root/.nvm/versions/node/v22.13.1/lib/node_modules/playwright');
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8801';
-const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+const PREFIX = new URL(BASE).pathname.replace(/\/$/, '');
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-http2'] });
 const page = await browser.newPage();
 let checks = 0, fails = 0;
 const ok = (c, l, d) => { checks++; if (c) console.log('  ✓ ' + l); else { fails++; console.log('  ✗ ' + l + (d ? ' — ' + d : '')); } };
 
 await page.goto(BASE + '/neon-rhythm/index.html', { waitUntil: 'domcontentloaded' });
-const sim = await page.evaluate(async () => {
-  const C = await import('/neon-rhythm/src/chart.mjs');
-  const G = await import('/neon-rhythm/src/game.mjs');
+const sim = await page.evaluate(async (prefix) => {
+  const C = await import(`${prefix}/neon-rhythm/src/chart.mjs`);
+  const G = await import(`${prefix}/neon-rhythm/src/game.mjs`);
   function run(easy) {
     const chart = C.generateChart('neon-dash', 'normal');
     const g = G.createGame({ chart, offsetMs: 0, easy, leadInMs: 1200 });
@@ -38,7 +39,7 @@ const sim = await page.evaluate(async () => {
     std: { grade: std.grade, acc: std.accuracyPct, mode: std.mode, easy: std.easy, perfect: std.counts.perfect, great: std.counts.great },
     ez: { grade: ez.grade, acc: ez.accuracyPct, mode: ez.mode, easy: ez.easy, perfect: ez.counts.perfect, great: ez.counts.great },
   };
-});
+}, PREFIX);
 
 console.log('\n【完整对局模拟：每颗音符都打晚 60ms】');
 console.log('  标准:', JSON.stringify(sim.std));
