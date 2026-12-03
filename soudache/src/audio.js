@@ -320,8 +320,18 @@ export function createAudio() {
    * @param {{gain?:number, rate?:number}} [opts] 增益与播放速率
    * @returns {boolean} 是否真的播放了采样
    */
+  const sampleRetryAt = new Map();
   function playSample(key, opts = {}) {
     const buf = sampleBuf.get(key);
+    if (!buf) {
+      // preload 是一次性闸门，弱网失败后没有任何路径再拉这条采样。
+      // 播放未命中时按 key 节流重试（2s），下一声就能用上恢复的采样。
+      const now = Date.now();
+      if (ctx && !sampleReq.has(key) && now >= (sampleRetryAt.get(key) || 0)) {
+        sampleRetryAt.set(key, now + 2000);
+        loadSample(key);
+      }
+    }
     if (!buf || !ctx || !master || muted) return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;

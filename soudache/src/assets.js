@@ -95,6 +95,9 @@ export function loadGLB(rel) {
       (err) => {
         state.failed += 1;
         if (state.errors.length < 16) state.errors.push(`${key}: ${err && err.message ? err.message : 'load error'}`);
+        // 弱网恢复后必须能重试：失败的 Promise 若留在 cache 里，本次会话永久返回 null，
+        // 枪模/角色/容器就一直停在程序化兜底。与 audio.loadSample 同一纪律。
+        if (cache.get(key) === p) cache.delete(key);
         resolve(null);
       },
     );

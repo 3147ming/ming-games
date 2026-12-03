@@ -71,7 +71,7 @@ import { BOSS_PHASES, PHASE_RATIOS } from './boss.js';
 import { dangerLabel } from './areas.js';
 import {
   totalWeight, totalValue, itemCount, weightLimitFor, weightTier,
-  displayUnits, itemWeight, itemValue, weightSpeedMultiplier,
+  displayUnits, itemWeight, itemValue, weightSpeedMultiplier, itemW, itemH,
 } from './inventory.js';
 // P14：改枪台侧视线稿（纯逻辑，零 three / 零 DOM，与 3D 枪模共用 vmparams.js 尺寸）
 import { sketchSvg } from './gunsketch.js';
@@ -117,7 +117,7 @@ import { suppressionVignette } from './suppression.js';
  */
 export function createUI(root, handlers, opts) {
   // 无障碍（P1-7）：系统开启「减少动态效果」时，HUD 关掉闪烁、抖动类动态，只保留信息
-  const reducedMotion = !!(opts && opts.reducedMotion);
+  let reducedMotion = !!(opts && opts.reducedMotion);
   // UI 点击音：由 main.js 注入音频总线。没有时静默（单测/无音频环境不报错）。
   const sfx = (opts && opts.audio) || null;
   /** 播一声 UI 点击。减少动态效果时仍然给声音（声音不是"动态效果"），静音由 audio 自己处理。 */
@@ -128,11 +128,20 @@ export function createUI(root, handlers, opts) {
   // 卡片用 <button> 而非 <div>：键盘可聚焦、可回车选择，读屏会报成按钮。
   // P2：卡片上补程序化 POI 图钉、风险徽标与撤离点读数，位置是展示用的固定百分比，
   // 不参与地图生成，也不改 seed 结果。
+  // 每张图的 POI 各有布局：四张卡共用一套坐标会显得是复制粘贴占位。
+  // 这些点只是缩略图上的展示标记，不参与地图生成 / seed。
+  const MAP_PIN_LAYOUT = {
+    depot: [[18, 68], [62, 40], [80, 66]],
+    conduit: [[32, 30], [48, 62], [70, 34]],
+    ridge: [[26, 72], [55, 28], [76, 52]],
+    wasteland: [[16, 28], [44, 70], [72, 42]],
+  };
   const mapCards = Object.values(MAPS).map((m) => {
     const pois = (POI_NAMES[m.id] || []).slice(0, 3);
+    const layout = MAP_PIN_LAYOUT[m.id] || MAP_PIN_LAYOUT.depot;
     const pins = pois.map((p, i) => {
-      const left = [24, 56, 76][i] ?? 40;
-      const top = [62, 34, 70][i] ?? 50;
+      const left = layout[i] ? layout[i][0] : 40;
+      const top = layout[i] ? layout[i][1] : 50;
       return `<span class="map-card-pin" style="left:${left}%;top:${top}%"><i></i>${p}</span>`;
     }).join('');
     return `
@@ -147,6 +156,7 @@ export function createUI(root, handlers, opts) {
       <span class="map-card-topo">${pins}</span>
       <span class="map-card-desc">${m.desc}</span>
       <span class="map-card-foot">撤离点 ${MATCH.extractTotal} · 命名区域 ${(POI_NAMES[m.id] || []).length}</span>
+      <span class="map-card-trait">${m.vehicles ? '载具' : '无载具'} · 平台 ${m.platformCount || 0} · ${m.cols}×${m.rows}</span>
     </button>`;
   }).join('');
 
@@ -961,9 +971,15 @@ export function createUI(root, handlers, opts) {
     const items = view ? viewItems(inv.items, view) : inv.items;
     for (const item of items) {
       const node = el('div', `grid-item rar-${item.rarity}`);
-      node.style.gridColumn = `${item.col + 1} / span ${item.w}`;
-      node.style.gridRow = `${item.row + 1} / span ${item.h}`;
+      // 用 itemW/itemH（已计旋转）而非裸 w/h：搜刮面板按 R 转成 3×2 后，
+      // 背包/仓库这里必须显示同样的占地，否则点击区域与实际占位错格。
+      const iw = itemW(item), ih = itemH(item);
+      node.style.gridColumn = `${item.col + 1} / span ${iw}`;
+      node.style.gridRow = `${item.row + 1} / span ${ih}`;
+      if (item.rotated) node.classList.add('rotated');
       node.dataset.uid = item.uid;
+      // 长名被 ellipsis 截掉时仍能查到完整信息（价值 / 占格 / 稀有度）。
+      node.title = `${item.name} · ${money(itemValue(item))} · ${iw}×${ih} 格 · ${(RARITY[item.rarity] || {}).name || item.rarity}`;
       const iconSize = Math.min(30, 15 * Math.min(item.w, item.h) + 12);
       node.appendChild(itemIconEl(item.id, iconSize,
         () => iconEl(item.icon, RARITY[item.rarity].color, iconSize)));
@@ -1257,6 +1273,11 @@ export function createUI(root, handlers, opts) {
       card.style.setProperty('--op-color', op.color);
       card.appendChild(el('span', 'op-code', op.code));
       card.appendChild(el('span', 'op-name', `${op.callsign} · ${op.roleName}`));
+      // 战术道具图标：四张卡全是字时扫不出区别，破片/烟幕/震撼各有现成 SVG。
+      const tacIcon = { frag: 'stun', smoke: 'smoke', flash: 'stun', incendiary: 'molotov' }[op.tactical.id] || 'stun';
+      const tacEl = iconEl(tacIcon, op.color, 18);
+      tacEl.classList.add('op-tactical-icon');
+      card.appendChild(tacEl);
       card.appendChild(el('span', 'op-tactical', op.tacticalLine));
       card.appendChild(el('span', 'op-ult', op.ultimateLine));
       opRow.appendChild(card);
@@ -1587,6 +1608,12 @@ export function createUI(root, handlers, opts) {
       if (!changed) card.appendChild(el('p', 'hint', '当前未装配任何影响数值的附件。'));
 
       block.appendChild(card);
+    }
+    // 主武器 II 参与负重 / 校验 / 部署，但改枪台只支持主 / 副两套 mods。
+    // 不说明的话带两把步枪进战前会以为第二把没装上。
+    if (lo.primary2 && WEAPONS[lo.primary2]) {
+      block.appendChild(el('p', 'hint gun-bench-note',
+        `主武器 II「${WEAPONS[lo.primary2].name}」使用出厂配置：当前版本仅主 / 副武器可改装。`));
     }
     host.innerHTML = '';
     host.appendChild(block);
@@ -1987,7 +2014,16 @@ export function createUI(root, handlers, opts) {
       // P10 每日额度：只展示，真正的判定仍在 main.js 的 buy() 里。
       const left = shopRemaining(save, id, String(dailySeed()));
       if (Number.isFinite(left)) meta.push(`今日 ${left}/${SHOP.restock[id]}`);
-      main.appendChild(el('div', 'item-meta', meta.join(' · ')));
+      // 一层字符串拼接保持 textContent 完全不变（探针按 " · " 读），
+      // 只把主属性与占格/额度拆两个 span 做视觉主次。
+      const metaNode = el('div', 'item-meta');
+      metaNode.appendChild(el('span', 'item-meta-primary', meta.slice(0, 1).join('')));
+      for (let i = 1; i < meta.length; i += 1) {
+        metaNode.appendChild(document.createTextNode(' · '));
+        const low = /^今日 /.test(meta[i]) && left <= 1;
+        metaNode.appendChild(el('span', `item-meta-sub${low ? ' low' : ''}`, meta[i]));
+      }
+      main.appendChild(metaNode);
       row.appendChild(main);
       const soldOut = left < 1;
       const buy = el('button', locked || soldOut ? 'btn small lock' : 'btn small',
@@ -2055,6 +2091,12 @@ export function createUI(root, handlers, opts) {
       names.appendChild(el('div', 'opdex-callsign', op.callsign));
       names.appendChild(el('div', 'opdex-role', `${op.role} · ${op.roleName}`));
       head.appendChild(names);
+      const dexIcon = iconEl(
+        { frag: 'stun', smoke: 'smoke', flash: 'stun', incendiary: 'molotov' }[op.tactical.id] || 'stun',
+        op.color, 22,
+      );
+      dexIcon.classList.add('opdex-tactical-icon');
+      head.appendChild(dexIcon);
       if (on) head.appendChild(el('span', 'opdex-badge', '出战'));
       card.appendChild(head);
 
@@ -2175,6 +2217,9 @@ export function createUI(root, handlers, opts) {
     for (const [i, pair] of result.stats.entries()) {
       const node = el('div', 'stat big');
       node.style.animationDelay = `${staggerDelay(i)}ms`;
+      // 只加 data 属性，不动子节点数量与文本 —— probe-batch3 逐行计数、
+      // probe-p2-interact 读 .rs-value 文本，两者都不受影响。
+      if (pair[2]) node.dataset.tone = pair[2];
       node.appendChild(el('span', 'k', pair[0]));
       node.appendChild(el('span', 'v', pair[1]));
       statsHost.appendChild(node);
@@ -2294,8 +2339,19 @@ export function createUI(root, handlers, opts) {
             n.dataset.sid = s.type;
             n.dataset.side = 'dst';
             n.appendChild(el('div', 'lg-slot-name', s.name || s.type));
-            n.appendChild(el('div', `lg-slot-item${s.item ? '' : ' empty'}`,
-              s.item ? s.item.name : '— 空槽 —'));
+            if (s.item) {
+              // 与搜刮面板同款：图标 + 名称 + 价值。不加 .lg-item ——
+              // 背包里没有装备/拖拽事件，加了会变成假可交互。
+              n.style.setProperty('--rar', (RARITY[s.item.rarity] || RARITY.common).color);
+              const chip = el('div', 'lg-slot-item lg-slot-view');
+              chip.appendChild(itemIconEl(s.item.id, 18,
+                () => iconEl(s.item.icon, (RARITY[s.item.rarity] || RARITY.common).color, 18)));
+              chip.appendChild(el('span', 'lg-sv-name', s.item.name));
+              chip.appendChild(el('span', 'lg-sv-value', money(itemValue(s.item))));
+              n.appendChild(chip);
+            } else {
+              n.appendChild(el('div', 'lg-slot-item empty', '— 空槽 —'));
+            }
             return n;
           },
           rigInv: (gear.containers || []).find((c) => c.cid === 'rig') || null,
@@ -2345,19 +2401,48 @@ export function createUI(root, handlers, opts) {
   /** 关闭战斗内背包面板 */
   function closeBackpack() {
     q('backpack').classList.add('hidden');
+    clearPendingDrop();
   }
 
-  // 网格中点击物品：医疗类物资直接使用，其余丢弃
+  // 战斗背包点一下就丢太危险：想看一眼高价值物资结果掉在脚边。
+  // 非消耗品改为「首次点选 → 再点一次确认」，1600ms 内同 uid 才真丢。
+  let pendingDropUid = null;
+  let pendingDropTimer = 0;
+  function clearPendingDrop() {
+    pendingDropUid = null;
+    if (pendingDropTimer) { clearTimeout(pendingDropTimer); pendingDropTimer = 0; }
+  }
+
+  // 网格中点击物品：医疗类物资直接使用，其余二次确认后丢弃
   q('backpack-grid').addEventListener('click', (ev) => {
     const node = ev.target.closest('.grid-item');
     if (!node) return;
     const uid = node.dataset.uid;
     const item = backpackInv ? backpackInv.items.find((it) => it.uid === uid) : null;
     if (item && item.category === 'consumable') {
+      clearPendingDrop();
       if (handlers['use-item']) handlers['use-item']({ uid });
-    } else if (handlers.drop) {
-      handlers.drop({ uid });
+      return;
     }
+    if (pendingDropUid === uid && handlers.drop) {
+      clearPendingDrop();
+      handlers.drop({ uid });
+      return;
+    }
+    clearPendingDrop();
+    pendingDropUid = uid;
+    for (const n of q('backpack-grid').querySelectorAll('.grid-item.armed-drop')) {
+      n.classList.remove('armed-drop');
+    }
+    node.classList.add('armed-drop');
+    toast(`再点一次丢弃 ${item ? item.name : '物品'} · Esc 取消`, 'warn');
+    pendingDropTimer = setTimeout(() => {
+      pendingDropTimer = 0;
+      if (pendingDropUid !== uid) return;
+      const n = q('backpack-grid').querySelector(`[data-uid="${uid}"]`);
+      if (n) n.classList.remove('armed-drop');
+      pendingDropUid = null;
+    }, 1600);
   });
 
   /* ---------------- P2 交互：交易行 / 仓库工具栏 / 装备槽 / 二次确认 ---------------- */
@@ -2521,6 +2606,12 @@ export function createUI(root, handlers, opts) {
       chip.appendChild(iconEl(def.icon || 'bolt', RARITY[def.rarity] ? RARITY[def.rarity].color : DF.rarity.white, 18));
       chip.appendChild(el('span', 'ec-name', def.name));
       chip.appendChild(el('span', 'ec-count', `×${counts[id]}`));
+      // 托盘显示的是仓库件数，和槽位里那件是两回事。不标出来玩家会以为重复配装。
+      if ([lo.primary, lo.primary2, lo.secondary, lo.melee, lo.helmet, lo.armor, lo.backpack, lo.rig].includes(id)) {
+        chip.classList.add('on-body');
+        chip.appendChild(el('span', 'ec-on', '已装'));
+      }
+      chip.title = `仓库 ${counts[id]} 件（部署时扣除 1 件）`;
       trayHost.appendChild(chip);
     }
     if (!ids.length) {
@@ -2774,12 +2865,19 @@ export function createUI(root, handlers, opts) {
     });
   }
   if (slotsHostEl) {
+    const clearDropping = () => {
+      for (const s of slotsHostEl.querySelectorAll('.equip-slot.dropping')) s.classList.remove('dropping');
+    };
     slotsHostEl.addEventListener('dragover', (ev) => {
       const slot = ev.target.closest && ev.target.closest('.equip-slot');
       if (!slot) return;
       ev.preventDefault();
+      clearDropping(); // 快速移动时先清掉上一个槽，避免多个高亮同时亮着
       slot.classList.add('dropping');
     });
+    // 拖到屏幕外松手 / Esc 取消时没有 drop 也没有 dragleave，高亮会永久残留。
+    if (trayHostEl) trayHostEl.addEventListener('dragend', clearDropping);
+    slotsHostEl.addEventListener('dragend', clearDropping);
     slotsHostEl.addEventListener('dragleave', (ev) => {
       const slot = ev.target.closest && ev.target.closest('.equip-slot');
       if (slot) slot.classList.remove('dropping');
@@ -2803,18 +2901,28 @@ export function createUI(root, handlers, opts) {
       ev.preventDefault();
       openStashMenu(node, ev.clientX, ev.clientY);
     });
+    let lpStart = null;
     stashGridEl.addEventListener('pointerdown', (ev) => {
       if (ev.pointerType !== 'touch') return;
       const node = ev.target.closest && ev.target.closest('.grid-item');
       if (!node) return;
+      lpStart = { x: ev.clientX, y: ev.clientY };
       window.clearTimeout(longPressTimer);
       longPressTimer = window.setTimeout(() => {
+        lpStart = null;
         const r = node.getBoundingClientRect();
         openStashMenu(node, r.left, Math.min(r.bottom, window.innerHeight - 10));
       }, 520);
     });
-    for (const type of ['pointerup', 'pointermove', 'pointercancel']) {
-      stashGridEl.addEventListener(type, () => window.clearTimeout(longPressTimer));
+    stashGridEl.addEventListener('pointermove', (ev) => {
+      // 手指微抖（贴膜/滑动一两像素）不该把长按取消掉，8px 才算真滑动。
+      if (lpStart && Math.hypot(ev.clientX - lpStart.x, ev.clientY - lpStart.y) > 8) {
+        window.clearTimeout(longPressTimer);
+        lpStart = null;
+      }
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      stashGridEl.addEventListener(type, () => { window.clearTimeout(longPressTimer); lpStart = null; });
     }
   }
   document.addEventListener('pointerdown', (ev) => {
@@ -3183,8 +3291,9 @@ export function createUI(root, handlers, opts) {
       ctx.fillStyle = dfAlpha(DF.bg, 0.94); ctx.fill();
       ctx.strokeStyle = dfAlpha(exColor, 0.45); ctx.lineWidth = 1; ctx.stroke();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = exColor; ctx.font = `700 ${chipH < 20 ? 9 : 10}px ${MONO}`;
-      ctx.fillText(exLabel, chipX + chipW / 2, chipY + chipH / 2 + 1);
+      ctx.fillStyle = exColor; ctx.font = `700 ${chipH < 20 ? 8 : 10}px ${MONO}`;
+      // 56px 宽的 chip 放不下「EXFIL 需条件 2/3」，不裁会压住罗盘刻度。
+      ctx.fillText(clipText(ctx, exLabel, chipW - 8), chipX + chipW / 2, chipY + chipH / 2 + 1);
       ctx.textBaseline = 'alphabetic';
     }
   }
@@ -3348,11 +3457,16 @@ export function createUI(root, handlers, opts) {
         else center = a.charges > 0 ? `${a.charges}` : `${Math.ceil(a.cd || 0)}`;
       }
       ctx.fillText(center, c.cx, c.cy + 4);
+      // 两个环都是 1~2 位数字，光靠青/金配色分不清哪枚是战术哪枚是大招。
+      // 右下角叠一个固定类型码，位置在环内空白处，不动 ring 坐标。
+      ctx.font = `700 9px ${MONO}`;
+      ctx.fillStyle = dfAlpha(it.color, 0.85);
+      ctx.fillText(it.label, c.cx + c.r - 5, c.cy + c.r - 5);
       ctx.font = `8px ${MONO}`;
       let sub = 'LOCK';
       if (a) {
-        if (isUlt) sub = a.ready ? 'READY' : 'CHARGE';
-        else sub = a.charges > 0 ? `×${a.charges}` : `${Math.ceil(a.cd || 0)}s`;
+        if (isUlt) sub = a.ready ? 'X · READY' : 'U · CHARGE';
+        else sub = a.charges > 0 ? `T×${a.charges}` : `${Math.ceil(a.cd || 0)}s`;
       }
       ctx.fillStyle = !a ? dfAlpha(DF.dim, 0.6) : (a.ready ? DF.rarity.gold : COLORS.dim);
       ctx.fillText(sub, c.cx, c.cy + c.r + 10);
@@ -3757,13 +3871,13 @@ export function createUI(root, handlers, opts) {
       const pw = tw + 40;
       const px = (W - pw) / 2;
       const py = (L.compass ? L.compass.y : 72) - 40;
-      ctx.fillStyle = `rgba(26,4,2,${0.78 * a})`;
+      ctx.fillStyle = dfAlpha(DF.danger, 0.78 * a);
       ctx.fillRect(px, py, pw, 32);
-      ctx.fillStyle = `rgba(255,70,54,${0.92 * a})`;
+      ctx.fillStyle = dfAlpha(DF.danger, 0.92 * a);
       ctx.fillRect(px, py, 3, 32);
       ctx.fillRect(px + pw - 3, py, 3, 32);
       ctx.textAlign = 'center';
-      ctx.fillStyle = `rgba(255,238,232,${a})`;
+      ctx.fillStyle = dfAlpha(DF.text, a);
       ctx.fillText(text, W / 2, py + 22);
       ctx.textAlign = 'left';
     }
@@ -3997,8 +4111,25 @@ export function createUI(root, handlers, opts) {
       const total = chips.length * (sz + gap) - gap;
       const sx = T.x + Math.max(0, (T.w - total) / 2);
       const sy = T.y + T.h + (T.compact ? 22 : 10);
+      const p = world.player || {};
+      const ab = p.abilities || world.abilities || {};
+      const meds = p.countAll ? (p.countAll('medkit') + p.countAll('bandage')) : 0;
+      // 图标带不能全灰：能用的道具亮起、没有的压暗，玩家扫一眼就知道手上有什么。
+      // 暗态也继续调用 drawHudIcon，保 probe-icon-bitmap 的 key 集合下限。
+      const lit = {
+        'hud-vision': DF.accent,
+        'hud-radio': DF.ok,
+        'hud-sneak': (p.crouching || p.prone) ? DF.ok : null,
+        'hud-plate': (p.armor || 0) > 0 ? DF.ok : null,
+        'hud-helmet': (p.helmet || 0) > 0 ? DF.ok : null,
+        'hud-medkit': meds > 0 ? DF.ok : DF.danger,
+        'hud-grenade': (ab.tactical && ab.tactical.charges) > 0 ? DF.accent : null,
+        'hud-crosshair': (p.adsT || 0) > 0.5 ? DF.accent : null,
+      };
       chips.forEach((key, i) => {
-        drawHudIcon(ctx, key, sx + i * (sz + gap), sy, sz, COLORS.dim, drawGlyph);
+        const active = lit[key];
+        const color = active || dfAlpha(DF.dim, 0.28);
+        drawHudIcon(ctx, key, sx + i * (sz + gap), sy, sz, color, drawGlyph);
       });
     }
 
@@ -4109,7 +4240,8 @@ export function createUI(root, handlers, opts) {
         ctx.textAlign = 'right';
         ctx.fillStyle = fg;
         ctx.font = `600 ${KF.compact ? 10 : 12}px ${MONO}`;
-        ctx.fillText(label, x0 + rowW - 10, fy + (KF.compact ? 12 : 13));
+        // 长标签（VULCAN M4A1 ▸ 精英守卫）会从左缘溢出压到罗盘/计时区。
+        ctx.fillText(clipText(ctx, label, rowW - 20), x0 + rowW - 10, fy + (KF.compact ? 12 : 13));
         ctx.globalAlpha = 1;
         fy += rowH;
       }
@@ -4340,8 +4472,11 @@ export function createUI(root, handlers, opts) {
       const pr = player.search.progress / Math.max(0.001, player.search.total);
       prompt = { title: `搜索中 ${Math.round(pr * 100)}%`, sub: '按 E 取消', ratio: pr };
     } else if (player.extract) {
-      const pr = player.extract.progress / Math.max(0.001, MATCH.extractChannel);
-      prompt = { title: `撤离中 ${Math.round(pr * 100)}%`, sub: '按 E 取消', ratio: pr };
+      // 分母必须用实际读条时长：高危点可达 6s，写死 3s 会让 2s 时显示 67%，
+      // 玩家提前松手打断重来。player.interact 已把 channel 存进 extract.total。
+      const need = player.extract.total || MATCH.extractChannel;
+      const pr = player.extract.progress / Math.max(0.001, need);
+      prompt = { title: `撤离中 ${Math.round(pr * 100)}%`, sub: `${need}s · 按 E 取消`, ratio: pr };
     } else if (player.hack) {
       const pr = player.hack.progress / Math.max(0.001, player.hack.total);
       prompt = { title: `破解中 ${Math.round(pr * 100)}%`, sub: '按 E 取消', ratio: pr };
@@ -4732,6 +4867,8 @@ export function createUI(root, handlers, opts) {
     },
     toast,
     toggleTasks,
+    // 无障碍：系统「减少动态效果」运行中切换时，main 调这里同步 HUD 闪烁/淡入。
+    setReducedMotion(v) { reducedMotion = !!v; },
     isTasksOpen,
     // W3 层叠化：探针/调试口读取与切换当前战前面板层
     setLoadoutTab,
@@ -4848,6 +4985,7 @@ export function createUI(root, handlers, opts) {
     closeBattlePanels() {
       q('loot').classList.add('hidden');
       q('backpack').classList.add('hidden');
+      clearPendingDrop();
       lootContainer = null;
       lootItems = [];
       if (lootUI.isOpen()) lootUI.close();

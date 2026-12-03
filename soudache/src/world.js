@@ -18,6 +18,7 @@ import { createRng } from './rng.js';
 import { planLootWaves } from './areas.js';
 import { emitTrace } from './perception.js';
 import * as Storage from './storage.js';
+import { credit } from './economy.js';
 import * as Loot from './loot.js';
 import { Enemy, EnemyState } from './enemy.js';
 import {
@@ -361,9 +362,11 @@ export function makeCreateWorld(deps) {
         terminal.hacked = true;
         w.terminalsHacked += 1;
         w.scoreBonus += SCORING.terminalBonus;
-        getSave().currency += POI.terminalReward;
+        // 走 economy 唯一发钱口：资金触顶时 credit 返回实际入账额，
+        // toast 不能再报名义值（否则「+500」但读档后一分没多）。
+        const got = credit(getSave(), POI.terminalReward);
         Storage.saveGame(getSave());
-        ui.toast(`终端破解成功 · 情报费 +${money(POI.terminalReward)}`);
+        ui.toast(`终端破解成功 · 情报费 +${money(got)}`);
         if (audio) audio.searchDone();
       },
       onExtract(point) {

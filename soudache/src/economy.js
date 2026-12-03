@@ -91,9 +91,11 @@ export function claimAchievement(save, id) {
   const c = ensureCareer(save);
   const def = CAREER.achievements.find((a) => a.id === id);
   if (!def || !c.achievements[id] || c.claimed[id]) return 0;
-  c.claimed[id] = true;
-  credit(save, def.reward);
-  return def.reward;
+  // 返回真入账额而非名义值：资金触顶时 credit 返回 0，此时不能标记已领，
+  // 否则玩家永久失去这笔奖励却看到「入账成功」。
+  const got = credit(save, def.reward);
+  if (got > 0) c.claimed[id] = true;
+  return got;
 }
 
 export function claimAllAchievements(save) {
@@ -174,9 +176,9 @@ export function claimQuest(save, id, today) {
   if (!q.list.includes(id) || q.claimed[id]) return 0;
   const def = CAREER.quests.pool.find((p) => p.id === id);
   if (!def || (Number(q.done[id]) || 0) < def.goal) return 0;
-  q.claimed[id] = true;
-  credit(save, def.reward);
-  return def.reward;
+  const got = credit(save, def.reward);
+  if (got > 0) q.claimed[id] = true;
+  return got;
 }
 
 export function claimAllQuests(save, today) {
@@ -226,9 +228,9 @@ export function claimRepReward(save, level) {
   const def = CAREER.repRewards.find((r) => r.level === Number(level));
   if (!def || c.repClaims[def.level]) return 0;
   if (repLevel((save.rep && save.rep.xp) || 0) < def.level) return 0;
-  c.repClaims[def.level] = true;
-  credit(save, def.reward);
-  return def.reward;
+  const got = credit(save, def.reward);
+  if (got > 0) c.repClaims[def.level] = true;
+  return got;
 }
 
 export function claimAllRepRewards(save) {

@@ -531,6 +531,12 @@ export function createTouchControls(opts) {
       // 退出时清空所有输入，避免松手后角色仍在走 / 仍在开火
       resetMove();
       input.fire = false;
+      // 边沿事件与双击计时一起清：面板关闭后手指马上轻点，不该被上一次
+      // 面板前的轻点误判成双击蹲伏（原来只清了按住态）。
+      input.firePressed = false;
+      input.jumpPressed = false;
+      tapStart = null;
+      lastTapAt = -Infinity;
       input.ads = false;
       input.crouch = false;
       input.sprint = false;
@@ -547,7 +553,13 @@ export function createTouchControls(opts) {
    * 上下文交互键：靠近可交互目标时传入文案与可用性，否则传 null 隐藏。
    * @param {?{text: string, enabled?: boolean}} ctx
    */
+  let lastCtxKey = '';
   function setContext(ctx) {
+    // 靠近箱子静止时 refreshTouchContext 每帧都调这里；文案没变就不要写 DOM
+    // （textContent + classList.toggle 会触发样式重算，真机上白耗电）。
+    const key = ctx ? `${ctx.text}|${ctx.enabled === false}` : '';
+    if (key === lastCtxKey) return;
+    lastCtxKey = key;
     if (!ctx) {
       if (ctxShown) {
         ctxBtn.classList.add('hidden');
@@ -576,6 +588,13 @@ export function createTouchControls(opts) {
 
   // 应用存档布局：把每个有偏移的按钮钉到绝对坐标（位置可调）
   function applyLayout(layout) {
+    // viewport-fit=cover 下刘海 / Home Indicator 区域由 CSS padding 兜住；
+    // 这里读容器 padding 作为有效边界，桌面 inset=0 时与旧行为逐位一致。
+    const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+    const padL = cs ? (parseFloat(cs.paddingLeft) || 0) : 0;
+    const padR = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
+    const padT = cs ? (parseFloat(cs.paddingTop) || 0) : 0;
+    const padB = cs ? (parseFloat(cs.paddingBottom) || 0) : 0;
     for (const [action, pos] of Object.entries(layout || {})) {
       const b = btnEls.get(action);
       if (!b || !pos) continue;
@@ -583,10 +602,10 @@ export function createTouchControls(opts) {
       // 坏档/换设备后绝对像素可能落出屏幕，把连"编辑布局"入口都点不到 → 钳回当前视口内
       const px = Number(pos.x);
       const py = Number(pos.y);
-      const x = Math.max(0, Math.min(window.innerWidth - (b.offsetWidth || 48),
-        Number.isFinite(px) ? px : 0));
-      const y = Math.max(0, Math.min(window.innerHeight - (b.offsetHeight || 48),
-        Number.isFinite(py) ? py : 0));
+      const x = Math.max(padL, Math.min(window.innerWidth - padR - (b.offsetWidth || 48),
+        Number.isFinite(px) ? px : padL));
+      const y = Math.max(padT, Math.min(window.innerHeight - padB - (b.offsetHeight || 48),
+        Number.isFinite(py) ? py : padT));
       b.style.left = `${x}px`;
       b.style.top = `${y}px`;
       b.dataset.custom = '1';

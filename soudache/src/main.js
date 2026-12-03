@@ -6,7 +6,7 @@ import {
   TILE, MATCH, PLAYER, ITEMS, WEAPONS, ARMORS, CONTAINERS, SHOP, SCORING, COLORS,
   ENEMY_TYPES, KILLFEED, COMBAT, INSURANCE, REP, SHOP_TIER, ITEM_IDS, VIEW3D, MAPS, DEFAULT_MAP_ID,
   ABILITY, WEAPON_MOD_SLOTS, WEAPON_MODS, AMMO_IDS, CALIBERS, CAREER,
-  BACKPACKS, MELEE, RIGS,
+  BACKPACKS, MELEE, RIGS, EQUIP_SLOTS,
 } from './config.js';
 import { updateContracts, settleExtractContracts } from './contracts.js';
 import {
@@ -40,7 +40,7 @@ import { isWebGLAvailable, createScene3D } from './scene3d.js';
 import { Renderer3D, NoopRenderer3D } from './renderer3d.js';
 import { createInput, setupMouseLook } from './input.js';
 import {
-  createStanceState, setCrouchHold, toggleCrouch, toggleProne, releaseStanceHolds, resetStance,
+  createStanceState, setCrouchHold, toggleCrouch, toggleProne, releaseStanceHolds, resetStance, syncStance,
 } from './stance.js';
 import { detectDeviceTier } from './device.js';
 import { resolveGrade, clampGrade } from './grade3d.js';
@@ -54,7 +54,7 @@ import { createPreview, PREVIEW3D, fitDistance } from './preview3d.js';
 import { VM_GLB, buildOperatorShowcase } from './models.js';
 import { installPerfHud } from './perf-hud.js';
 import * as Storage from './storage.js';
-import { autoEquip, applyPreset, QUICK_PRESETS, planRestockLoadout } from './quickloadout.js';
+import { autoEquip, applyPreset, QUICK_PRESETS, planRestockLoadout, ownedCounts } from './quickloadout.js';
 import { installGuard, frameError, resetFrameStreak, clearFatal } from './guard.js';
 import { applyMods, buy as purchaseUpgrade, checkBuy, getNode as getUpgradeNode } from './upgrades.js';
 import { applyWeaponMods, normalizeWeaponMods, computeEffectiveWeapon, attachmentOptions, loadoutModWeight, effectiveStatsPreview } from './gunbench.js';
@@ -196,6 +196,7 @@ if (touchMode) {
  * 面板（背包 / 战利品）打开时必须撤下来，否则会吞掉面板的滚动与点击。
  * @returns {void}
  */
+let lastTouchActive = false;
 function updateTouchState() {
   if (!touchMode) return;
   const panelOpen = ui.isBackpackOpen() || ui.isLootOpen() || ui.isLootGridOpen();
@@ -203,6 +204,10 @@ function updateTouchState() {
   const showRotate = screen === 'battle' && portrait && !rotateDismissed;
   if (rotateOverlay) rotateOverlay.classList.toggle('hidden', !showRotate);
   const wantActive = screen === 'battle' && !panelOpen && !showRotate;
+  // 面板打开时 setActive(false) 会清 input.crouch，但 stance 的「切换态原值」没动；
+  // 关面板若不重算 input.crouch，人已经站起来，再双击一次反而先「起立」。
+  if (!lastTouchActive && wantActive) syncStance(stanceState, input);
+  lastTouchActive = wantActive;
   if (touchControls) {
     touchControls.setActive(wantActive);
     // 上下文交互键：与 HUD 提示同源（同一优先级链），靠近才弹出、离开即消失。
@@ -868,7 +873,10 @@ function claimCareerReward(kind, id) {
   else if (kind === 'quest') got = claimQuest(save, id, careerToday());
   else if (kind === 'rep') got = claimRepReward(save, Number(id));
   if (!got) {
-    ui.toast('该奖励尚未达成或已领取');
+    // 资金触顶时 credit 返回 0 且不标记已领，别误报「已领取」——
+    // 明确告诉玩家奖励还在，等资金降下来就能拿。
+    if ((Number(save.currency) || 0) >= 1e12) ui.toast('资金已达上限，奖励未入账（降下来后可再领）', 'warn');
+    else ui.toast('该奖励尚未达成或已领取');
     return;
   }
   Storage.saveGame(save);
@@ -1301,8 +1309,10 @@ function endRaid(reason) {
   const info = titles[reason] || titles.dead;
 
   const stats = review.rows.map((r) => {
-    if (r.key === 'value' || r.key === 'fee') return [r.label, money(Number(r.value) || 0)];
-    return [r.label, r.value];
+    if (r.key === 'value' || r.key === 'fee') return [r.label, money(Number(r.value) || 0), r.tone];
+    // 保留 review 的 tone（ok/danger/dim）：结算数字不该一律刷成橙色，
+    // 带出价值=绿、损失价值=红，和标题/印章的语义一致。
+    return [r.label, r.value, r.tone];
   });
   // 保留复盘之外的操作性指标（命中率 / 负重），它们不属于"这一局发生了什么"。
   stats.push(['命中率', `${accuracy}%`]);
@@ -1892,6 +1902,9 @@ function update(dt) {
   updateOperatorState(w, dt);
 
   w.player.update(dt, input, w);
+  // 撤离读条完成时 player.update 内部已调用 endRaid：算分 / 存档 / 切结算屏。
+  // 这一帧剩下的世界系统不能再跑（合约二次写档、空投在结算页弹窗、死亡却不再结算）。
+  if (w.over) return;
   for (const enemy of w.enemies) enemy.update(dt, w);
   updateBossPhases(w);
   updateSquad(dt, w);
@@ -1958,9 +1971,12 @@ function frame(ts) {
   if (touchMode) updateTouchState();
 
   // P0-1：把主循环里会抛错的区段各自包住，错误交给 guard 累计；连续同指纹 3 帧即熔断。
+  // 上下文丢失期间冻结整局：否则黑屏时敌人还在打、流血还在掉、撤离窗口还在走，
+  // 玩家什么都看不见却已经死了。
+  const contextLost = !!(renderer && renderer.contextLost);
   let threw = false;
   try {
-    if (screen === 'battle' && world && !paused) {
+    if (screen === 'battle' && world && !paused && !contextLost) {
       updateAim();
       update(dt);
     }
@@ -1969,7 +1985,7 @@ function frame(ts) {
     frameError(err);
   }
   try {
-    if ((screen === 'battle' || screen === 'result') && world) {
+    if ((screen === 'battle' || screen === 'result') && world && !contextLost) {
       renderer.render(world, dt, false);
       ui.renderHud(world, dt, paused || screen === 'result');
     }
@@ -2203,7 +2219,15 @@ const ui = createUI(uiRoot, {
     normalizeLoadoutAmmo(save.loadout, WEAPONS);
     Storage.saveGame(save);
     ui.renderLoadout(save);
-    ui.toast(`${preset.name}方案已套用（${changed.length} 槽）`);
+    // 预设含仓库没有的装备时套用仍成功，但部署会被 validateLoadout 拦下。
+    // 与其让玩家带着绿色成功提示去部署碰壁，不如当场说清缺什么。
+    const owned = ownedCounts(save.stash);
+    const lack = Object.entries(preset.gear)
+      .filter(([, id]) => id && !owned.has(id))
+      .map(([slot]) => (EQUIP_SLOTS.find((s) => s.slot === slot) || {}).label || slot);
+    const msg = `${preset.name}方案已套用（${changed.length} 槽）`
+      + (lack.length ? ` · 仓库缺：${lack.join('、')}` : '');
+    ui.toast(msg, lack.length ? 'warn' : 'info');
     audio.ui();
   },
   // C-2 一键补齐配装：preview 只算清单（ui 用它弹确认框），loadout 才真正扣款。
@@ -2488,6 +2512,21 @@ const ui = createUI(uiRoot, {
   },
   'reset-save': () => {
     save = Storage.resetSave();
+    // 存档清空后运行时设置必须跟着回默认值，否则旧档的静音 / 低灵敏度 /
+    // 关辅助瞄准还留在内存里，下一次 toggle 又把旧值写回新档。
+    input.invertMouseX = save.settings.invertMouseX;
+    input.invertY = save.settings.invertY;
+    input.sensitivityMul = save.settings.mouseSens;
+    input.touchLookSens = save.settings.touchLookSens || 1.0;
+    COMBAT.aimAssist.enabled = save.settings.aimAssist;
+    if (renderer && 'baseFov' in renderer) renderer.baseFov = save.settings.fov;
+    audio.setVolume(save.settings.volume);
+    if (audio.isMuted() !== save.settings.muted) audio.toggleMute();
+    if (touchControls) {
+      touchControls.setButtonScale(save.settings.touchButtonScale || 1.0);
+      touchControls.applyLayout(save.layout.touch || {});
+      if (touchControls.setLookSens) touchControls.setLookSens(input.touchLookSens);
+    }
     ui.renderMenu(save);
     ui.toast('存档已清空');
   },
@@ -2599,6 +2638,13 @@ window.addEventListener('keydown', (ev) => {
   // Alt 留给探头（下面 A/D 分支），搜刮面板内的 Ctrl+左键走 click 路径不受影响。
   // 例外：Ctrl 键本身是"按住蹲"的输入，不能一起拦掉
   if ((ev.ctrlKey || ev.metaKey) && key !== 'control' && key !== 'meta') return;
+  // 暂停层显示时 screen 仍是 'battle'（这样恢复才能原样回去），但键盘绝不能
+  // 落到世界：R 换弹（timer 冻结，恢复瞬间完成）、G/X 消耗道具、E 开搜刮、
+  // 1/2/3 切枪、W 按住后恢复自动走。只放行暂停层自己要用的 Esc / J。
+  if (paused && key !== 'escape' && key !== 'j') {
+    ev.preventDefault();
+    return;
+  }
   switch (key) {
     case 'w': case 'arrowup': input.up = true; break;
     case 's': case 'arrowdown': input.down = true; break;
@@ -2720,7 +2766,15 @@ window.addEventListener('wheel', (ev) => {
   wheelAcc += ev.deltaY;
   const now = performance.now();
   if (now - lastWheelAt < 100 || Math.abs(wheelAcc) < 12) return;
-  world.player.cycleInteraction(world, wheelAcc > 0 ? 1 : -1);
+  const dir = wheelAcc > 0 ? 1 : -1;
+  // 已搜空的容器留在线索表但滚轮跳过：否则三个箱子挨着时有一格是无效目标，
+  // 白白浪费一次切换。全是非空目标时才停在原地（不无限循环）。
+  const n = targets.length;
+  for (let step = 0; step < n; step += 1) {
+    world.player.cycleInteraction(world, dir);
+    const t = world.player.availableTargets(world)[world.player.targetIndex || 0];
+    if (!t || !t.empty) break;
+  }
   wheelAcc = 0;
   lastWheelAt = now;
   ev.preventDefault();
@@ -2743,6 +2797,21 @@ window.addEventListener('keyup', (ev) => {
   }
 });
 
+/* ============================ 无障碍：系统动效开关 ============================ */
+// iOS / Android 的「减弱动态效果」可以在页面开着时切换；只在启动时读一次会
+// 让光敏用户中途开开关仍看到闪烁。这里订阅变化并增量同步，不重建场景。
+if (typeof window.matchMedia === 'function') {
+  try {
+    const mqMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onMotionChange = (e) => {
+      device.reducedMotion = !!e.matches;
+      if (typeof ui.setReducedMotion === 'function') ui.setReducedMotion(device.reducedMotion);
+      if (typeof renderer.setReducedMotion === 'function') renderer.setReducedMotion(device.reducedMotion);
+    };
+    if (typeof mqMotion.addEventListener === 'function') mqMotion.addEventListener('change', onMotionChange);
+  } catch { /* 老浏览器不支持 addEventListener：保持启动值即可 */ }
+}
+
 /* ============================ 视口自适应 ============================ */
 
 window.addEventListener('soudache-context-lost', () => {
@@ -2751,6 +2820,8 @@ window.addEventListener('soudache-context-lost', () => {
 window.addEventListener('soudache-context-restored', () => {
   ui.toast('图形已恢复', 'info');
 });
+// 恢复首帧重置时间基准，避免用丢失期间的旧时间戳算出巨大 dt 把世界一下推进几秒。
+window.addEventListener('soudache-context-time-reset', () => { lastTs = 0; });
 
 let resizeRaf = 0;
 window.addEventListener('resize', () => {

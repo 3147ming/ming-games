@@ -417,6 +417,7 @@ export function serializeInventory(inv) {
     rows: inv.rows,
     items: inv.items.map((it) => ({
       uid: it.uid, id: it.id, qty: it.qty, col: it.col, row: it.row,
+      rotated: !!it.rotated,
     })),
   };
 }
@@ -433,12 +434,22 @@ export function deserializeInventory(data, defs) {
   const dim = (v, d) => (Number.isInteger(v) && v >= 1 && v <= 20 ? v : d);
   const inv = createInventory(dim(data && data.cols, 5), dim(data && data.rows, 6));
   if (data && Array.isArray(data.items)) {
+    // uid 是全局寻址键（removeItemByUid / data-uid / 交易委托 key 都靠它）。
+    // 坏档里两行同 uid 会「卖一件两件消失、拖一件两件高亮」，这里去重并限长。
+    const seenUids = new Set();
     for (const raw of data.items) {
       const def = defs[raw.id];
       if (!def) continue;
       const qty = Number(raw.qty);
       const item = createItem(def, Number.isFinite(qty) && qty > 0 ? Math.floor(qty) : 1);
-      item.uid = raw.uid || item.uid;
+      if ((typeof raw.uid === 'string' || typeof raw.uid === 'number')
+          && String(raw.uid).length <= 64 && !seenUids.has(String(raw.uid))) {
+        item.uid = String(raw.uid);
+        seenUids.add(item.uid);
+      }
+      // 旋转态不落盘会让旋转过的物品读档后按未旋转尺寸复核坐标 → 漂移。
+      // 旧档无该字段时默认 false，行为不变。
+      item.rotated = raw.rotated === true && item.rotate !== false;
       item.col = Number.isInteger(raw.col) && raw.col >= 0 && raw.col < inv.cols ? raw.col : -1;
       item.row = Number.isInteger(raw.row) && raw.row >= 0 && raw.row < inv.rows ? raw.row : -1;
       if (item.col < 0 || item.row < 0) {
@@ -562,6 +573,7 @@ export const PLACEMENT_REASON = {
   NOT_ENOUGH_SPACE: 'NOT_ENOUGH_SPACE',
   NOT_STACKABLE: 'NOT_STACKABLE',
   STACK_FULL: 'STACK_FULL',
+  NOT_ROTATABLE: 'NOT_ROTATABLE', // 尺寸相同 / 已锁定朝向的物品不能旋转
   SLOT_NOT_ALLOWED: 'SLOT_NOT_ALLOWED',
   ITEM_LOCKED: 'ITEM_LOCKED',
   CONTAINER_READONLY: 'CONTAINER_READONLY',
@@ -576,6 +588,7 @@ export const REASON_TEXT = {
   NOT_ENOUGH_SPACE: '空间不足',
   NOT_STACKABLE: '不能与该物品堆叠',
   STACK_FULL: '堆叠已满',
+  NOT_ROTATABLE: '这件物品不可旋转（尺寸相同 / 已锁定朝向）',
   SLOT_NOT_ALLOWED: '该物品不能装备到此槽位',
   ITEM_LOCKED: '该物品已锁定',
   CONTAINER_READONLY: '该容器不可放入物品',
@@ -745,8 +758,10 @@ export function splitStack(inv, uid, n) {
 export function sortContainer(inv, opts = {}) {
   if (!inv) return { ok: false, reason: PLACEMENT_REASON.UNKNOWN };
   if (inv.readonly) return { ok: false, reason: PLACEMENT_REASON.CONTAINER_READONLY };
-  // 快照（含数量，因为整理会合并堆叠）
-  const snap = inv.items.map((it) => ({ uid: it.uid, col: it.col, row: it.row, rotated: it.rotated, qty: it.qty }));
+  // 快照必须是「成员级」而非「字段级」：整理会合并堆叠，qty 归零的物品会被
+  // removeItemByUid 从 inv.items 摘除。只存字段的旧快照回滚时找不到它，
+  // 30 发子弹就这样凭空消失。存对象引用 + 重建数组才守恒。
+  const snap = inv.items.map((it) => ({ it, col: it.col, row: it.row, rotated: it.rotated, qty: it.qty }));
   const order = inv.items.slice().sort((a, b) => {
     const la = itemW(a) * itemH(a);
     const lb = itemW(b) * itemH(b);
@@ -759,9 +774,13 @@ export function sortContainer(inv, opts = {}) {
   // 锁定物品视为不动障碍；可移动物品清空位置
   for (const it of order) if (!it.locked) { it.col = -1; it.row = -1; }
   const rollback = () => {
+    inv.items.length = 0;
     for (const s of snap) {
-      const x = inv.items.find((o) => o.uid === s.uid);
-      if (x) { x.col = s.col; x.row = s.row; x.rotated = s.rotated; x.qty = s.qty; }
+      s.it.col = s.col;
+      s.it.row = s.row;
+      s.it.rotated = s.rotated;
+      s.it.qty = s.qty;
+      inv.items.push(s.it); // 被合并掉的对象也放回去
     }
   };
   for (const it of order) {

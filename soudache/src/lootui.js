@@ -443,14 +443,16 @@ export function createLootUI(host, hooks = {}) {
       ['类型', it.category || '物资'],
       ['占格', `${itemW(it)}×${itemH(it)}（${itemW(it) * itemH(it)} 格）${it.rotated ? ' · 已旋转' : ''}`],
       ['总价值', money(itemValue(it))],
+      // 单格价值是判断"值不值得占格"的核心指标，紧跟总价值。
       ['单格价值', `${money(valuePerCell(it))}/格`],
       ['重量', `${itemWeight(it).toFixed(1)} kg`],
     ];
+    // 普通白装不该占三行「否 / 否 / 可交易」，只在真的有标签时才展示。
     if (it.qty > 1) rows.splice(1, 0, ['数量', String(it.qty)]);
     const tags = it.tags || [];
-    rows.push(['任务物品', tags.includes('task') ? '是' : '否']);
-    rows.push(['制作材料', tags.includes('crafting') ? '是' : '否']);
-    rows.push(['交易属性', tags.includes('bound') ? '绑定 · 不可交易' : '可交易']);
+    if (tags.includes('task')) rows.push(['任务物品', '是']);
+    if (tags.includes('crafting')) rows.push(['制作材料', '是']);
+    if (tags.includes('bound')) rows.push(['交易属性', '绑定 · 不可交易']);
     tip.appendChild(el('div', 'lg-tip-title', it.name || it.id));
     tip.style.setProperty('--rar', rarityColor(it));
     for (const [k, v] of rows) {
@@ -516,6 +518,11 @@ export function createLootUI(host, hooks = {}) {
     g.style.left = `${ev.clientX}px`;
     g.style.top = `${ev.clientY}px`;
     g.textContent = (findItemByUid(drag.uid) || {}).item?.name || '';
+    // ghost 挂在 .lg-overlay 下，继承 :root 的 46px，不继承 .lg-grid 的小屏覆盖。
+    // 不写回实际 cell 时，手机上格子缩到 34/30px 而投影还是 46px，大 36%~53%。
+    const grid = document.querySelector('.lg-grid');
+    const cell = grid ? (parseFloat(getComputedStyle(grid).getPropertyValue('--cell')) || 46) : 46;
+    g.style.setProperty('--cell', `${cell}px`);
     g.style.setProperty('--gw', drag.w);
     g.style.setProperty('--gh', drag.h);
   }
@@ -546,11 +553,19 @@ export function createLootUI(host, hooks = {}) {
     // 拖到面板外/空白处 = 取消：必须清掉上一次的落点，否则松手会塞回旧格子。
     if (!grid) { drag.preview = null; return; }
     const r = grid.getBoundingClientRect();
-    const cw = r.width / Number(grid.style.getPropertyValue('--cols') || 1);
-    const ch = r.height / Number(grid.style.getPropertyValue('--rows') || 1);
+    // 用真实格宽（cell + gap + border）而不是 r.width/cols：旧算法把 1px gap
+    // 和 2px 边框摊进每格，10 列容器拖到第 8~10 列时误差累积超过一格。
+    const cs = getComputedStyle(grid);
+    const cell = parseFloat(cs.getPropertyValue('--cell')) || 46;
+    const gx = parseFloat(cs.columnGap) || 0;
+    const gy = parseFloat(cs.rowGap) || 0;
+    const bw = parseFloat(cs.borderLeftWidth) || 0;
+    const bh = parseFloat(cs.borderTopWidth) || 0;
+    const cw = cell + gx;
+    const ch = cell + gy;
     if (cw <= 0 || ch <= 0) return;
-    const x = Math.floor((ev.clientX - r.left) / cw) - drag.grabX;
-    const y = Math.floor((ev.clientY - r.top) / ch) - drag.grabY;
+    const x = Math.floor((ev.clientX - r.left - bw) / cw) - drag.grabX;
+    const y = Math.floor((ev.clientY - r.top - bh) / ch) - drag.grabY;
     const cid = grid.dataset.cid;
     const pv = previewPlacement(ctx, drag.uid, cid, x, y, drag.rotated);
     drag.preview = { cid, x, y, ok: pv.ok };
@@ -651,6 +666,7 @@ export function createLootUI(host, hooks = {}) {
     card.appendChild(btns);
     d.appendChild(card);
     d.classList.remove('hidden');
+    no.focus(); // 危险操作默认落在安全项，Enter 不会误丢
   }
 
   /** 快速替换：只换真正更优的；旧装由 equipIntoSlot 自动归位，放不下整体回滚 */
@@ -684,12 +700,10 @@ export function createLootUI(host, hooks = {}) {
     const btns = el('div', 'lg-dialog-btns');
     const eqBtn = el('button', 'lg-btn primary', '一键换装');
     eqBtn.addEventListener('click', () => { closeDialog(); act(it.uid, { kind: 'equip', sid }); });
+    // 丢弃必须走同一条确认路径（高价值警示只有一份真值），不能和「一键换装」
+    // 并列成同级按钮——误触一下，交火中东西就掉在地上了。
     const dropBtn = el('button', 'lg-btn danger', '丢弃');
-    dropBtn.addEventListener('click', () => {
-      closeDialog();
-      if (hooks.onDiscard) hooks.onDiscard(it.uid, it);
-      render();
-    });
+    dropBtn.addEventListener('click', () => openDiscard(it));
     const cancel = el('button', 'lg-btn', '取消');
     cancel.addEventListener('click', closeDialog);
     btns.appendChild(eqBtn);
@@ -698,6 +712,7 @@ export function createLootUI(host, hooks = {}) {
     card.appendChild(btns);
     d.appendChild(card);
     d.classList.remove('hidden');
+    eqBtn.focus(); // 键盘玩家右键后直接 Enter 就能换装
   }
 
   /* ---------------- 事件 ---------------- */
@@ -731,6 +746,16 @@ export function createLootUI(host, hooks = {}) {
     if (!open || !drag) return;
     endDrag(ev);
   });
+  // 系统手势 / 来电 / 旋转屏幕会发 pointercancel 而不是 pointerup：
+  // 不清 drag 与 ghost 的话，落点绿框和 suppressClick 会残留，接下来几次点击被吞。
+  function cancelDrag() {
+    if (!drag) return;
+    drag = null;
+    q('lg-ghost').classList.add('hidden');
+    clearPreview();
+  }
+  window.addEventListener('pointercancel', () => { if (open) cancelDrag(); });
+  root.addEventListener('lostpointercapture', () => { if (open) cancelDrag(); });
 
   root.addEventListener('click', (ev) => {
     const action = ev.target.closest('[data-action]')?.dataset.action;
@@ -748,6 +773,9 @@ export function createLootUI(host, hooks = {}) {
     if (!node || !open || dialogKind) return;
     // 拖拽结束后浏览器仍会补一个 click：忽略，避免"拖完又触发一次快速拾取"
     if (suppressClick) return;
+    // 任何一次新的单击都取消上一次「单击装备」的延时：先点护甲（280ms 后装备）
+    // 立刻改点弹药，旧定时器必须作废，否则玩家以为自己取消了却还是被穿上。
+    window.clearTimeout(clickTimer);
     const uid = node.dataset.uid;
     const side = node.dataset.side;
     if (ev.shiftKey) {
@@ -780,7 +808,6 @@ export function createLootUI(host, hooks = {}) {
     // 第二次 click 直接交给 dblclick，避免「单击装备定时器已执行 + 双击拾取」双触发
     if (ev.detail >= 2) return;
     if (equipSid) {
-      window.clearTimeout(clickTimer);
       clickTimer = window.setTimeout(() => {
         if (open && ctx) act(uid, { kind: 'equip', sid: equipSid });
       }, 280);
@@ -854,11 +881,14 @@ export function createLootUI(host, hooks = {}) {
     if (!open) return false;
     if (dialogKind) {
       if (key === 'escape') { ev.preventDefault(); closeDialog(); return true; }
-      if (key === 'enter' && dialogKind === 'split') {
+      if (key === 'enter') {
         ev.preventDefault();
+        // 拆分仍走 input 提交；其它弹层点主按钮（丢弃框只有 danger，
+        // 默认焦点已在「取消」上，不会误丢）。
         const input = q('lg-split-input');
-        const btn = root.querySelector('.lg-dialog-btns .primary');
-        if (input && btn) btn.click();
+        const btn = input ? root.querySelector('.lg-dialog-btns .primary')
+          : root.querySelector('.lg-dialog-btns .primary, .lg-dialog-btns button:focus');
+        if (btn && btn.click) btn.click();
         return true;
       }
       return true; // 弹层打开时吞掉其它键
@@ -932,6 +962,11 @@ export function createLootUI(host, hooks = {}) {
         if (drag && drag.active && drag.rotatable) {
           drag.rotated = !drag.rotated;
           const t = drag.w; drag.w = drag.h; drag.h = t;
+          // 抓取点也要换轴：抓着 2×3 右下角按 R 变 3×2 时，
+          // 不换 grabX/grabY 落点会相对光标跳一格，像东西从手里滑走。
+          const gx = drag.grabX;
+          drag.grabX = Math.min(drag.w - 1, drag.grabY);
+          drag.grabY = Math.min(drag.h - 1, gx);
           const g = q('lg-ghost');
           g.style.setProperty('--gw', drag.w);
           g.style.setProperty('--gh', drag.h);

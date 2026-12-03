@@ -41,10 +41,12 @@ export const HUD_BITMAP = Object.freeze({
 /** 位图没加载/断网时的矢量回退：映射到 glyphs.js 已有的 kind */
 const HUD_GLYPH_FALLBACK = Object.freeze({
   'hud-ammo': 'ammo', 'hud-health': 'medkit', 'hud-armor': 'armor',
-  'hud-footstep': 'radio', 'hud-vision': 'optic', 'hud-radio': 'radio',
+  // 断网时这几种 fallback 若指向 glyphs.js 没有的 kind，会全落 default 圆点，
+  // 撤离/倒计时/准星/潜行位置就再也读不出来。映射到已有 case，不新增 SVG。
+  'hud-footstep': 'chip', 'hud-vision': 'optic', 'hud-radio': 'chip',
   'hud-backpack': 'crate', 'hud-helmet': 'helmet', 'hud-plate': 'armor',
-  'hud-medkit': 'medkit', 'hud-grenade': 'stun', 'hud-extract': 'exfil',
-  'hud-timer': 'timer', 'hud-crosshair': 'crosshair', 'hud-sneak': 'sneak',
+  'hud-medkit': 'medkit', 'hud-grenade': 'bolt', 'hud-extract': 'doc',
+  'hud-timer': 'watch', 'hud-crosshair': 'optic', 'hud-sneak': 'bandage',
 });
 
 export function hudFallbackKind(key) {

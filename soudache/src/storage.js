@@ -320,6 +320,21 @@ export function loadSave() {
     const cash = Number(save.currency);
     save.currency = Number.isFinite(cash) && cash >= 0
       ? Math.min(1e12, Math.floor(cash)) : base.currency;
+    // 生涯统计同理：手改坏档里的字符串会让 `stats.raids += 1` 变成 "31"，
+    // rep.xp 变拼接串会污染声望等级与 UI 读数。逐项收敛为非负有限整数。
+    const nonneg = (v, dflt) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.floor(Math.min(1e12, n)) : dflt;
+    };
+    for (const k of ['raids', 'extracts', 'deaths', 'kills', 'bestScore', 'bestValue']) {
+      save.stats[k] = nonneg(save.stats[k], base.stats[k]);
+    }
+    save.rep = { xp: nonneg(save.rep && save.rep.xp, 0) };
+    save.daily = {
+      date: typeof save.daily?.date === 'string' ? save.daily.date : '',
+      bestScore: nonneg(save.daily?.bestScore, 0),
+      extracted: Boolean(save.daily?.extracted),
+    };
     save.version = VERSION;
     // W2：老存档补发匕首 / 胸挂（只补不扣）。放在 save 组装完之后，
     // 因为要复用 deserializeInventory 出来的那个容器实例。
@@ -447,6 +462,11 @@ export function exportSaveString() {
  * @returns {object} 新的默认存档
  */
 export function resetSave() {
+  // 清档必须同时撤销待写队列：否则重置后最多 250ms，旧 save 对象会被
+  // scheduleSave 的定时器原样写回，「已清空」的存档又复活。
+  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
+  _pending = null;
+  _reportedFail = false;
   try {
     window.localStorage.removeItem(KEY);
   } catch {

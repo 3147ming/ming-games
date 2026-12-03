@@ -305,6 +305,12 @@ export class Renderer3D {
     // 无障碍（P1-7）：系统要求减少动态效果时，震屏 / 枪模惯性 / 后坐位移幅度归零
     this._reducedMotion = !!(device && device.reducedMotion);
     this._motionScale = this._reducedMotion ? 0 : 1;
+    // 系统开关在页面运行中改变时由 main 调用，只改布尔与幅度，不重建 RT / DOM。
+    this.setReducedMotion = function setReducedMotion(v) {
+      this._reducedMotion = !!v;
+      this._motionScale = this._reducedMotion ? 0 : 1;
+      return this._reducedMotion;
+    };
     this.THREE = handle.THREE;
     this.canvas = canvas;
     // 移动端切后台 / GPU 重置会丢 WebGL 上下文：不 preventDefault 就永远收不到 restored。
@@ -321,6 +327,10 @@ export class Renderer3D {
       canvas.addEventListener('webglcontextrestored', () => {
         this.contextLost = false;
         this.resize();
+        // 丢失期间主循环跳过渲染，恢复首帧不能拿旧 lastTs 算出巨大 dt。
+        if (typeof window !== 'undefined' && window.dispatchEvent) {
+          window.dispatchEvent(new CustomEvent('soudache-context-time-reset'));
+        }
         if (typeof window !== 'undefined' && window.dispatchEvent) {
           window.dispatchEvent(new CustomEvent('soudache-context-restored'));
         }
@@ -1910,6 +1920,9 @@ export class Renderer3D {
    */
   render(world, dt, paused) {
     if (!world) return;
+    // 上下文丢失期间所有 GL 调用都可能抛错，被 main 的 guard 累计 3 帧就熔断成
+    // 「运行出错」——那会把可恢复的 GPU 重置误报成致命故障。直接早退。
+    if (this.contextLost) return;
     if (world !== this.world) this._buildWorld(world);
 
     const player = world.player;

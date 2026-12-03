@@ -318,9 +318,11 @@ export class Player {
     return Math.round(sum);
   }
 
-  /** 是否正在读条（搜索 / 撤离 / 治疗） */
+  /** 是否正在读条（搜索 / 撤离 / 治疗 / 破解终端） */
   get busy() {
-    return Boolean(this.search || this.extract || this.heal);
+    // hack 必须算进来：移动打断 / 开火 / 换弹 / 切枪 / 治疗全部以 busy 为准，
+    // 漏掉它就会出现「边走边破解、边开枪边破解」的读条形同虚设。
+    return Boolean(this.search || this.extract || this.heal || this.hack);
   }
 
   /**
@@ -1069,9 +1071,20 @@ export class Player {
    */
   meleeAttack(world) {
     if (this.dead || !world) return false;
-    if (!this.meleeDef) return false;
-    if (this.busy || this.ropelling || this.vehicle) return false;
-    if (this.meleeCd > 0) return false;
+    if (!this.meleeDef) {
+      if (typeof world.toast === 'function') world.toast('未装备近战武器');
+      if (typeof world.audio?.error === 'function') world.audio.error();
+      return false;
+    }
+    if (this.busy || this.ropelling || this.vehicle) {
+      if (typeof world.audio?.error === 'function') world.audio.error();
+      return false;
+    }
+    if (this.meleeCd > 0) {
+      // CD 中只给轻音不弹字，防止连按刷屏
+      if (typeof world.audio?.ui === 'function') world.audio.ui(0.2);
+      return false;
+    }
     const res = meleeAttack(world, this);
     this.meleeSwings = (this.meleeSwings || 0) + 1;
     if (res.hit && res.entity) {
@@ -1126,8 +1139,20 @@ export class Player {
 
   /** 换弹 */
   reload(world) {
+    // 满匣 / 换弹中按 R 原本完全静默，像按键没传到。给一次轻音反馈；
+    // 测试桩的 audio 只有部分方法，全部做 typeof 守卫。
+    const w = this.currentWeapon;
+    if (!this.busy && w && w.reloading) {
+      if (world && typeof world.audio?.ui === 'function') world.audio.ui(0.25);
+      return false;
+    }
+    if (!this.busy && w && w.ammo >= (w.def && w.def.magSize)) {
+      if (world && typeof world.audio?.ui === 'function') world.audio.ui(0.25);
+      if (world && typeof world.toast === 'function') world.toast('弹匣已满');
+      return false;
+    }
     if (this.busy || !canReload(this)) {
-      if (world && world.audio) world.audio.error();
+      if (world && typeof world.audio?.error === 'function') world.audio.error();
       return false;
     }
     const started = startReload(this, world);

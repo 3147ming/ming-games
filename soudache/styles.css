@@ -367,6 +367,15 @@ body {
   color: var(--amber);
 }
 
+/* 结算数字跟随 review 的语义色：带出=绿、损失=红、中性=灰；无 tone 保留默认橙。 */
+.result-stats .stat.big[data-tone="ok"] .v { color: var(--df-ok); }
+.result-stats .stat.big[data-tone="danger"] .v { color: var(--df-danger); }
+.result-stats .stat.big[data-tone="dim"] .v { color: var(--df-dim); }
+.gun-bench-note { margin: 8px 2px 0; font: 10px var(--df-sans); color: var(--df-dim); border-left: 2px solid var(--df-line); padding-left: 8px; }
+/* 战前托盘：仓库件数与身上已装备是两回事，已装的同款给绿框 + 角标。 */
+.equip-chip.on-body { border-color: var(--df-ok); }
+.ec-on { font: 9px var(--df-label); color: var(--df-ok); }
+
 .menu-actions {
   display: grid;
   gap: 10px;
@@ -903,11 +912,11 @@ body {
 }
 .stat-after.better,
 .stat-arrow.better {
-  color: #5DCAA5;
+  color: var(--df-ok);
 }
 .stat-after.worse,
 .stat-arrow.worse {
-  color: #F0997B;
+  color: var(--df-danger);
 }
 
 /* ============================== P7 弹药与医疗 ============================== */
@@ -1278,13 +1287,16 @@ body {
 }
 
 .grid-item:hover {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 1px var(--df-accent-a35) inset;
+  border-color: var(--df-accent-a40);
+  box-shadow: none;
 }
 
+/* 战斗背包二次确认丢弃：首次点选只武装，不真丢 */
+.grid-item.armed-drop { border-color: var(--df-danger) !important; box-shadow: 0 0 0 2px var(--df-danger) !important; }
 .grid-item.selected {
-  border-color: var(--cyan);
-  box-shadow: 0 0 0 1px var(--df-info-a45) inset;
+  border-color: var(--df-ok);
+  /* 外双环而不是 inset：选中金装时 inset 环会被金框吃掉，外环始终可见。 */
+  box-shadow: 0 0 0 2px var(--df-ok), 0 0 0 4px rgba(57, 217, 138, .22);
 }
 
 .grid-item .gi-name {
@@ -1425,6 +1437,9 @@ body {
   color: var(--dim);
   margin-top: 2px;
 }
+.item-meta-primary { color: var(--text); }
+.item-meta-sub { color: var(--dim); }
+.item-meta-sub.low { color: var(--df-danger); }
 
 .item-value {
   font-family: var(--mono);
@@ -1826,6 +1841,9 @@ body.touch-mode .bp-stat .v {
 
   position: fixed;
   inset: 0;
+  /* viewport-fit=cover 下避开刘海 / Home Indicator；桌面 inset 全为 0，布局逐位不变。 */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   z-index: 40;
   pointer-events: none; /* 只有摇杆与按钮本体接收触摸，中间区域穿透给画布 */
   touch-action: none;
@@ -2928,6 +2946,8 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 .map-card-pin { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 3px; font-family: var(--df-mono); font-size: 9px; color: var(--df-dim); white-space: nowrap; }
 .map-card-pin i { display: block; width: 5px; height: 5px; background: var(--df-accent); }
 .map-card-foot { font-family: var(--df-mono); font-size: 10px; color: var(--df-dim); }
+/* 地图卡真正区分彼此的硬指标：载具 / 高地 / 尺寸。风险徽标是全局难度，不是地图危险性。 */
+.map-card-trait { font: 10px var(--df-mono); color: var(--df-dim); border-top: 1px solid var(--df-line); padding-top: 4px; }
 .risk-pick { display: flex; gap: 6px; flex-wrap: wrap; }
 .risk-opt { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border: 1px solid var(--df-line); background: var(--df-panel-a50); color: var(--df-dim); font-size: 12px; text-align: left; }
 .risk-opt small { font-family: var(--df-label); font-size: 9px; letter-spacing: .08em; opacity: .7; }
@@ -3301,7 +3321,8 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
   color: var(--df-text);
 }
 .operator-card.active .op-code { color: var(--op-color, var(--df-accent)); }
-.operator-card .op-name {
+.operator-card .op-name {.operator-card .op-tactical-icon { position: absolute; right: 8px; top: 8px; opacity: .75; pointer-events: none; }
+
   font: 500 11px var(--df-sans, var(--sans));
   color: var(--df-dim);
 }
@@ -3444,6 +3465,7 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 }
 .opdex-card.active::before { opacity: 1; }
 .opdex-head { display: flex; align-items: flex-start; gap: 10px; }
+.opdex-tactical-icon { flex: 0 0 22px; margin-left: auto; opacity: .8; }
 .opdex-code {
   font: 800 21px var(--df-mono);
   letter-spacing: 0.08em;
@@ -3612,6 +3634,11 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 .lg-slot-chip { margin-top: 4px; position: relative; }
 .lg-slot-chip .lg-name { font-size: 11px; }
 .lg-slot-chip .lg-meta { font-size: 9px; }
+/* B10：背包四区与搜刮四区同款槽位视图（图标 + 名称 + 价值），但不带 .lg-item 的交互。 */
+.lg-slot-view { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.lg-slot-view .icon { width: 18px; height: 18px; flex: 0 0 18px; }
+.lg-sv-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-sv-value { flex: 0 0 auto; font: 10px var(--df-mono); color: var(--df-r-gold); }
 
 .lg-grid-scroll { flex: 1; min-height: 180px; overflow: auto; padding: 14px; display: flex; justify-content: flex-start; align-items: flex-start; }
 .lg-grid-scroll > .lg-grid { margin: 0 auto; }
