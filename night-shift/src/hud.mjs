@@ -31,6 +31,8 @@ import { charArtFor } from './artmap.mjs';
  *   （任务板发牌 / 顾客重置 / 常客告别）整段跳过 —— 单测与静态检查都没抓到，
  *   是无头探针在周终截图时抓到的。 */
 import { NIGHT_PLAN } from './themes.mjs';
+/* A-03：成就分享图只读现有成就 API（list/count），画布绘制逻辑独立成模块。 */
+import { achievementShareData, drawAchievementShare } from './achievement-share.mjs';
 
 let els = {};
 let modalOpen = false;
@@ -2842,6 +2844,76 @@ export function flashQuestDone() {
  * @param api { list: () => [{id,name,emoji,desc,tokens,done,progress}], count: () => {done,total} }
  */
 export function openAchievements(api, onClose) {
+  /** A-03：只读成就快照 → Canvas 分享图。重复打开会先摘掉旧浮层，不叠 DOM/监听。 */
+  function openShare() {
+    const old = els.modal.querySelector('[data-ach-share]');
+    if (old) old.remove();
+
+    let data, canvas;
+    try {
+      data = achievementShareData(api, new Date());
+      canvas = document.createElement('canvas');
+      drawAchievementShare(canvas, data);
+    } catch (err) {
+      toast('当前浏览器不支持生成分享图', 'bad');
+      return;
+    }
+    canvas.setAttribute('aria-label', '夜班便利店成就分享图');
+    canvas.style.cssText = 'display:block;width:min(720px,86vw);max-height:68vh;object-fit:contain;'
+      + 'border-radius:14px;border:1px solid rgba(232,169,78,.4);box-shadow:0 18px 48px rgba(0,0,0,.5)';
+
+    const mask = document.createElement('div');
+    mask.dataset.achShare = '1';
+    mask.style.cssText = 'position:absolute;inset:0;z-index:9999;display:flex;align-items:center;'
+      + 'justify-content:center;padding:18px;background:rgba(8,10,16,.88);pointer-events:auto;';
+
+    const panel = document.createElement('div');
+    panel.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:12px;'
+      + 'max-height:94vh;overflow:auto;color:#E6E2D6;font:600 15px/1.6 system-ui,sans-serif;';
+
+    const title = document.createElement('div');
+    title.textContent = '🖼 成就分享图（可截图 / 下载）';
+    title.style.cssText = 'font-size:18px;color:#E8A94E';
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap';
+
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'btn primary';
+    download.dataset.achShareBtn = 'download';
+    download.textContent = '下载 PNG';
+    download.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `night-shift-achievements-${String(data.generatedAt || '').slice(0, 10) || 'share'}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('分享图已下载 · 也可直接截图', 'ok');
+      } catch {
+        toast('当前浏览器不支持直接下载，可截图保存', 'warn');
+      }
+    });
+
+    const closeShare = document.createElement('button');
+    closeShare.type = 'button';
+    closeShare.className = 'btn';
+    closeShare.dataset.achShareBtn = 'close';
+    closeShare.textContent = '返回成就页';
+    closeShare.addEventListener('click', (e) => { e.stopPropagation(); mask.remove(); });
+
+    actions.appendChild(download);
+    actions.appendChild(closeShare);
+    panel.appendChild(title);
+    panel.appendChild(canvas);
+    panel.appendChild(actions);
+    mask.appendChild(panel);
+    els.modal.appendChild(mask);
+  }
+
   function render() {
     const c = api.count();
     const all = api.list();
@@ -2893,12 +2965,14 @@ export function openAchievements(api, onClose) {
           <div class="sub">完成后奖励代币（代币不影响经济平衡，只用于排行与兑换）</div>
           <div class="ach-list">${rows}</div>
           <div class="actions">
+            <button class="btn" data-act="share">🖼 生成分享图</button>
             <button class="btn primary" data-act="close">关闭</button>
           </div>
         </div>
       </div>`;
     modalOpen = true;
     els.modal.onclick = (e) => {
+      if (e.target.closest('[data-act="share"]')) { e.stopPropagation(); openShare(); return; }
       if (e.target.closest('[data-act="close"]')) { closeModal(); onClose?.(); }
     };
   }
