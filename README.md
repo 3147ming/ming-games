@@ -674,7 +674,7 @@ rAF 在后台会停，但 `performance.now()` 不会。这条线上一共有三�
 | 阶段3 N-02 / N-07 / N-08 | `ac9a4baa0107dd9018666210c4de1df348afe844` | 像素跑酷近失飘字 + 火花 + 连击倍率（每 5 次 +0.5、上限 3、碰撞清零、3 秒衰减，只作用近失分）；深夜食堂 5 格耐心条 + 操作扣减/连击补回 + 轻音效；躺平守夜常驻 HUD 显示第 N 晚/门耐久/猎梦者等级并高亮变化 |
 | 阶段4 M-01 / M-06 | `dac37d5fef7c6c70c2dff0b63e44a6df71568c94` | 大厅层「本周挑战」读 `hub.recent` 聚合玩 3 种，状态写独立 `hub.weekly`，徽章与可点目标游戏；首页新增「棋艺」导流卡复用山海拾遗现有 URL，未改其内部逻辑 |
 | 阶段5 A-03 | `d097a08d26fb3e3be7d382b64ecfee83d4344fa5` | night-shift 只读取内部 `achievements.list()/count()`，Canvas 生成 900×1200 成就分享图，可截图/下载；不写 state、不写 localStorage、不改判定 |
-| 阶段6 | 本提交 | 带并发防护的推送脚本 `tools/push-guard.sh`（fetch 后比对，远端有新提交即 abort，不 rebase/force）+ 本轮记录 |
+| 阶段6 | 本提交 | 带并发防护的推送脚本 `tools/push-guard.sh`（fetch 后检查远端 HEAD 是否为本地祖先，有并发提交即 abort，不 rebase/force）+ 本轮记录 |
 
 #### 先核实后决定
 
