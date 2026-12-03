@@ -14,7 +14,7 @@
 import {
   createRun, step, pressJump, pressSlide, releaseSlide,
   playerBox, distanceOf, summarize, gradeOf, GRADE_LABEL, PLAYER_W, PLAYER_H, SLIDE_H,
-  GRAVITY, JUMP_V, SPEED_MAX, BASE_SPEED, MAX_STEP,
+  GRAVITY, JUMP_V, SPEED_MAX, BASE_SPEED, MAX_STEP, NEAR_MISS_BONUS,
 } from './engine.mjs';
 
 import {
@@ -355,8 +355,16 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 /* ============================ 视觉特效 ============================ */
 
 let particles = [];
+/* N-02：近失飘字（"+5 近失!"/"+8 近失 ×2!"），与粒子同帧更新，不额外起 rAF。 */
+let floatTexts = [];
 let shakeT = 0;
 let shakeMag = 0;
+
+function floatText(x, y, text, color = '#ffd93d') {
+  if (!fxOn()) return;
+  floatTexts.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
+  if (floatTexts.length > 12) floatTexts = floatTexts.slice(-12);
+}
 
 function burst(x, y, color, n = 10, speed = 260) {
   if (!fxOn()) return;
@@ -390,6 +398,8 @@ function updateParticles(dt) {
     p.life -= dt;
   }
   particles = particles.filter((p) => p.life > 0);
+  for (const f of floatTexts) { f.y -= 46 * dt; f.life -= dt; }
+  floatTexts = floatTexts.filter((f) => f.life > 0);
   if (shakeT > 0) {
     shakeT -= dt;
     if (shakeT <= 0) shakeMag = 0;
@@ -706,6 +716,23 @@ function draw() {
     g2d.globalAlpha = 1;
   }
 
+  /* N-02：近失飘字 */
+  if (floatTexts.length) {
+    g2d.save();
+    g2d.textAlign = 'center';
+    g2d.font = '800 18px system-ui, sans-serif';
+    for (const f of floatTexts) {
+      const a = clamp(f.life / f.maxLife, 0, 1);
+      g2d.globalAlpha = a;
+      g2d.lineWidth = 3;
+      g2d.strokeStyle = 'rgba(0,0,0,.65)';
+      g2d.strokeText(f.text, f.x, f.y);
+      g2d.fillStyle = f.color;
+      g2d.fillText(f.text, f.x, f.y);
+    }
+    g2d.restore();
+  }
+
   g2d.restore();
 }
 
@@ -839,13 +866,19 @@ function updateHud() {
     hudCache.score = sc;
     $('hud-score').textContent = sc;
   }
-  // 连击（近失）提示
+  // 连击（近失）提示 —— N-02：显示当前倍率与离下一档还差几次
   const combo = $('hud-combo');
-  if (run.nearMiss >= 3) {
-    combo.textContent = `近失 ×${run.nearMiss}`;
+  const streak = run.nearStreak || 0;
+  const mult = run.nearMult || 1;
+  if (run.nearMiss >= 1) {
+    const toNext = mult < 3 ? (5 - (streak % 5)) : 0;
+    combo.textContent = mult > 1
+      ? `近失连击 ×${mult}${toNext ? ` · 再 ${toNext} 次升档` : ' · 已满档'}`
+      : `近失 ×${run.nearMiss}`;
+    combo.classList.toggle('hot', mult > 1);
     combo.classList.add('on');
   } else {
-    combo.classList.remove('on');
+    combo.classList.remove('on', 'hot');
   }
   // 道具条
   const pw = [];
@@ -919,7 +952,13 @@ function loop(now) {
         SFX.near();
         if (fxOn()) {
           const sx = view.w * 0.28;
-          burst(sx, view.groundY - PLAYER_H * view.scale * 0.5, '#ffd93d', 8, 220);
+          const sy = view.groundY - PLAYER_H * view.scale * 0.5;
+          burst(sx, sy, '#ffd93d', 8, 220);
+          /* N-02：+5 近失飘字，带连击倍率；颜色随倍率升档变化 */
+          const mult = ev.mult || 1;
+          const gain = ev.gain != null ? ev.gain : NEAR_MISS_BONUS * mult;
+          const color = mult >= 3 ? '#ff5fa2' : mult >= 2 ? '#ff9f43' : '#ffd93d';
+          floatText(sx, sy - 14, `+${gain} 近失${mult > 1 ? ' ×' + mult : ''}!`, color);
         }
       } else if (ev.type === 'land' && fxOn()) {
         const sx = view.w * 0.28;
@@ -966,6 +1005,7 @@ function startRun() {
   $('overlay-pause').hidden = true;
   $('powerbar').innerHTML = '';
   particles = [];
+  floatTexts = [];   /* N-02：重开清近失飘字，避免残留 */
   shakeT = 0;
 
   G.run = createRun({ seed: 'run-' + Date.now().toString(36) });

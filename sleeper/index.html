@@ -388,6 +388,8 @@ function cellCenter(c, r) { return { x: cellX(c) + C / 2, y: cellY(r) + C / 2 };
 
 var G = null;
 var UI = { time: 0, paused: false, hover: null, shake: 0, sheet: null };
+/* N-08：HUD 三项核心状态的变化高亮追踪（毫秒时间戳；0 表示未变化） */
+var HUDWATCH = { night: 1, doorHp: 0, ghostLevel: 1, tNight: 0, tDoor: 0, tLevel: 0 };
 
 function newGame() {
   var g = {
@@ -1015,6 +1017,51 @@ function guideDone() {
   return n;
 }
 
+/* N-08：三项核心状态常驻条。变化检测用时间戳高亮 900ms，不额外起 rAF。 */
+function drawStatusStrip(t) {
+  if (!G) return;
+  var now = performance.now ? performance.now() : Date.now();
+  /* 变化检测 */
+  if (HUDWATCH.night !== G.night) { HUDWATCH.night = G.night; HUDWATCH.tNight = now; }
+  var hpR = Math.round(G.doorHp);
+  if (HUDWATCH.doorHp !== hpR) { HUDWATCH.doorHp = hpR; HUDWATCH.tDoor = now; }
+  if (HUDWATCH.ghostLevel !== G.ghostLevel) { HUDWATCH.ghostLevel = G.ghostLevel; HUDWATCH.tLevel = now; }
+  var glow = function (stamp) { return Math.max(0, 1 - (now - stamp) / 900); };
+
+  ctx.save();
+  /* 放在头像行(156~216)与倒计时(~254+)之间，避开所有既有 HUD 元素 */
+  var x = 24, y = 232, w = W - 48, h = 22;
+  ctx.fillStyle = 'rgba(10,14,24,.72)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, 10); else ctx.rect(x, y, w, h);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1; ctx.stroke();
+
+  var seg = w / 3;
+  function item(cx, label, value, color, stamp) {
+    var g = glow(stamp);
+    ctx.textAlign = 'center';
+    if (g > 0) {
+      ctx.fillStyle = 'rgba(255,214,102,' + (0.10 + g * 0.18) + ')';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cx - seg / 2 + 4, y + 2, seg - 8, h - 4, 8); else ctx.rect(cx - seg / 2 + 4, y + 2, seg - 8, h - 4);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.font = '600 9px "PingFang SC",system-ui';
+    ctx.fillText(label, cx, y + 8);
+    ctx.fillStyle = g > 0 ? '#FFD666' : color;
+    ctx.font = '700 12px "PingFang SC",system-ui';
+    ctx.fillText(value, cx, y + 19);
+  }
+  item(x + seg * 0.5, '夜晚', '第 ' + G.night + ' 晚', '#FFD98A', HUDWATCH.tNight);
+  var hpPct = G.doorMax > 0 ? Math.round(G.doorHp / G.doorMax * 100) : 0;
+  item(x + seg * 1.5, '门耐久', fmt(G.doorHp) + ' / ' + fmt(G.doorMax) + ' (' + hpPct + '%)',
+    hpPct <= 30 ? '#FF6B6B' : '#8FE36B', HUDWATCH.tDoor);
+  item(x + seg * 2.5, '猎梦者等级', 'Lv.' + G.ghostLevel, '#FF9F9F', HUDWATCH.tLevel);
+  ctx.restore();
+}
+
 function drawHUD(t) {
   ctx.save();
   /* 返回：圆形底盘 + 箭头，比原来孤零零一个红色字符清楚 */
@@ -1075,6 +1122,9 @@ function drawHUD(t) {
     ctx.fillText('i', cx, cy + 7);
   });
   ctx.restore();
+
+  /* N-08：常驻状态条 —— 第 N 晚 / 门耐久 / 猎梦者等级，变化时高亮 */
+  drawStatusStrip(t);
 
   /* 头像行 */
   var names = ['俞红', '常富纷', '水铬冬', '吴成', '史洪'];

@@ -25,6 +25,13 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(120% 80% at 5
 .pat{width:96px;flex:none;text-align:right}.pat .lb{font-size:10px;color:var(--dim);margin-bottom:4px}
 .pbar{height:7px;border-radius:999px;background:#2a181d;overflow:hidden}.pbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--win),var(--ac2));transition:width .2s linear}
 .pbar.warn i{background:linear-gradient(90deg,var(--ac),var(--bad))}
+/* N-07：操作扣减/连击补回的视觉反馈 */
+.pbar.tick-bad{animation:patBad .28s ease-out}
+.pbar.tick-good{animation:patGood .34s ease-out}
+.pbar.combo{box-shadow:0 0 0 1px rgba(255,214,102,.55),0 0 10px rgba(255,214,102,.35)}
+.pat-combo{font-size:9px;line-height:1.2;margin-top:3px;color:var(--gold,#ffd666);min-height:11px}
+@keyframes patBad{0%{transform:translateX(0);filter:brightness(1)}30%{transform:translateX(-3px);filter:brightness(1.7) saturate(1.4)}70%{transform:translateX(2px)}100%{transform:translateX(0);filter:brightness(1)}}
+@keyframes patGood{0%{filter:brightness(1)}40%{filter:brightness(1.8) saturate(1.5)}100%{filter:brightness(1)}}
 .reqs{margin-top:11px;border-top:1px dashed var(--line);padding-top:10px}
 .rg{margin-bottom:7px}.rg .rl{font-size:10px;color:var(--dim);letter-spacing:.08em;margin-bottom:4px}
 .ri{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);font-size:12px;margin:0 5px 5px 0;background:#2a181d}
@@ -107,7 +114,7 @@ img{max-width:100%;height:auto}
     <div class="guest">
       <div class="avatar" id="avatar">🍜</div>
       <div class="info"><div class="nm" id="who">等待客人…</div><div class="sb" id="sb">营业后可接单</div></div>
-      <div class="pat"><div class="lb">耐心 <span id="pat-n">—</span></div><div class="pbar" id="pbar"><i id="pat-i"></i></div></div>
+      <div class="pat"><div class="lb">耐心 <span id="pat-n">—</span></div><div class="pbar" id="pbar"><i id="pat-i"></i></div><div class="pat-combo" id="pat-combo"></div></div>
     </div>
     <div class="reqs" id="reqs"></div>
   </div>
@@ -120,7 +127,7 @@ img{max-width:100%;height:auto}
 
 <div class="overlay" id="intro"><div class="inner">
   <h2>深夜食堂 · 开张</h2>
-  <p>顾客会点主食、小吃、饮料，还可能要酱料和特殊要求。<br>你要备料 → 调味 → 烹饪 → 摆盘 → 上菜，越快越准，评分越高。<br>一晚接待 5 位客人，耐心耗尽客人会走。</p>
+  <p>顾客会点主食、小吃、饮料，还可能要酱料和特殊要求。<br>你要备料 → 调味 → 烹饪 → 摆盘 → 上菜，越快越准，评分越高。<br>耐心初值 38+复杂度×8 秒，随时间每秒 -1，每推进一个步骤 -2 秒；连续 2 位客人 ≥4 星补回 +6 秒。<br>一晚接待 5 位客人，耐心耗尽客人会走。点「操作说明」看完整规则。</p>
   <div class="controls">
     <button class="btn" id="btn-start">开始营业</button>
     <button class="btn ghost" id="btn-daily">每日营业</button>
@@ -178,6 +185,35 @@ var phase='prep',step=0,patienceLeft=0,patienceMax=1,patienceAt=0;
 var cookTimer=null,cookStart=0,cookDur=2.6,cookDone=false,tickTimer=null;
 var lastResult=null,lottery=[],guestIdx=0;
 
+/* ---- N-07 耐心操作反馈 ----
+ * 数值口径（同时写进规则卡）：
+ *   · 耐心初值 = 38 + 订单复杂度×8 秒
+ *   · 实时流逝：每秒 -1（原有机制）
+ *   · 每推进一个步骤（备料→调味→开火→摆盘→上菜）：-2 秒
+ *   · 选对食材/酱料/要求：0（不额外扣）；选错再取消不惩罚，避免误触
+ *   · 上菜连击：连续 2 位客人 ≥4 星起，每位补回 +6 秒（封顶不超过耐心初值）
+ */
+var STEP_COST=2, COMBO_BONUS=6, COMBO_NEED=2;
+var patiencePenalty=0, patienceGift=0, comboStreak=0;
+var _audioCtx=null;
+function blip(good){
+  /* 极简 Web Audio 提示音，无需音频文件；任何异常静默忽略 */
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    if(!_audioCtx)_audioCtx=new AC();
+    if(_audioCtx.state==='suspended'&&_audioCtx.resume)_audioCtx.resume();
+    var o=_audioCtx.createOscillator(),g=_audioCtx.createGain();
+    o.type='sine';
+    o.frequency.value=good?880:220;
+    g.gain.setValueAtTime(0.0001,_audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.06,_audioCtx.currentTime+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001,_audioCtx.currentTime+0.12);
+    o.connect(g);g.connect(_audioCtx.destination);
+    o.start();o.stop(_audioCtx.currentTime+0.13);
+  }catch(e){}
+}
+
 function pick(a){return a[Math.floor(rand()*a.length)]}
 function pickN(a,n){var b=a.slice(),o=[];while(o.length<n&&b.length)o.push(b.splice(Math.floor(rand()*b.length),1)[0]);return o}
 function HUD(){
@@ -201,6 +237,8 @@ function makeOrder(){
   var complexity=foods.length+sauces.length+specials.length;
   patienceMax=38+complexity*8;
   patienceLeft=patienceMax;patienceAt=Date.now();
+  /* N-07：每位新客人重置操作扣减/补回（连击跨客人保留） */
+  patiencePenalty=0;patienceGift=0;
   var g=GUESTS[guestIdx%GUESTS.length];
   order={guest:g,foods:foods,sauces:sauces,specials:specials,idx:servedNight+1};
   selFoods=[];selSauces=[];selSpecials=[];plated=[];
@@ -230,7 +268,22 @@ function renderPatience(){
   var r=Math.max(0,Math.min(1,patienceLeft/patienceMax));
   $('pat-i').style.width=(r*100)+'%';
   $('pat-n').textContent=Math.ceil(patienceLeft)+'s';
-  $('pbar').className='pbar'+(r<.35?' warn':'');
+  $('pbar').className='pbar'+(r<.35?' warn':'')+(comboStreak>=COMBO_NEED?' combo':'');
+  var pc=$('pat-combo');
+  if(pc)pc.textContent=comboStreak>=COMBO_NEED?('连击 ×'+comboStreak+' · 下位客人 +'+COMBO_BONUS+'s'):'';
+}
+/* N-07：操作扣减/补回的统一入口 —— 视觉闪烁 + 轻微音效 */
+function applyPatience(delta,good){
+  if(good)patienceGift+=delta;else patiencePenalty+=delta;
+  patienceLeft=Math.max(0,Math.min(patienceMax,
+    patienceMax-(Date.now()-patienceAt)/1000-patiencePenalty+patienceGift));
+  var bar=$('pbar');
+  if(bar){
+    bar.classList.remove('tick-bad','tick-good');void bar.offsetWidth;
+    bar.classList.add(good?'tick-good':'tick-bad');
+  }
+  blip(good);
+  renderPatience();
 }
 function shelfHTML(){
   var html='';
@@ -258,7 +311,7 @@ function renderWork(){
     bindFoods();
     setMsg('按订单点选食材：主食必选，小吃/饮料看客人要不要');
     c.innerHTML='<button class="btn" id="next">下一步：调味</button><button class="btn ghost" id="skip">换客</button>';
-    $('next').onclick=function(){if(!selFoods.length){setMsg('至少选一样主食再继续','lose');return}step=1;phase='season';render()};
+    $('next').onclick=function(){if(!selFoods.length){setMsg('至少选一样主食再继续','lose');return}applyPatience(STEP_COST,false);step=1;phase='season';render()};
     $('skip').onclick=customerLeaves;
   }else if(phase==='season'){
     var sh=SAUCES.map(function(s){return '<button class="chip'+(selSauces.indexOf(s)>=0?' sel':'')+'" data-s="'+s+'">'+(selSauces.indexOf(s)>=0?'✓ ':'')+s+'</button>'}).join('');
@@ -268,13 +321,13 @@ function renderWork(){
     Array.prototype.forEach.call(w.querySelectorAll('[data-p]'),function(b){b.onclick=function(){var s=b.getAttribute('data-p'),k=selSpecials.indexOf(s);if(k>=0)selSpecials.splice(k,1);else selSpecials.push(s);render()}});
     setMsg('按客人的酱料与特殊要求勾选，勾对才得分');
     c.innerHTML='<button class="btn" id="next">下一步：开火</button><button class="btn ghost" id="back">上一步</button>';
-    $('next').onclick=function(){step=2;phase='cook';startCook()};
+    $('next').onclick=function(){applyPatience(STEP_COST,false);step=2;phase='cook';startCook()};
     $('back').onclick=function(){step=0;phase='prep';render()};
   }else if(phase==='cook'){
     w.innerHTML='<div class="pot"><div class="fire">🔥</div><div class="bar-cook"><i id="cookbar"></i></div><div style="font-size:11px;color:var(--dim)" id="cooktx">烹饪中…</div></div>';
     setMsg('火候需要时间，耐心条仍在走，抓紧下一步');
     c.innerHTML='<button class="btn" id="next" disabled>下一步：摆盘</button>';
-    $('next').onclick=function(){step=3;phase='plate';render()};
+    $('next').onclick=function(){applyPatience(STEP_COST,false);step=3;phase='plate';render()};
     updateCookBar();
   }else if(phase==='plate'){
     var slots=selFoods.map(function(fi,k){return '<div class="slot'+(k<plated.length?' has':'')+'" data-k="'+k+'">'+(k<plated.length?pic(fi):'')+'</div>'}).join('');
@@ -328,6 +381,7 @@ function listDetail(want,got,names){
 }
 function evaluate(){
   clearInterval(cookTimer);
+  applyPatience(STEP_COST,false);   /* N-07：上菜也算一个操作步骤 */
   var foodOK=sameSet(order.foods.map(byId),selFoods);
   var sauceOK=sameSet(order.sauces,selSauces);
   var specialOK=sameSet(order.specials,selSpecials);
@@ -335,6 +389,15 @@ function evaluate(){
   var acc=(foodOK?1:0)*.6+(sauceOK?1:0)*.2+(specialOK?1:0)*.2;
   var raw=acc*4+(pRatio>.5?1:pRatio>.25?.5:0);
   var stars=Math.max(1,Math.min(5,Math.round(raw)));
+  /* N-07：连续 ≥4 星累计连击，满 COMBO_NEED 位补回耐心（封顶初值），并给反馈 */
+  if(stars>=4){
+    comboStreak++;
+    if(comboStreak>=COMBO_NEED){
+      applyPatience(COMBO_BONUS,true);
+      comboStreak=0;
+      setMsg('连击奖励 · 耐心 +'+COMBO_BONUS+'s','win');
+    }
+  }else comboStreak=0;
   var coinGain=stars*4+order.foods.length*2;
   var tip=stars>=4?(stars-3)*3:0;
   coin+=coinGain+tip;servedNight++;
@@ -354,6 +417,7 @@ function evaluate(){
 }
 function customerLeaves(){
   clearInterval(cookTimer);
+  comboStreak=0;   /* N-07：客人流失打断连击 */
   servedNight++;
   S.served=(S.served||0)+1;
   S.rating=Math.max(0,((S.rating||0)*(S.served-1)+1)/S.served);
@@ -371,7 +435,8 @@ function start(isDaily){
   clearInterval(tickTimer);
   tickTimer=setInterval(function(){
     if(!order||phase==='result')return;
-    patienceLeft=Math.max(0,patienceMax-(Date.now()-patienceAt)/1000);
+    patienceLeft=Math.max(0,Math.min(patienceMax,
+      patienceMax-(Date.now()-patienceAt)/1000-patiencePenalty+patienceGift));
     renderPatience();
     if(patienceLeft<=0)customerLeaves();
   },200);
@@ -388,7 +453,7 @@ function closeShop(){
 function render(){renderSteps();renderReqs();renderPatience();renderWork();HUD()}
 $('btn-start').onclick=function(){start(false)};
 $('btn-daily').onclick=function(){start(true)};
-$('btn-info').onclick=function(){$('info-body').textContent='顾客会点主食（必选）、小吃/饮料（看情况），还可能点酱料并提特殊要求。流程：①备料选食材 → ②调味勾酱料和要求 → ③等烹饪完成 → ④把餐点摆上盘 → ⑤上菜。评分看餐点/酱料/要求是否全对，以及剩余耐心；越快越准星级越高，金币和小费越多。耐心耗尽客人会走，口碑下降。一晚 5 位客人，结束结算。每日营业按日期固定订单。';$('info').hidden=false};
+$('btn-info').onclick=function(){$('info-body').textContent='顾客会点主食（必选）、小吃/饮料（看情况），还可能点酱料并提特殊要求。流程：①备料选食材 → ②调味勾酱料和要求 → ③等烹饪完成 → ④把餐点摆上盘 → ⑤上菜。评分看餐点/酱料/要求是否全对，以及剩余耐心；越快越准星级越高，金币和小费越多。\n\n【耐心规则】初值 = 38 + 订单复杂度×8 秒；随时间每秒 -1；每推进一个步骤 -2 秒（备料/调味/开火/摆盘/上菜，条会闪红）。连续 2 位客人 ≥4 星，下一单补回 +6 秒（条会闪金光并显示连击）。耐心耗尽客人会走，口碑下降。一晚 5 位客人，结束结算。每日营业按日期固定订单。';$('info').hidden=false};
 $('info-close').onclick=function(){$('info').hidden=true};
 $('over-btn').onclick=function(){start(false)};
 HUD();renderSteps();

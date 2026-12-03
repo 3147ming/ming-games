@@ -48,6 +48,19 @@ export const COIN_VALUE = 1;
 export const SCORE_PER_METER = 1;
 export const NEAR_MISS_BONUS = 5;
 
+/* N-02 近失连击倍率：每 5 次连续近失 +0.5 倍，封顶 3 倍；
+   超过 NEAR_STREAK_DECAY 秒没近失就回落一档；撞障碍（含护盾破碎）清零。
+   倍率只作用于近失分，不碰「距离 + 硬币×10」这条核心公式。 */
+export const NEAR_STREAK_STEP = 5;
+export const NEAR_MULT_CAP = 3;
+export const NEAR_STREAK_DECAY = 3;   // 秒
+
+/** 近失连击数 → 倍率（1 / 1.5 / 2 / 2.5 / 3）。 */
+export function nearMultiplier(streak) {
+  const n = Math.max(0, Math.round(Number(streak) || 0));
+  return Math.min(NEAR_MULT_CAP, 1 + Math.floor(n / NEAR_STREAK_STEP) * 0.5);
+}
+
 /* ------------------------------ 随机 -------------- */
 
 /** mulberry32：小而稳的确定性 PRNG。 */
@@ -142,6 +155,9 @@ export function createRun(opts = {}) {
     coins: 0,
     score: 0,
     nearMiss: 0,
+    nearStreak: 0,      // N-02：连续近失次数（撞障碍/超时衰减清零）
+    nearMult: 1,        // N-02：当前近失倍率
+    lastNearT: -1e9,    // N-02：上次近失时刻（用于超时衰减）
     combo: 0,
     shield: false,
     shieldStacks: 0,         // heart 叠加的额外护盾层
@@ -328,6 +344,11 @@ export function step(run, dt, opts = {}) {
 
 function advance(run, dt, events, opts) {
   run.t += dt;
+  /* N-02：连续 NEAR_STREAK_DECAY 秒没近失，连击清零、倍率回 1 */
+  if (run.nearStreak > 0 && run.t - run.lastNearT > NEAR_STREAK_DECAY) {
+    run.nearStreak = 0;
+    run.nearMult = 1;
+  }
   const speed = speedAt(run.t, opts);
   run.speed = speed;                         // 供 UI 矢量角色步频/状态推断使用
   if (run.landSquashT > 0) run.landSquashT = Math.max(0, run.landSquashT - dt);
@@ -402,6 +423,9 @@ function advance(run, dt, events, opts) {
     const ob = { x: o.x - o.w / 2, y: o.y, w: o.w, h: o.h };
     if (aabb(pb, ob)) {
       o.hit = true;
+      /* N-02：真撞上障碍（含无敌穿过）即打断近失连击，倍率归 1 */
+      run.nearStreak = 0;
+      run.nearMult = 1;
       // 无敌帧：护盾破碎后的短窗口内直接穿过，不重复扣护盾 / 不死亡
       if (run.invulnT > 0) {
         events.push({ type: 'invuln-pass', t: run.t, kind: o.kind });
@@ -430,8 +454,13 @@ function advance(run, dt, events, opts) {
       if (!o.nearMissed && gap < 10 && gap > -1) {
         o.nearMissed = true;
         run.nearMiss += 1;
-        run.score += NEAR_MISS_BONUS;
-        events.push({ type: 'near-miss', t: run.t, x: o.x });
+        /* N-02：连续近失累计倍率，只放大近失分，不碰距离/硬币公式 */
+        run.nearStreak += 1;
+        run.nearMult = nearMultiplier(run.nearStreak);
+        run.lastNearT = run.t;
+        const gain = NEAR_MISS_BONUS * run.nearMult;
+        run.score += gain;
+        events.push({ type: 'near-miss', t: run.t, x: o.x, mult: run.nearMult, gain, streak: run.nearStreak });
       }
     }
   }
@@ -482,6 +511,8 @@ export function summarize(run) {
     seconds: Math.round(run.t * 10) / 10,
     coins: run.coins,
     nearMiss: run.nearMiss,
+    nearStreak: run.nearStreak || 0,   /* N-02 */
+    nearMult: run.nearMult || 1,       /* N-02 */
     score: scoreOf(run),
     shield: run.shield,
     shieldStacks: run.shieldStacks,
@@ -548,5 +579,6 @@ export default {
   createRun, step, pressJump, pressSlide, releaseSlide,
   aabb, playerBox, speedAt, spawnGap, makeRng, hashSeed,
   summarize, scoreOf, distanceOf, gradeOf, GRADE_LABEL, validateSpawning,
+  nearMultiplier, NEAR_STREAK_STEP, NEAR_MULT_CAP, NEAR_STREAK_DECAY,
   OBSTACLE_KINDS, POWERUPS, RARE_POWERUPS, POWERUP_RARITY, INVULN_TIME,
 };

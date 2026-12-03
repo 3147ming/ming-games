@@ -189,6 +189,8 @@ html, body {
   opacity: 0; transition: opacity var(--mg-t-base) var(--mg-ease-out);
 }
 .hud-combo.on { opacity: 1; }
+/* N-02：近失倍率升档高亮 */
+.hud-combo.hot { color: var(--gold, #ffd93d); text-shadow: 0 0 14px rgba(255, 217, 61, .6); }
 
 .powerbar {
   position: absolute; left: 14px; bottom: calc(14px + var(--safe-b));
