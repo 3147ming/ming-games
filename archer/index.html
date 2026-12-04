@@ -262,7 +262,7 @@ var CONFIG = {
   speedMin: 560, speedMax: 1090,
   dragMin: 24, dragMax: 164,
   dotsMin: 6, dotsMax: 15,
-  dotGap: 60, dotR: 3.5, dotsMaxLen: 1300,
+  dotGap: 48, dotR: 3.5, dotsMaxLen: 1300,
   cooldown: 0.35,
   walkMin: 55, walkMax: 90,
   stopX: 290, spawnX: 1240,
@@ -838,13 +838,13 @@ function hpScale() {
 function spawnDef(kind, extra) {
   var s = hpScale();
   var base = {
-    grunt:  { hp: 32, dmg: 6,  speed: 104, score: 1 },
-    shield: { hp: 58, dmg: 5,  speed: 84, score: 2 },
+    grunt:  { hp: 32, dmg: 6,  speed: 78, score: 1 },
+    shield: { hp: 58, dmg: 5,  speed: 64, score: 2 },
     archer: { hp: 28, dmg: 5,  speed: 0,  score: 2 },
     air:    { hp: 24, dmg: 5,  speed: 0,  score: 2 },
     spear:  { hp: 38, dmg: 9,  speed: 0,  score: 3 },
-    mage:   { hp: 46, dmg: 4,  speed: 78, score: 3 },
-    boss:   { hp: 300, dmg: 9,  speed: 46, score: 12 }
+    mage:   { hp: 46, dmg: 4,  speed: 60, score: 3 },
+    boss:   { hp: 300, dmg: 9,  speed: 36, score: 12 }
   }[kind] || { hp: 30, dmg: 8, speed: 70, score: 1 };
   var e = {
     id: Math.random().toString(36).slice(2), kind: kind, x: CONFIG.spawnX,
@@ -1166,9 +1166,28 @@ function slowFactor(e) {
   return f;
 }
 
+/* archer-balance-1208：远程命中率。null=按概率，true=必中，false=必偏（测试钩子用） */
+var RANGED_FORCE = null;
+function rangedAccuracy(e) {
+  var acc = e.kind === 'boss' ? 0.70 : e.kind === 'spear' ? 0.58
+          : e.kind === 'archer' ? 0.52 : e.kind === 'air' ? 0.50 : 0.55;
+  return Math.min(0.78, acc + (G.wave || 1) * 0.008);
+}
 function shootAt(e, speed) {
   var from = { x: e.x, y: e.mode === 'air' ? e.y - 46 : GROUND - 46 };
   var to = { x: PLAYER_X + rnd(-6, 6), y: GROUND - 34 };
+  /* 远程怪不再百发百中：按兵种给基础命中率，波次越高略准但封顶 0.78。
+     未命中时把弹道瞄到玩家前方地面或头顶上方 —— 箭是真的飞偏，玩家看得见擦身而过。 */
+  var willHit = RANGED_FORCE === null ? (Math.random() <= rangedAccuracy(e)) : RANGED_FORCE;
+  if (!willHit) {
+    if (Math.random() < 0.5) {
+      to.x = PLAYER_X + rnd(58, 125);   /* 打短：落在玩家前方地面 */
+      to.y = GROUND - 4;
+    } else {
+      to.x = PLAYER_X - rnd(10, 85);    /* 打高：从头顶掠过 */
+      to.y = GROUND - rnd(105, 150);
+    }
+  }
   /* 敌人也要能真打到人：先算出「打到这个点最少需要多快」，不够就提到够 */
   var dx = to.x - from.x, dy = to.y - from.y;
   var need = Math.sqrt(CONFIG.gravity * (dy + Math.sqrt(dx * dx + dy * dy))) * 1.06;
@@ -1231,7 +1250,7 @@ function updateEnemy(e, dt) {
       if (e.pull >= 1) {
         shootAt(e, e.kind === 'spear' ? 460 : 520);
         e.pull = 0;
-        e.cd = e.kind === 'spear' ? rnd(2.6, 3.4) : rnd(2.2, 3.2);
+        e.cd = e.kind === 'spear' ? rnd(3.6, 4.6) : rnd(3.2, 4.4);
       }
     }
     if (e.kind === 'spear' && e.cd > 0.4 && e.cd < 0.5) {
@@ -1257,7 +1276,7 @@ function updateEnemy(e, dt) {
         }
       }
     } else if (e.cd <= 0) {
-      shootAt(e, 900); e.cd = rnd(2.7, 3.9);
+      shootAt(e, 900); e.cd = rnd(3.8, 5.2);
     }
     return;
   }
@@ -1269,7 +1288,7 @@ function updateEnemy(e, dt) {
     if (phase > 0.66) e.stop = 300;
     else if (phase > 0.33) e.stop = 340;
     else e.stop = 300;
-    if (phase <= 0.33) tf *= 1.6;
+    if (phase <= 0.33) tf *= 1.3;
     if (phase <= 0.66) {
       e.sumT = (e.sumT || 0) + dt;
       if (e.sumT > 7) {
@@ -1294,10 +1313,10 @@ function updateEnemy(e, dt) {
   }
   if (e.kind === 'mage') return;
 
-  /* 攻击循环：抬手 0.45 → 命中 → 后摇 0.5 */
+  /* 攻击循环：抬手 0.62 → 命中 → 后摇 0.5（抬手放慢，挥砍可预判） */
   e.atkT += dt;
   if (!e.atkState || e.atkState === 'move') { e.atkState = 'wind'; e.atkT = 0; }
-  if (e.atkState === 'wind' && e.atkT >= 0.45) {
+  if (e.atkState === 'wind' && e.atkT >= 0.62) {
     e.atkState = 'hit'; e.atkT = 0;
     var dmg = e.dmg * (e.buffed > 0 ? 1.3 : 1);
     hurtPlayer(dmg, false);
@@ -1559,7 +1578,9 @@ function render(dt) {
     ctx.beginPath(); ctx.arc(ax, ay, 16, 0, 6.284); ctx.stroke();
     ctx.restore();
 
-    if (G.heroCool <= 0 && dl >= CONFIG.dragMin) {
+    if (dl >= CONFIG.dragMin) {
+      /* 冷却中照样画完整弹道，只是压暗；此前冷却时只剩锚点圆圈，像「没有轨迹」 */
+      var cdDim = G.heroCool > 0 ? 0.5 : 1;
       var sp = CONFIG.speedMin + (CONFIG.speedMax - CONFIG.speedMin) * power;
       /* 沿真实弹道积分到落点，再按等弧长取 4~15 个白点：
          点少而稀（不长成实线），但末点就是落点，玩家能看见自己会打到哪 */
@@ -1584,16 +1605,19 @@ function render(dt) {
       }
       ctx.save();
       for (var d = 0; d < pts.length; d++) {
-        var al = 0.95 - (d / Math.max(1, pts.length - 1)) * 0.45;
+        var al = (0.95 - (d / Math.max(1, pts.length - 1)) * 0.45) * cdDim;
         ctx.globalAlpha = al; ctx.fillStyle = '#FFFFFF';
         ctx.beginPath(); ctx.arc(pts[d].x, pts[d].y, CONFIG.dotR, 0, 6.284); ctx.fill();
       }
       /* 落点：一个细圈，让「拉多远」有明确反馈 */
       var lx = clamp(px, 8, W - 8);
-      ctx.globalAlpha = 0.72; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 0.82 * cdDim; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.ellipse(lx, landY + 2, 16, 5.5, 0, 0, 6.284); ctx.stroke();
-      ctx.globalAlpha = 0.20; ctx.fillStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.22 * cdDim; ctx.fillStyle = '#FFFFFF';
       ctx.beginPath(); ctx.ellipse(lx, landY + 2, 16, 5.5, 0, 0, 6.284); ctx.fill();
+      /* 落点中心实点：轨迹点再稀也能一眼看到会打到哪 */
+      ctx.globalAlpha = 0.95 * cdDim; ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(lx, landY + 2, 2.6, 0, 6.284); ctx.fill();
       ctx.restore();
     }
   }
@@ -2005,7 +2029,8 @@ function openHelp() {
   if (!G) return;
   UI.paused = true;
   el('p-info').innerHTML = '按住并拖动蓄力，松手放箭。<br>拖动距离越远，箭越远；拖动不足 24px 不出箭。<br>' +
-    '虚线只是前段弹道提示，不会显示落点。<br>地面怪走到面前会持续挥砍，先杀为敬。<br>' +
+    '白点画出完整弹道，末端的圈就是落点；冷却中也会显示，只是变暗。<br>' +
+    '远程怪并非百发百中，箭会从身前或头顶飞偏。<br>地面怪走到面前会持续挥砍，先杀为敬。<br>' +
     '升级后点图标学能力，三选一。';
   el('p-resume').textContent = '知道了';
   showOnly('ov-pause');
@@ -2235,6 +2260,8 @@ window.archer = {
     xp: function (n) { G.xp += n; checkLevel(); },
     wave: function (n) { G.wave = n; G.enemies = []; G.spawnQueue = []; G.waveGap = 0; startWave(); },
     hurt: function (n) { hurtPlayer(n, false); },
+    /* 远程命中率：不传参返回当前兵种公式样例；true/false 强制命中/飞偏，便于回归 */
+    ranged: function (v) { RANGED_FORCE = v === undefined ? null : (!!v); return RANGED_FORCE; },
     killAll: function () { G.enemies.forEach(function (e) { killEnemy(e, true); }); },
     coins: function (n) { if (G) G.coins += n; save.coins += n; persist(); },
     /* 调试：搜索「能命中 (tx,ty) 的角度+力度」并直接开火，用来验证弹道是否可解 */
