@@ -2107,9 +2107,19 @@ const ui = createUI(uiRoot, {
     ui.renderStash(save);
     go('stash');
   },
-  'goto-shop': () => {
+  'goto-shop': (data) => {
     advanceOrders();
     ui.renderShop(save);
+    // 商店入口默认停在军需处（页签不继承上一次，否则从"交易行"过来会停在市场）。
+    // 只有显式带 tab 的入口才落自己那一页。
+    ui.setMarketTab(data && data.tab === 'market' ? 'market' : 'supply');
+    go('shop');
+  },
+  // 交易行：同一屏的 MARKET 页签。与 goto-shop 分开，入口语义才和屏幕内容一致。
+  'goto-market': () => {
+    advanceOrders();
+    ui.renderShop(save);
+    ui.setMarketTab('market');
     go('shop');
   },
   // P10 生涯屏：进屏时推进到点委托单，保证「倒计时结束就该到账」。

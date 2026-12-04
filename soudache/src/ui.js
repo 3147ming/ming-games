@@ -174,7 +174,7 @@ export function createUI(root, handlers, opts) {
   // 宁可显示成带阶段标注的 disabled，也不要放一个点不动的假按钮骗玩家。
   const hubNav = HUB.nav.map((n) => `
       <button type="button" class="hub-nav-item${n.locked ? ' locked' : ''}" data-nav="${n.id}"
-        ${n.locked ? 'disabled aria-disabled="true"' : `data-action="${n.action}"`}
+        ${n.locked ? 'disabled aria-disabled="true"' : `data-action="${n.action}"`}${n.tab ? ` data-tab="${n.tab}"` : ''}
         title="${n.label} ${n.en}${n.locked ? ` · ${n.locked} 未开放` : ''}">
         <span class="hub-nav-glyph">${hubGlyph(n.glyph)}</span>
         <span class="hub-nav-label">${n.label}</span>
@@ -4916,6 +4916,8 @@ export function createUI(root, handlers, opts) {
     renderUpgrades,
     renderStash,
     renderShop,
+    /** 商店页签外部指定（左侧导航「交易行 / 商店」各自落到同名页签）。 */
+    setMarketTab,
     renderCareer,
     renderConsign,
     renderResult,

@@ -2655,11 +2655,15 @@ export const HUB = {
     { id: 'operators', label: '干员', en: 'OPERATORS', glyph: 'person', action: 'goto-operators', screen: 'operators' },
     { id: 'loadout', label: '装备', en: 'LOADOUT', glyph: 'gear', action: 'goto-loadout', screen: 'loadout' },
     { id: 'stash', label: '仓库', en: 'STASH', glyph: 'crate', action: 'goto-stash', screen: 'stash' },
-    { id: 'market', label: '交易行', en: 'MARKET', glyph: 'chart', action: 'goto-shop', screen: 'shop' },
+    // 交易行与商店原来共用 action: goto-shop，两个入口点下去是同一屏同一页签。
+    // 现在拆成 goto-market / goto-shop 两个 action，各自落到同名页签。
+    // 拆 action 而不是只加 tab：共用一个 action 会让「按 action 找入口」的自动化
+    // 与 querySelector 的「第一个匹配」失效（batch3 探针就是按 goto-shop 找商店的）。
+    { id: 'market', label: '交易行', en: 'MARKET', glyph: 'chart', action: 'goto-market', tab: 'market', screen: 'shop' },
     { id: 'workshop', label: '特勤处', en: 'WORKSHOP', glyph: 'wrench', action: 'goto-upgrades', screen: 'upgrades' },
     { id: 'career', label: '生涯', en: 'CAREER', glyph: 'book', action: 'goto-career', screen: 'career' },
     { id: 'codex', label: '收藏', en: 'CODEX', glyph: 'book', action: 'goto-codex', screen: 'codex' },
-    { id: 'supply', label: '商店', en: 'SUPPLY', glyph: 'cart', action: 'goto-shop', screen: 'shop' },
+    { id: 'supply', label: '商店', en: 'SUPPLY', glyph: 'cart', action: 'goto-shop', tab: 'supply', screen: 'shop' },
     // CC BY 3.0 图标与模型的署名落点：授权要求「游戏内可见」，所以必须是一级入口。
     { id: 'credits', label: '致谢', en: 'CREDITS', glyph: 'doc', action: 'goto-credits', screen: 'credits' },
   ],
