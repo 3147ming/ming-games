@@ -290,20 +290,25 @@ async function run() {
         ok('--no-verify：跳过线上轮询');
         console.log(`\n站点：${SITE}`);
       } else {
-        const localHash = sha256(readFileSync(join(CF, 'src/main.mjs')));
+        // 盯本次实际改动的文件；固定盯 main.mjs 会在「只改 hud.mjs」时秒过假绿。
+        const verifyRel = files.find((f) => !f.startsWith('.') && /\.(mjs|js|css|html|json|png|svg)$/.test(f)) || 'src/main.mjs';
+        const localHash = sha256(readFileSync(join(CF, verifyRel)));
         let landed = false;
         for (let i = 0; i < 24; i++) {
           try {
-            const res = await fetch(`${SITE}src/main.mjs?cb=${Date.now()}`, { cache: 'no-store' });
+            // 无超时的 fetch 在本机代理环境下会永久挂起，把整条命令拖到超时强杀。
+            const res = await fetch(`${SITE}${verifyRel}?cb=${Date.now()}`, {
+              cache: 'no-store', signal: AbortSignal.timeout(10000),
+            });
             if (res.ok && sha256(Buffer.from(await res.arrayBuffer())) === localHash) { landed = true; break; }
-          } catch { /* 部署中 404 / 网络抖动，继续轮询 */ }
+          } catch { /* 部署中 404 / 网络抖动 / 超时，继续轮询 */ }
           if (i === 0) process.stdout.write('  等待部署生效');
           process.stdout.write('.');
           await sleep(5000);
         }
         if (landed) {
           console.log('\n');
-          ok(`线上 main.mjs 已更新（哈希 ${localHash}）`);
+          ok(`线上 ${verifyRel} 已更新（哈希 ${localHash}）`);
           console.log(`\n站点：${SITE}`);
         } else {
           console.log('\n');
