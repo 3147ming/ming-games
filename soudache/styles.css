@@ -1459,7 +1459,7 @@ body {
   margin-top: 2px;
 }
 .item-meta-primary { color: var(--text); }
-.item-meta-sub { color: var(--dim); }
+.item-meta-sub { color: var(--df-dim-2); }
 .item-meta-sub.low { color: var(--df-danger); }
 
 .item-value {
@@ -2734,13 +2734,13 @@ body.touch-mode .codex-grid {
 }
 
 .upgrade-price {
-  color: var(--dim);
+  color: var(--df-dim-2);
   font-family: var(--mono);
   font-size: 12px;
 }
 
 .upgrade-reason {
-  color: var(--dim);
+  color: var(--df-dim-2);
   font-size: 10px;
   line-height: 1.4;
 }

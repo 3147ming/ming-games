@@ -2745,7 +2745,7 @@ export const SQUAD_STANDBY = [
  */
 export const POST3D = {
   enabled: true, // 总开关（WebGL2 不可用时自动降级为直渲，与此无关）
-  vignette: 0.42, // 暗角强度：收拢视线到画面中心
+  vignette: 0.32, // 暗角强度：收拢视线到画面中心（0.42→0.32 收窄，边缘场景轮廓不再死黑；属审美参数，非光照标定）
   chromatic: 0.0016, // 径向色差：金属/高光边缘的彩色镶边
   ao: {
     mix: 0.7, // AO 混入比例
