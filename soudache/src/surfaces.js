@@ -193,10 +193,12 @@ export function sampleSurface(kind, u, v, seed = 0x5d0a) {
     const lane = smooth(0.38, 0.66, L.blotch);
     const crack = scratch * smooth(0.45, 0.72, L.big);
     const tone = (L.big - 0.5) * 0.16 + (L.mid - 0.5) * 0.12 + (L.grit - 0.5) * 0.10;
-    r = 0.91 + tone - crack * 0.20 - stain * 0.07 + lane * 0.03;
-    g = 0.92 + tone - crack * 0.19 - stain * 0.07 + lane * 0.03;
-    b = 0.94 + tone - crack * 0.17 - stain * 0.05 + lane * 0.03;
-    h = 0.5 + (L.mid - 0.5) * 0.30 + (L.grit - 0.5) * 0.18 - crack * 0.34 - pore * 0.12;
+    // B1 效果预览：复用 concrete 已算好的 seam（2m 分仓缝），让地面不再是平滑灰面。
+    // 只调 rgb/高度，不动曝光、主光、顶点色（避免碰光照配比铁律）。
+    r = 0.91 + tone - crack * 0.20 - stain * 0.07 + lane * 0.03 - seam * 0.24;
+    g = 0.92 + tone - crack * 0.19 - stain * 0.07 + lane * 0.03 - seam * 0.23;
+    b = 0.94 + tone - crack * 0.17 - stain * 0.05 + lane * 0.03 - seam * 0.21;
+    h = 0.5 + (L.mid - 0.5) * 0.30 + (L.grit - 0.5) * 0.18 - crack * 0.34 - pore * 0.12 - seam * 0.34;
     rough = 0.84 + (L.grit - 0.5) * 0.14 + pore * 0.08 - lane * 0.14 + crack * 0.06;
   } else if (kind === 'metal') {
     const brush = (L.brushV - 0.5) * 0.16 + (L.brushH - 0.5) * 0.05;
