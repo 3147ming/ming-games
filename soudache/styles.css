@@ -135,6 +135,13 @@
   --df-panel-a82: rgba(14,17,20,0.82);
   --df-panel-a90: rgba(14,17,20,0.9);
 
+  /* 按钮三级亮度层级：主(accent 实心) > 次(btn 亮灰) > ghost/disabled。
+     次级按钮不再复用面板深黑 --df-panel（会与卡片背景融为一体），单独给一档更亮的底；
+     描边也提亮一档，让按钮轮廓从背景里浮出来。 */
+  --df-btn: #1E232A;
+  --df-btn-line: rgba(255,255,255,0.16);
+  --df-dim-2: #A8AEB6;
+
   /* ── 兼容别名：全站既有的 var(--bg/--amber/--cyan/...) 一次换肤，
         不必逐条改结构，也不破坏任何选择器。旧名只作映射，不再定义颜色值。 ── */
   --bg: var(--df-bg);
@@ -2805,11 +2812,19 @@ body.touch-mode .codex-grid {
   border: 1px solid var(--df-line);
   transition: border-color var(--df-t-fast) var(--df-ease-out),
               background var(--df-t-fast) var(--df-ease-out),
-              color var(--df-t-fast) var(--df-ease-out);
+              color var(--df-t-fast) var(--df-ease-out),
+              filter var(--df-t-fast) var(--df-ease-out);
 }
+
+/* 按钮三级亮度层级：主(accent 实心) > 次(btn 亮灰) > ghost/disabled。
+   次级按钮不再复用面板深黑（会与卡片背景融为一体），单独一档更亮的底 + 更亮的描边；
+   hover 用 filter 亮度统一提亮，不覆盖 .on/.lock/.danger 各自的状态色。 */
+.btn { border-color: var(--df-btn-line); background: var(--df-btn); }
 .btn.small, .btn.tiny { --df-cut: 4px; }
-.btn:hover:not(:disabled) { border-color: var(--df-accent); transform: none; }
-.btn.primary { background: var(--df-accent); color: var(--df-bg); }
+.btn:hover:not(:disabled) { border-color: var(--df-accent); transform: none; filter: brightness(1.08); }
+.btn.primary { background: var(--df-accent); border-color: var(--df-accent); color: var(--df-bg); }
+.btn.primary:hover:not(:disabled) { background: var(--df-accent); border-color: var(--df-accent); filter: brightness(1.1); }
+.btn.ghost { background: transparent; color: var(--df-dim-2); }
 .btn.danger { background: var(--df-danger-a14); color: var(--df-danger); }
 
 /* 拉丁战术标签：大写 + 0.08em 字距；中文不受 text-transform 影响 */
@@ -2900,7 +2915,7 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   appearance: none; background: transparent; border: 0;
   border-bottom: 1px solid var(--df-line); border-left: 2px solid transparent;
-  color: var(--df-dim); cursor: pointer;
+  color: var(--df-dim-2); cursor: pointer;
   transition: background var(--df-t-fast) var(--df-ease-out),
               color var(--df-t-fast) var(--df-ease-out),
               border-color var(--df-t-fast) var(--df-ease-out);
