@@ -1789,6 +1789,14 @@ function leaderboardBoards() {
 /** 当前登录身份。**必须声明在 save 之前**：存档键解析器要闭包引用它。 */
 let identity = null;
 
+/* 账号重开服务：**声明必须留在模块顶层**，初始化才放进下面的启动分支。
+ * 为什么拆开：Esc 暂停菜单的「⚙ 设置」和触屏菜单的「设置」都在启动分支之外注册点击回调，
+ * 它们要把 reset 传给 openSettings；若 reset 是启动分支内的 const，块外回调引用它会在
+ * 点击时抛 `ReferenceError: reset is not defined`（12-03 引入、全站静默失效）。
+ * 这里只提升绑定，真正的 createResetService 仍在分支内赋值 —— 那样 opts 里的箭头函数
+ * 仍能闭包捕获同分支的 auth / applyAccountReset，不会因提升而丢作用域。 */
+let reset = null;
+
 const save = createSaveManager({
   ctx: { state, worldState, npcs, dayNight, player },
   storageKey: () => saveKeyFor(identity?.accountId),
@@ -3328,7 +3336,7 @@ if (identity) save.migrateLegacy();
  * 范围：只清"这一局的进度"；账号密码 / 登录会话 / 玩家设置 / 别的账号的档都不动
  *      —— 清单是 reset.mjs 的 RESET_SCOPE，弹窗与这里读同一份，防止两边漂移
  * ================================================================== */
-const reset = createResetService({
+reset = createResetService({   // 赋值给模块顶层绑定（声明见上方），不要改回 const
   getAccountId: () => identity?.accountId ?? null,
   isRegistered: (id) => auth.isRegistered(id),
   // 用"只验不建会话"的 verify：重开只是确认操作者身份，不该改变谁在登录
