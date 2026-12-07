@@ -41,6 +41,7 @@ import { SKIN_TINT_ALPHA, DEFAULT_SKIN, SKINS, skinById, skinNeedsTint } from '.
 import { loadoutBuffs } from './loadout.js';  // 阶段 6-3：局外配装（纯数值，applyGrowth 之后叠加）
 import { SHOP_TIMES, rollShop, applyShopGood } from './shop.js';  // 阶段 6-4：局内商店「魂火商栈」（纯逻辑，不碰 DOM）
 import { WAVE_ARENA, waveArenaHalf, clampToWaveArena } from './wave-config.js';  // 波次模式：固定竞技场 + 边界夹紧
+import { CombatFeel } from './combat-feel.js';  // 打击感增强层（纯渲染，零玩法耦合；见文件头约束）
 
 // 阶段10 · P0-5：进化所需被动的短名。
 //   PASSIVES 的 label 是「伤害 +12%」这种长文案，塞不进底部 chip；
@@ -1198,6 +1199,18 @@ function hexRgb(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 /** 把基色向白插值 t 档，返回预生成的 css 颜色串（死亡闪白用）。 */
+/** 圆角矩形路径（仅 HUD 徽章底衬用；不依赖 ctx.roundRect 的浏览器支持）。 */
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 function flashPalette(hex, levels) {
   const from = hexRgb(hex), to = [255, 255, 255], out = [];
   for (let i = 0; i < levels; i++) {
@@ -4694,6 +4707,8 @@ export class Arena {
     this._banners = [];
     // 阶段 3 音效：每帧比对 core 状态增量来触发声音，这里存"上一帧的快照"
     this._sfx = { level: 0, hits: 0, kills: 0, chests: 0, gems: 0, hp: ARENA.PLAYER_HP, over: false, shots: 0 };
+    // 打击感增强层：纯渲染状态，与 core / reduced 解耦；只在渲染层 note/step/draw。
+    this._feel = new CombatFeel({ reduced: this.reduced });
     this._muteBtn = null;
     // 阶段10·P1-8：局内暂停（来电话/下车/带错装备都能先停，再决定继续或结算，不白打）。
     this.paused = false;
@@ -5150,6 +5165,9 @@ export class Arena {
     }
     // 表现层衰减永远按墙上时间（与倍速无关）：2x 时世界飞快、但打击反馈/飘字/白闪仍是正常速度。
     if (!this.core.done && !paused) this.core.stepFx(dt);
+    // 打击感：注意 core 只读增量（命中/击杀）→ 生成冲击环；表现层时间走墙上时钟。
+    // 与 stepFx 同一条件（done / paused 都不推进），保证暂停时特效不偷偷走完。
+    if (!this.core.done && !paused) { this._feel.note(this.core); this._feel.step(dt); }
 
     this._pdone('step');
     // 阶段 4-1：相机跟随。放在 step **之后**、绘制**之前** ——
@@ -5232,6 +5250,8 @@ export class Arena {
       const btn = document.createElement('button');
       btn.className = 'alu-choice';
       btn.dataset.i = String(i); // 阶段10·P1-9：数字键 1/2/3 选牌用
+      // 稀有度视觉分层（纯展示）：抽到传说那一刻要有"哇"的一下，这是 roguelike 的爽点来源。
+      if (up.rarity) btn.dataset.rarity = up.rarity;
       btn.innerHTML = this.core.waveMode
         ? `<span class="alu-tag" style="color:${up.rarityColor || ''}">${i + 1}·${up.rarityLabel || ''}</span><span class="alu-name">${up.label}</span><span class="alu-desc">${up.desc}</span>`
         : `<span class="alu-tag">${i + 1}·${CAT_LABEL[up.cat] || ''}</span><span class="alu-name">${up.label}</span><span class="alu-desc">${up.desc}</span>`;
@@ -5437,12 +5457,33 @@ export class Arena {
     const g = ARENA.GROUND_GRID;
     const left = this.cam.x - w / 2, top = this.cam.y - h / 2;
     const right = left + w, bottom = top + h;
+    // 战场氛围：纯黑底上叠一层「聚光灯」暖晕（中心亮、四周沉），让场地像一片被打亮的战场，
+    //   而不是一张空网格纸。波次模式以竞技场中心（世界原点）为光心，旧模式跟随玩家。
+    //   ★ 纯静态渐变、零 rng、零玩法字段 —— 只是给眼睛一个"这里有空间"的落点。
+    {
+      const wm = this.core && this.core.waveMode;
+      const cx = wm ? 0 : this.cam.x, cy = wm ? 0 : this.cam.y;
+      const rad = wm ? Math.max(WAVE_ARENA.W, WAVE_ARENA.H) * 0.62 : Math.max(w, h) * 0.70;
+      const gg = ctx.createRadialGradient(cx, cy, rad * 0.06, cx, cy, rad);
+      gg.addColorStop(0, 'rgba(150,112,64,0.115)');
+      gg.addColorStop(0.45, 'rgba(110,80,48,0.055)');
+      gg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gg;
+      ctx.fillRect(left, top, w, h);
+    }
     const x0 = Math.floor(left / g) * g, y0 = Math.floor(top / g) * g;
-    ctx.strokeStyle = 'rgba(232,227,218,0.045)';
+    // 主网格稍亮、每 4 格一条更亮的"分区线"：给玩家两个尺度的位移参照，纵深更强。
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = x0; x <= right; x += g) { ctx.moveTo(x, top); ctx.lineTo(x, bottom); }
     for (let y = y0; y <= bottom; y += g) { ctx.moveTo(left, y); ctx.lineTo(right, y); }
+    ctx.strokeStyle = 'rgba(232,227,218,0.055)';
+    ctx.stroke();
+    const g4 = g * 4;
+    ctx.beginPath();
+    for (let x = Math.floor(left / g4) * g4; x <= right; x += g4) { ctx.moveTo(x, top); ctx.lineTo(x, bottom); }
+    for (let y = Math.floor(top / g4) * g4; y <= bottom; y += g4) { ctx.moveTo(left, y); ctx.lineTo(right, y); }
+    ctx.strokeStyle = 'rgba(214,171,88,0.045)';
     ctx.stroke();
     // 阶段 4-7.x：地面碎片地标（按世界格哈希，确定性、随相机滚动）—— 给无限场一点"地形"，
     // 移动时画面有固定参照物，纵深感更强（点阵太规则，读不出位移）。只画 1/8 的格子，避免太密。
@@ -6068,6 +6109,8 @@ export class Arena {
     }
 
     this._pdone('deaths');
+    // 打击感：命中/击杀冲击环画在实体之上、HUD 之下（世界层，跟着相机）。
+    this._feel.draw(ctx);
     // 环绕刃（spec §7）：剑 + 旋转残影。
     // 残影不需要历史缓冲 —— 它就是"同一个形状在过去几个角度上的淡影"，
     // 角度是可以由当前角度直接算出来的，所以零额外内存。
@@ -6342,6 +6385,8 @@ export class Arena {
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, w, h);
     }
+    // 打击感：连杀充能的四角暖光（在暗角之后、HUD 之前，不压住任何数字）。
+    this._feel.drawScreen(ctx, w, h);
 
     // ── 阶段 4-10：受击红屏脉冲（玩家吃伤害时屏幕边缘泛红，快速衰减）── 纯屏幕层。
     if (!this.reduced && c.hurtT >= 0) {
@@ -6409,24 +6454,31 @@ export class Arena {
     //   HUD 也绝不会继承屏震偏移（HUD 抖动/位移 = 读错血条）或任何缩放。
     //   HUD 元素（血条 / 计时 / 击杀数 / 等级）一律固定字号、固定位置、无 scale 动画。
     ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
-    const remain = Math.ceil(c.remainSec);
-    const mm = Math.floor(remain / 60), ss = remain % 60;
-    ctx.fillStyle = COLOR.paper;
-    if (this._f1 !== FONT_BIG) { this._f1 = FONT_BIG; ctx.font = FONT_BIG; }
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(`${mm}:${String(ss).padStart(2, '0')}`, w / 2, 14);
+    // 波次模式的顶部整条由 .arena-wavehud（DOM）独占：波数/剩余秒/材料/危险都在那儿。
+    //   canvas 若再画 mm:ss 会和它叠成一片糊字（实测"0:10"压在"第 1/20 波·16s"上）。
+    //   旧连续局没有 DOM HUD，倒计时仍由 canvas 画。
+    if (!c.waveMode) {
+      const remain = Math.ceil(c.remainSec);
+      const mm = Math.floor(remain / 60), ss = remain % 60;
+      ctx.fillStyle = COLOR.paper;
+      if (this._f1 !== FONT_BIG) { this._f1 = FONT_BIG; ctx.font = FONT_BIG; }
+      ctx.textAlign = 'center';
+      ctx.fillText(`${mm}:${String(ss).padStart(2, '0')}`, w / 2, 14);
+    }
 
-    // 波次读数与倒计时同处一个视觉行（右对齐）：帮玩家理解"越来越密"不是错觉。
-    // 不要把它跟下方的 Lv/击杀 挤在同一行 —— 三个标签两行放，读起来会像排版事故。
-    if (this._f2 !== FONT_SMALL) { this._f2 = FONT_SMALL; ctx.font = FONT_SMALL; }
-    ctx.textAlign = 'right';
-    ctx.fillStyle = c.inClimax() ? COLOR.blade : COLOR.ink;
-    ctx.fillText(
-      c.inClimax() ? '高潮' : `波次 ${ARENA.WAVES.findIndex((x) => x === c.wave()) + 1}/${ARENA.WAVES.length}`,
-      w - 24, 24,
-    );
-    ctx.textAlign = 'left';
+    // 波次读数：旧模式画在计时下方左对齐（右上让给静音按钮，避免"波次"被"音"压住）。
+    //   波次模式则由 .arena-wavehud 的 DOM 层显示完整信息（波数/时间/材料/危险），
+    //   canvas 再画一遍会重叠且字被遮 —— 这里直接让位。
+    if (!c.waveMode) {
+      if (this._f2 !== FONT_SMALL) { this._f2 = FONT_SMALL; ctx.font = FONT_SMALL; }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = c.inClimax() ? COLOR.blade : COLOR.ink;
+      ctx.fillText(
+        c.inClimax() ? '高潮' : `波次 ${ARENA.WAVES.findIndex((x) => x === c.wave()) + 1}/${ARENA.WAVES.length}`,
+        24, 40,
+      );
+    }
 
     const barW = w - 48, barX = 24, hpY = 50;
     ctx.fillStyle = 'rgba(232,227,218,0.15)';
@@ -6484,18 +6536,26 @@ export class Arena {
       let tier = ARENA.COMBO_TIERS[0];
       for (const t of ARENA.COMBO_TIERS) if (c.combo >= t.n) tier = t;
       const urg = clamp(c.comboT / ARENA.COMBO_WINDOW, 0, 1);
-      ctx.font = FONT_COMBO(Math.round(tier.size * (0.84 + 0.16 * urg)));
-      ctx.fillStyle = tier.color;
-      ctx.globalAlpha = 0.45 + 0.55 * urg;
-      ctx.textAlign = 'center';
+      // 横向紧凑徽章取代旧的竖排三行（竖排在窄屏上像文字折行，读不出"连击"是一个词）。
+      // 快断时（urg 低）轻微闪烁 + 收缩，既是"要断了"的读数，也是给玩家的续连提示。
+      const blink = urg < 0.28 ? (0.55 + 0.45 * Math.sin(c.time / 70)) : 1;
+      const scale = 0.86 + 0.14 * urg;
+      const sz = Math.round(tier.size * scale);
+      const label = `连击 ×${c.combo}`;
+      ctx.font = FONT_COMBO(sz);
+      ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      const lines = ['连', '击', `×${c.combo}`];
-      let cy = h * 0.40;
-      for (const s of lines) {
-        ctx.fillText(s, w - 24, cy);
-        cy += tier.size + 6;
-      }
+      const bx = w - 18, by = h * 0.30;
+      // 底衬：半透明胶囊，让连击数在满屏敌人里也读得清（纯视觉，不参与判定）。
+      const tw = ctx.measureText(label).width;
+      ctx.globalAlpha = (0.45 + 0.55 * urg) * blink;
+      ctx.fillStyle = 'rgba(13,12,11,0.55)';
+      roundRectPath(ctx, bx - tw - 20, by - sz * 0.72, tw + 26, sz * 1.44, sz * 0.5);
+      ctx.fill();
+      ctx.fillStyle = tier.color;
+      ctx.fillText(label, bx - 8, by);
       ctx.globalAlpha = 1;
+      ctx.textAlign = 'center';
     }
 
     // ── 阶段 4-3：中央横幅（里程碑 / 后一阶段的 Boss 警告）──

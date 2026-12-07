@@ -463,6 +463,28 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
   box-shadow: var(--shadow);   /* 阶段11·P1-8：浮层卡片统一阴影 */
 }
 .alu-choice:hover { background: #251f33; }
+/* 稀有度分层：左边一条光条 + 边框/底色随档位升温，抽出传说时一眼抓眼（纯视觉）。 */
+.alu-choice[data-rarity="uncommon"] { border-left: 3px solid var(--rot); }
+.alu-choice[data-rarity="rare"] {
+  border-left: 3px solid var(--frost);
+  background: #161f2b;
+  box-shadow: inset 0 0 22px rgba(91,147,214,.10), var(--shadow);
+}
+.alu-choice[data-rarity="legendary"] {
+  border-left: 3px solid var(--gold);
+  border-color: var(--gold);
+  background: linear-gradient(100deg, #2a2113 0%, #1b1726 70%);
+  box-shadow: inset 0 0 26px rgba(217,169,74,.16), 0 0 18px rgba(217,169,74,.14), var(--shadow);
+  animation: alu-legend 1.6s ease-in-out infinite;
+}
+.alu-choice[data-rarity="legendary"] .alu-name { color: var(--gold); }
+@keyframes alu-legend {
+  0%, 100% { box-shadow: inset 0 0 26px rgba(217,169,74,.14), 0 0 14px rgba(217,169,74,.10), var(--shadow); }
+  50%      { box-shadow: inset 0 0 30px rgba(217,169,74,.24), 0 0 26px rgba(217,169,74,.28), var(--shadow); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alu-choice[data-rarity="legendary"] { animation: none; }
+}
 
 /* 阶段 6-4：魂火商栈（局内商店，暂停游戏）—— 布局与三选一一致，只是货物带价格。 */
 .arena-shop {
@@ -895,11 +917,21 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 }
 
 /* 桌面端：设备框加边线，画面不被拉宽变形 */
+/* 宽屏：把战场从"中间一条竖带"放宽，两侧不再是死黑。
+   WILD 是固定竞技场 + 相机跟随，放宽视口只改变"看到多少"，不改任何玩法坐标。 */
 @media (min-width: 520px) {
+  #frame {
+    /* 侧翼主题背景：暖棕聚光 + 极淡斜纹，代替原来的纯色暗场，消除廉价黑边感。 */
+    background:
+      repeating-linear-gradient(135deg, rgba(214,171,88,.022) 0 2px, transparent 2px 22px),
+      radial-gradient(ellipse 70% 90% at 50% 42%, #2a2018 0%, #171310 55%, var(--ink) 100%);
+  }
   #device {
+    max-width: 900px;
     height: min(92vh, 900px);
-    border: 1px solid var(--line);
+    border: 1px solid rgba(214,171,88,.28);
     border-radius: var(--mg-r-md);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 24px 70px rgba(0,0,0,.65), 0 0 90px rgba(214,171,88,.06);
   }
 }
 
