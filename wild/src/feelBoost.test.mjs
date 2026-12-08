@@ -20,7 +20,8 @@ test('打击感层作为独立纯渲染模块存在，且不 import 任何玩法
 test('Arena 已接线 CombatFeel：import / 构造 / note+step / 两个 draw 钩子', () => {
   assert.match(arena, /import \{ CombatFeel \} from '\.\/combat-feel\.js'/);
   assert.match(arena, /this\._feel = new CombatFeel\(/);
-  assert.match(arena, /this\._feel\.note\(this\.core\); this\._feel\.step\(dt\)/);
+  assert.match(arena, /this\._feel\.note\(this\.core\);\s*\n\s*this\._feel\.step\(dt\)/,
+    '暂停时仍须 step，否则顿帧白闪会冻在暂停画面上');
   assert.match(arena, /this\._feel\.draw\(ctx\)/);
   assert.match(arena, /this\._feel\.drawScreen\(ctx, w, h\)/);
 });
@@ -125,4 +126,65 @@ test('地图竖切修复：波次模式整场缩放 + 相机居中，且读 core
     '世界层必须先居中再 scale');
   assert.match(arena, /const cvw = w \/ zoom, cvh = h \/ zoom/,
     '剔除边界必须按缩放后的可见世界范围放大，否则可见的怪被误剔');
+});
+
+test('波次射程再削一半：所有射程入口统一乘倍率，AoE 半径不受影响', async () => {
+  // 源码级：漏掉任何一处都会出现"怪在射程外被清掉"或"射程买了没用"。
+  assert.match(arena, /waveRangeMul\(\)\s*\{\s*return this\.waveMode \? 0\.5 : 1;\s*\}/);
+  assert.match(arena, /const R = ARENA\.ATTACK_RANGE \* this\.waveRangeMul\(\), R2 = R \* R;/);
+  assert.match(arena, /const reachDefault = ARENA\.ATTACK_RANGE \* this\.waveRangeMul\(\) \* ARENA\.PROJ_REACH_MUL/);
+  assert.match(arena, /const range = ARENA\.LASER_RANGE \* this\.waveRangeMul\(\);/);
+  assert.match(arena, /const range = ARENA\.SWORD_RANGE \* this\.waveRangeMul\(\);/);
+  assert.match(arena, /range: ARENA\.SENTRY_RANGE \* this\.waveRangeMul\(\)/);
+  // 远程精英必须同步靠近，否则玩家射程短了、它却还站在远处点玩家。
+  assert.match(arena, /const keep = ARENA\.RANGED_KEEP_DIST \* rm, band = ARENA\.RANGED_BAND \* rm;/);
+  assert.match(arena, /d <= ARENA\.RANGED_FIRE_RANGE \* rm/);
+
+  // 行为级：波次 0.5、旧连续局 1（历史平衡不动）。
+  const { ArenaCore } = await import('./arena.js');
+  const { Rng } = await import('./rng.js');
+  const wave = new ArenaCore({ rng: new Rng('range-wave'), wave: { mode: '20' } });
+  const legacy = new ArenaCore({ rng: new Rng('range-legacy'), wave: null });
+  assert.equal(wave.waveRangeMul(), 0.5);
+  assert.equal(legacy.waveRangeMul(), 1);
+});
+
+test('打击感可见性：hitStopK 真正接入渲染，冲击环与白闪过肉眼阈值', () => {
+  const feel = fs.readFileSync(path.join(ROOT, 'combat-feel.js'), 'utf8');
+  // 上一版 hitStopK 定义了却没人用，是"没有效果"的根因之一。
+  assert.match(arena, /this\._feel\.hitStopK \* 0\.05/, '渲染层必须用 hitStopK 做顿帧顶一下');
+  assert.match(feel, /globalCompositeOperation = 'lighter'/);
+  assert.match(feel, /this\.hitStopK \* 0\.10/, '顿帧必须有屏幕暖白闪');
+  assert.match(feel, /this\.reduced \? 0\.12 : \(big \? 0\.42 : 0\.34\)/, '命中环寿命必须够长');
+  assert.match(feel, /0\.52, 'kill'/, '击杀环寿命必须够长');
+});
+
+test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v3', () => {
+  const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
+  assert.match(sw, /var VERSION = 'wild-v3'/);
+});
+
+test('打击感层在真实 core 命中时确实触发顿帧/冲击环/暖光（不是只写在代码里）', async () => {
+  const { ArenaCore } = await import('./arena.js');
+  const { Rng } = await import('./rng.js');
+  const core = new ArenaCore({ rng: new Rng('feel-real'), wave: { mode: '20' } });
+  const f = new CombatFeel();
+  f.note(core);                       // 基线帧
+  let maxHitK = 0, maxRings = 0, maxWarm = 0, maxCharge = 0;
+  for (let i = 0; i < 600 && !core.done; i++) {
+    if (core.pendingUpgrade) { core.chooseUpgrade(0); continue; }
+    if (core.wd && core.wd.phase === 'shop') { core.wd.nextWave(); continue; }
+    core.step(0.05, { x: 0, y: 0 });
+    f.note(core);
+    f.step(0.05);
+    maxHitK = Math.max(maxHitK, f.hitStopK);
+    maxRings = Math.max(maxRings, f.rings.length);
+    maxWarm = Math.max(maxWarm, f.warm);
+    maxCharge = Math.max(maxCharge, f.charge);
+  }
+  assert.ok(core.hits > 0, '真实 core 应产生命中');
+  assert.ok(maxHitK > 0, 'hitStopK 必须真的被触发——普攻也顿半拍');
+  assert.ok(maxRings > 0, '冲击环必须真的生成');
+  assert.ok(maxWarm > 0, '击杀暖光必须真的生成');
+  assert.ok(maxCharge > 0, '连杀充能必须真的累积');
 });

@@ -1324,6 +1324,10 @@ export class ArenaCore {
     this.kills = 0;
     this.gemsCollected = 0;
     this.hits = 0;          // 投射物/武器命中次数（仅作统计 + 音效触发，不影响任何玩法口径）
+    // ★ 纯 core 健壮性：连杀横幅在 killEnemy 里 push，但旧实现只在渲染层构造 _banners。
+    //   无渲染环境（模拟/单测/SSR）一击杀就抛 TypeError。放在 core 里初始化，渲染层随后
+    //   再赋一次也无害；横幅本身是纯展示，不进任何玩法与结算口径。
+    this._banners = [];
     // ★ 阶段 4-9：击杀**来源**归因。spec 的硬断言是「主动技能造成的击杀 < 总击杀的 15%、
     //   武器 > 80%」—— 没有这张表，那条断言就无从核对（只能靠读代码猜）。
     //   它是**纯统计**：不喂给任何伤害/经济/刷怪判定，写错了也只影响读数本身。
@@ -2024,7 +2028,7 @@ export class ArenaCore {
     //   "怪必须走近到射程内才会挨打"这句话才真的成立 —— 也才谈得上"让怪走进屏幕再死"。
     // ★ 阶段 5：射程改成**逐弹**算 —— 剑气带自己的 maxDist(380)，
     //   沿用下面这个按 ATTACK_RANGE(240) 推出的通用值会被悄悄砍到 264，spec 的 380 就白写了。
-    const reachDefault = ARENA.ATTACK_RANGE * ARENA.PROJ_REACH_MUL * this.projReachMul;
+    const reachDefault = ARENA.ATTACK_RANGE * this.waveRangeMul() * ARENA.PROJ_REACH_MUL * this.projReachMul;
     const clipHalf = this.viewClipHalf();
     const clipW = clipHalf.x, clipH = clipHalf.y;
     this.projectiles = this.projectiles.filter((p) => {
@@ -2332,6 +2336,19 @@ export class ArenaCore {
   }
 
   /**
+   * ★ 波次模式射程倍率：0.5（再削一半）。
+   * 参考 Brotato / 俯视角割草的通用手感——角色半径约 12px 时，射程 240 等于 20 倍身位，
+   * 玩家一眼看到的是"怪还没进画面就被清掉"；削到 120 才是"怪走进来才挨打"的近身节奏。
+   * 旧连续局保持 1：它的 240 是跑满 16 局验收过的平衡点，且远程精英站位 200 与之配套，
+   * 不动它就不会破坏历史平衡。所有射程类读数（投射物索敌/回收、直斩、剑气、哨兵）
+   * 以及远程精英的站位/开火距离**统一乘这个倍率**，避免"玩家射程短了但怪还站远处点你"。
+   * AoE 半径（毒雾圈/环绕刃）不乘——它们是贴身范围，乘了等于废掉武器。
+   */
+  waveRangeMul() {
+    return this.waveMode ? 0.5 : 1;
+  }
+
+  /**
    * 波次模式的出生偏移：怪从**固定竞技场边缘**进场，而不是跟着玩家走的无界环。
    * 这是 Brotato 与幸存者类最直观的一条差异 —— 玩家不能靠一直跑把战场拖成长廊。
    * ★ 不消耗额外 rng：方向沿用调用方已经抽好的 ang，dist 只用来做一点点内侧抖动。
@@ -2499,7 +2516,9 @@ export class ArenaCore {
    * 不消耗 rng 的帧（只有开火那一帧抽间隔），所以冻结/远离时它对确定性流零影响。
    */
   stepRanged(e, ux, uy, d, dt) {
-    const keep = ARENA.RANGED_KEEP_DIST, band = ARENA.RANGED_BAND;
+    // ★ 波次模式射程削半后，远程精英同步靠近，否则它站在玩家打不到的地方一直点你。
+    const rm = this.waveRangeMul();
+    const keep = ARENA.RANGED_KEEP_DIST * rm, band = ARENA.RANGED_BAND * rm;
     // 径向分量：太远则进、太近则退、**在死区内为 0**（死区是防抖的关键，见常量注释）
     let rx = 0, ry = 0;
     if (d > keep + band) { rx = ux; ry = uy; }
@@ -2515,7 +2534,7 @@ export class ArenaCore {
     e.fireT -= dt;
     if (e.fireT <= 0) {
       e.fireT = ARENA.RANGED_FIRE_MIN + this.rng.next() * (ARENA.RANGED_FIRE_MAX - ARENA.RANGED_FIRE_MIN);
-      if (d <= ARENA.RANGED_FIRE_RANGE) this.fireBullet(e, ux, uy);
+      if (d <= ARENA.RANGED_FIRE_RANGE * rm) this.fireBullet(e, ux, uy);
     }
   }
 
@@ -2560,7 +2579,7 @@ export class ArenaCore {
    * 返回是否成功开火（射程内无目标则不开火，也就不会白白消耗攻速节拍）。
    */
   fireVolley() {
-    const R = ARENA.ATTACK_RANGE, R2 = R * R;
+    const R = ARENA.ATTACK_RANGE * this.waveRangeMul(), R2 = R * R;
     const cand = [];
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -4142,7 +4161,7 @@ export class ArenaCore {
     else if (id === 'mist') this.mist = { dmg: ARENA.MIST_DMG, r: ARENA.MIST_R, interval: ARENA.MIST_CD, cd: 0, zones: [] };
     // 内容批三：守望之瞳。turrets 是**世界**状态（每座独立位置/寿命/冷却）。
     else if (id === 'sentry') this.sentry = {
-      dmg: ARENA.SENTRY_DMG, range: ARENA.SENTRY_RANGE,
+      dmg: ARENA.SENTRY_DMG, range: ARENA.SENTRY_RANGE * this.waveRangeMul(),
       interval: ARENA.SENTRY_INTERVAL, maxTurrets: 1, placeCd: 0, turrets: [],
     };
   }
@@ -4295,7 +4314,8 @@ export class ArenaCore {
     const L = this.laser;
     if (L.cd > 0) L.cd -= dt;
     if (L.cd > 0) return;
-    const tgt = this.nearestEnemy(ARENA.LASER_RANGE);
+    const range = ARENA.LASER_RANGE * this.waveRangeMul();
+    const tgt = this.nearestEnemy(range);
     // §4-8 一-2：直斩也不许隔空打屏幕外的怪 —— 目标本身必须在可见矩形内
     // （否则它会朝着屏幕外"砍"一道谁也看不见的光，节拍白耗）。
     // ★ 波次模式可见矩形 = 整个固定竞技场（viewClipHalf），不再是窄视口。
@@ -4317,7 +4337,7 @@ export class ArenaCore {
         if (e.dead) continue;
         const rx = e.x - px, ry = e.y - py;
         const proj = rx * ux + ry * uy;              // 沿光束的投影长度
-        if (proj < 0 || proj > ARENA.LASER_RANGE) continue;
+        if (proj < 0 || proj > range) continue;
         // §4-8 一-2：光束不许打到可见矩形外的怪。旧连续局用视口半宽，
         // 波次模式用整个竞技场半宽（viewClipHalf）—— 否则窄视口会把场内射程砍掉一半。
         if (ARENA.WEAPON_VIEW_CLIP
@@ -4327,7 +4347,7 @@ export class ArenaCore {
         // 阶段 4-7：走统一伤害入口（护盾吸收 / 击杀 / 命中读数一套口径）。
         this.applyHit(e, L.dmg, { ux, uy, dist: ARENA.DEATH_DRIFT, live: false }, false, 'laser');
       }
-      this.pushFx({ kind: 'beam', x: px, y: py, ang, len: ARENA.LASER_RANGE, w: L.w, t: 0, life: ARENA.LASER_FX });
+      this.pushFx({ kind: 'beam', x: px, y: py, ang, len: range, w: L.w, t: 0, life: ARENA.LASER_FX });
     }
     this.enemies = this.enemies.filter((e) => !e.dead);
     this.laserCasts += 1;
@@ -4351,7 +4371,8 @@ export class ArenaCore {
     const S = this.sword;
     if (S.cd > 0) S.cd -= dt;
     if (S.cd > 0) return;
-    const tgt = this.nearestEnemy(ARENA.SWORD_RANGE);
+    const range = ARENA.SWORD_RANGE * this.waveRangeMul();
+    const tgt = this.nearestEnemy(range);
     // §4-8 一-2 同款闸门：不许隔空砍可见矩形外的怪（否则对着空气"唰"一下，节拍白耗）。
     // 波次模式用竞技场半宽，剑气 380 的射程不再被窄视口砍成 195。
     const clipHalf = this.viewClipHalf();
@@ -4375,7 +4396,7 @@ export class ArenaCore {
         x: px, y: py,
         vx: Math.cos(ang) * S.speed, vy: Math.sin(ang) * S.speed,
         r: ARENA.SWORD_R, life: ARENA.SWORD_LIFE, dead: false,
-        dmg: S.dmg, pierce: true, maxDist: ARENA.SWORD_RANGE, sword: true, src: 'sword', ang, hits: [],
+        dmg: S.dmg, pierce: true, maxDist: range, sword: true, src: 'sword', ang, hits: [],
       });
     }
     this.swordCasts += 1;
@@ -5188,7 +5209,10 @@ export class Arena {
     if (!this.core.done && !paused) this.core.stepFx(dt);
     // 打击感：注意 core 只读增量（命中/击杀）→ 生成冲击环；表现层时间走墙上时钟。
     // 与 stepFx 同一条件（done / paused 都不推进），保证暂停时特效不偷偷走完。
-    if (!this.core.done && !paused) { this._feel.note(this.core); this._feel.step(dt); }
+    // ★ 暂停/结算时不再 note，但仍旧 step：让冲击环与顿帧白闪自然衰减掉，
+    //   否则暂停恰好发生在命中的 85ms 内时，白闪会一直冻在暂停画面上。
+    if (!this.core.done && !paused) this._feel.note(this.core);
+    this._feel.step(dt);
 
     this._pdone('step');
     // 阶段 4-1：相机跟随。放在 step **之后**、绘制**之前** ——
@@ -5739,6 +5763,10 @@ export class Arena {
     this._zoom = zoom;
     ctx.translate(w / 2 + this._shakeX * zoom, h / 2 + this._shakeY * zoom);
     if (zoom !== 1) ctx.scale(zoom, zoom);
+    // ★ 打击感顿帧：命中/击杀瞬间整场"顶"一下（最多放大 5%，85ms 内衰减到 0）。
+    //   由 hitStopK 驱动，纯表现层，不改世界坐标/玩法数值；HUD 在 restore 之后不受影响。
+    const punch = this._feel ? 1 + this._feel.hitStopK * 0.05 : 1;
+    if (punch !== 1) ctx.scale(punch, punch);
     ctx.translate(-this.cam.x, -this.cam.y);
     // 世界层实际可见的世界尺寸（缩放后变大）—— 地面绘制与剔除都要用它，否则边缘会空白/误剔。
     const vw = w / zoom, vh = h / zoom;
