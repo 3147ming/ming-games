@@ -2025,7 +2025,8 @@ export class ArenaCore {
     // ★ 阶段 5：射程改成**逐弹**算 —— 剑气带自己的 maxDist(380)，
     //   沿用下面这个按 ATTACK_RANGE(240) 推出的通用值会被悄悄砍到 264，spec 的 380 就白写了。
     const reachDefault = ARENA.ATTACK_RANGE * ARENA.PROJ_REACH_MUL * this.projReachMul;
-    const clipW = this.w / 2, clipH = this.h / 2;
+    const clipHalf = this.viewClipHalf();
+    const clipW = clipHalf.x, clipH = clipHalf.y;
     this.projectiles = this.projectiles.filter((p) => {
       if (p.dead || p.life <= 0) return false;
       const dx = p.x - this.player.x, dy = p.y - this.player.y;
@@ -2312,6 +2313,22 @@ export class ArenaCore {
       dx *= k; dy *= k;
     }
     return { dx, dy };
+  }
+
+  /**
+   * 武器视口裁剪的边界半宽/半高。
+   * ★ 修复「武器范围被大削」：原实现一律用 this.w/2 / this.h/2（视口半宽），
+   *   老版竖屏视口半宽只有 ~195px，而投射物射程 240、剑气 380 —— 射程全被视口卡死，
+   *   表现为"射程买了也没用/怪走近了才打得到"。波次模式是**固定竞技场**，
+   *   竞技场比视口大，敌人本来就在场内，裁剪边界必须用场地半宽，视口裁剪在波次模式下无意义。
+   *   旧连续局没有固定场地，仍用视口半宽（保留原有"不许隔空打屏外"的裁定）。
+   */
+  viewClipHalf() {
+    if (this.waveMode) {
+      const h = waveArenaHalf();
+      return { x: h.x, y: h.y };
+    }
+    return { x: this.w / 2, y: this.h / 2 };
   }
 
   /**
@@ -4279,11 +4296,13 @@ export class ArenaCore {
     if (L.cd > 0) L.cd -= dt;
     if (L.cd > 0) return;
     const tgt = this.nearestEnemy(ARENA.LASER_RANGE);
-    // §4-8 一-2：直斩也不许隔空打屏幕外的怪 —— 目标本身必须在视口矩形内
+    // §4-8 一-2：直斩也不许隔空打屏幕外的怪 —— 目标本身必须在可见矩形内
     // （否则它会朝着屏幕外"砍"一道谁也看不见的光，节拍白耗）。
+    // ★ 波次模式可见矩形 = 整个固定竞技场（viewClipHalf），不再是窄视口。
+    const clipHalf = this.viewClipHalf();
     if (tgt && ARENA.WEAPON_VIEW_CLIP
-      && (Math.abs(tgt.x - this.player.x) - tgt.r > this.w / 2
-        || Math.abs(tgt.y - this.player.y) - tgt.r > this.h / 2)) return;
+      && (Math.abs(tgt.x - this.player.x) - tgt.r > clipHalf.x
+        || Math.abs(tgt.y - this.player.y) - tgt.r > clipHalf.y)) return;
     if (!tgt) return; // 射程内无目标：不消耗节拍，等敌人走近（与自动攻击同一口径）
     L.cd = L.interval;
     const px = this.player.x, py = this.player.y;
@@ -4299,10 +4318,10 @@ export class ArenaCore {
         const rx = e.x - px, ry = e.y - py;
         const proj = rx * ux + ry * uy;              // 沿光束的投影长度
         if (proj < 0 || proj > ARENA.LASER_RANGE) continue;
-        // §4-8 一-2：光束不许打到屏幕外的怪。横向才是约束（半宽 195 < 射程 240），
-        // 竖向 422 > 240 永远够不着边 —— 但两条都写上，免得哪天视口变成横屏就漏了。
+        // §4-8 一-2：光束不许打到可见矩形外的怪。旧连续局用视口半宽，
+        // 波次模式用整个竞技场半宽（viewClipHalf）—— 否则窄视口会把场内射程砍掉一半。
         if (ARENA.WEAPON_VIEW_CLIP
-          && (Math.abs(rx) - e.r > this.w / 2 || Math.abs(ry) - e.r > this.h / 2)) continue;
+          && (Math.abs(rx) - e.r > clipHalf.x || Math.abs(ry) - e.r > clipHalf.y)) continue;
         const perp = Math.abs(-rx * uy + ry * ux);   // 到光束中轴的垂距
         if (perp > half + e.r) continue;
         // 阶段 4-7：走统一伤害入口（护盾吸收 / 击杀 / 命中读数一套口径）。
@@ -4333,10 +4352,12 @@ export class ArenaCore {
     if (S.cd > 0) S.cd -= dt;
     if (S.cd > 0) return;
     const tgt = this.nearestEnemy(ARENA.SWORD_RANGE);
-    // §4-8 一-2 同款闸门：不许隔空砍屏幕外的怪（否则对着空气"唰"一下，节拍白耗）。
+    // §4-8 一-2 同款闸门：不许隔空砍可见矩形外的怪（否则对着空气"唰"一下，节拍白耗）。
+    // 波次模式用竞技场半宽，剑气 380 的射程不再被窄视口砍成 195。
+    const clipHalf = this.viewClipHalf();
     if (tgt && ARENA.WEAPON_VIEW_CLIP
-      && (Math.abs(tgt.x - this.player.x) - tgt.r > this.w / 2
-        || Math.abs(tgt.y - this.player.y) - tgt.r > this.h / 2)) return;
+      && (Math.abs(tgt.x - this.player.x) - tgt.r > clipHalf.x
+        || Math.abs(tgt.y - this.player.y) - tgt.r > clipHalf.y)) return;
     if (!tgt) return;   // 射程内无目标：不消耗节拍，等敌人走近
     S.cd = S.interval;
     const px = this.player.x, py = this.player.y;
@@ -5383,6 +5404,12 @@ export class Arena {
     const c = this.core;
     if (!c) return;
     const p = c.player;
+    // 波次模式整场可见：相机锁在场地中心，不跟随玩家（跟随+缩放会让画面整体漂出场地）。
+    if (c.waveMode) {
+      this.cam.x = 0; this.cam.y = 0; this._camReady = true;
+      this._updateShake(dt);
+      return;
+    }
     if (!this._camReady) { this.cam.x = p.x; this.cam.y = p.y; this._camReady = true; this._clampWaveCam(); return; }
     const k = 1 - Math.exp(-Math.max(dt, 0) / ARENA.CAM_TAU);
     this.cam.x += (p.x - this.cam.x) * k;
@@ -5391,15 +5418,29 @@ export class Arena {
     this._updateShake(dt);
   }
 
-  /** 波次模式相机停在固定竞技场内；视口比场地还宽时直接居中。旧连续局不调用。 */
+  /** 波次模式相机固定居中（整场缩放后全场可见，不再跟随玩家）。旧连续局不调用。
+   *  ★ 修复「地图竖着切一半」：原先相机跟随 + 窄视口，只露出中间一条。
+   *    现在渲染层把整个竞技场缩放进视口，相机必须锁在场地中心 (0,0)，
+   *    否则缩放会把相机偏移一起放大，画面跟着玩家漂出场地。 */
   _clampWaveCam() {
     const c = this.core;
     if (!c || !c.waveMode) return;
+    this.cam.x = 0;
+    this.cam.y = 0;
+  }
+
+  /** 波次模式整场缩放系数：把固定竞技场完整塞进视口。
+   *  用内圈半宽高（扣掉墙）算，留一点边距；结果封顶 1（视口够大时不放大）。
+   *  旧连续局返回 1（无界地图，跟随相机，不做整场缩放）。 */
+  _waveZoom() {
+    const c = this.core;
+    if (!c || !c.waveMode) return 1;
     const hb = waveArenaHalf();
-    const hw = Math.max(0, (Number(this.w) || 0) / 2);
-    const hh = Math.max(0, (Number(this.h) || 0) / 2);
-    this.cam.x = hw >= hb.x ? 0 : clamp(this.cam.x, -hb.x + hw, hb.x - hw);
-    this.cam.y = hh >= hb.y ? 0 : clamp(this.cam.y, -hb.y + hh, hb.y - hh);
+    const pad = 1.04; // 场地外留一点缝，避免墙贴着视口边
+    // ★ 视口尺寸在 core.w/core.h 上（Arena 渲染实例没有 this.w），别读错对象。
+    const vw = Number(c.w) || 1, vh = Number(c.h) || 1;
+    const z = Math.min(vw / (hb.x * 2 * pad), vh / (hb.y * 2 * pad));
+    return clamp(z, 0.2, 1);
   }
 
   /**
@@ -5457,20 +5498,23 @@ export class Arena {
     const g = ARENA.GROUND_GRID;
     const left = this.cam.x - w / 2, top = this.cam.y - h / 2;
     const right = left + w, bottom = top + h;
-    // 战场氛围：纯黑底上叠一层「聚光灯」暖晕（中心亮、四周沉），让场地像一片被打亮的战场，
-    //   而不是一张空网格纸。波次模式以竞技场中心（世界原点）为光心，旧模式跟随玩家。
-    //   ★ 纯静态渐变、零 rng、零玩法字段 —— 只是给眼睛一个"这里有空间"的落点。
-    {
-      const wm = this.core && this.core.waveMode;
-      const cx = wm ? 0 : this.cam.x, cy = wm ? 0 : this.cam.y;
-      const rad = wm ? Math.max(WAVE_ARENA.W, WAVE_ARENA.H) * 0.62 : Math.max(w, h) * 0.70;
-      const gg = ctx.createRadialGradient(cx, cy, rad * 0.06, cx, cy, rad);
-      gg.addColorStop(0, 'rgba(150,112,64,0.115)');
-      gg.addColorStop(0.45, 'rgba(110,80,48,0.055)');
+    // 战场氛围（轻量版）：原先这里每帧新建一次 createRadialGradient + 全屏 fillRect，
+    //   在 DPR2 大画布上是明确的掉帧源（用户实测"卡死"）。渐变本身并无玩法意义，
+    //   改成缓存在 this 上的静态渐变对象：只在尺寸/中心变化时重建；中心用玩家附近近似，
+    //   不再每帧跟着相机重算。网格仍逐格绘制（成本低），保留位移参照。
+    const gstate = this._groundGlow || (this._groundGlow = { w: 0, h: 0, g: null });
+    if (!gstate.g || gstate.w !== w || gstate.h !== h) {
+      const gg = ctx.createRadialGradient(0, 0, 1, 0, 0, Math.max(w, h) * 0.7);
+      gg.addColorStop(0, 'rgba(150,112,64,0.10)');
+      gg.addColorStop(0.5, 'rgba(110,80,48,0.045)');
       gg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gg;
-      ctx.fillRect(left, top, w, h);
+      gstate.g = gg; gstate.w = w; gstate.h = h;
     }
+    ctx.save();
+    ctx.translate(this.cam.x, this.cam.y);
+    ctx.fillStyle = gstate.g;
+    ctx.fillRect(-w, -h, w * 2, h * 2);
+    ctx.restore();
     const x0 = Math.floor(left / g) * g, y0 = Math.floor(top / g) * g;
     // 主网格稍亮、每 4 格一条更亮的"分区线"：给玩家两个尺度的位移参照，纵深更强。
     ctx.lineWidth = 1;
@@ -5689,8 +5733,16 @@ export class Arena {
     ctx.save();
     // ★ 阶段 4-3：屏震 = 相机偏移。它只作用在世界层 —— HUD 不跟着抖
     //  （数字跟着抖就没法读了，而"我还有多少血"恰恰是最不能读错的那个数）。
-    ctx.translate(w / 2 - this.cam.x + this._shakeX, h / 2 - this.cam.y + this._shakeY);
-    this._renderGround(ctx, w, h);
+    // ★ 修复「地图竖着切一半」：波次模式整场缩放 —— 视口中心 → scale(zoom) → 减去相机。
+    //   整场可见后场地不再超出视口，玩家一眼能看到所有敌人（Brotato 的核心体验）。
+    const zoom = this._waveZoom();
+    this._zoom = zoom;
+    ctx.translate(w / 2 + this._shakeX * zoom, h / 2 + this._shakeY * zoom);
+    if (zoom !== 1) ctx.scale(zoom, zoom);
+    ctx.translate(-this.cam.x, -this.cam.y);
+    // 世界层实际可见的世界尺寸（缩放后变大）—— 地面绘制与剔除都要用它，否则边缘会空白/误剔。
+    const vw = w / zoom, vh = h / zoom;
+    this._renderGround(ctx, vw, vh);
     this._renderWaveBoundary(ctx);   // 波次模式：固定竞技场边界（旧连续局直接返回）
     this._renderMist(ctx, c);   // 阶段10·P1-6：毒雾地面（在实体之下、地面之上）
     if (c.weapons && c.weapons.sentry) this._renderSentry(ctx, c);   // 内容批三：守望之瞳
@@ -5765,8 +5817,10 @@ export class Arena {
     // ★ 阶段 4-1 加了视口剔除：同屏上限提到 220，而其中一大截是 750~1000px 外的**在途**怪，
     //   它们根本不在画面里 —— 每帧对它们调一次 drawImage（或画一条路径）是纯浪费。
     //   边距取 80：给死亡爆裂的外扩、以及"精灵比碰撞圈大一圈"留余量。
-    const vx0 = this.cam.x - w / 2 - 80, vx1 = this.cam.x + w / 2 + 80;
-    const vy0 = this.cam.y - h / 2 - 80, vy1 = this.cam.y + h / 2 + 80;
+    //   ★ 整场缩放后可见世界范围变成 w/zoom，剔除边界必须跟着放大，否则缩放可见的怪被误剔。
+    const cvw = w / zoom, cvh = h / zoom;
+    const vx0 = this.cam.x - cvw / 2 - 80, vx1 = this.cam.x + cvw / 2 + 80;
+    const vy0 = this.cam.y - cvh / 2 - 80, vy1 = this.cam.y + cvh / 2 + 80;
     for (const e of c.enemies) {
       if (e.x < vx0 || e.x > vx1 || e.y < vy0 || e.y > vy1) continue;
       // 阶段 4-7.x：出生淡入（纯视觉）。ap<1 时整体缩放+淡出，从 0 长成满尺寸。

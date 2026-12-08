@@ -14,10 +14,12 @@
 
    升级
    - VERSION 手工维护：wild-v1 → v2 → …；产物一变缓存名就变，
+     ★ 每次改了 JS/CSS 必须 bump 版本号，否则 stale-while-revalidate 会让老用户
+       一直拿着旧缓存（新特性"看不见"）；bump 后 activate 清旧缓存、重装新资源。
      旧缓存会在 activate 里被清掉。
    ============================================================= */
 
-var VERSION = 'wild-v1';
+var VERSION = 'wild-v2';
 var CACHE = VERSION;
 var BASE = self.registration ? self.registration.scope : self.location.href.replace(/sw\.js.*$/, '');
 

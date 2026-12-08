@@ -13,6 +13,7 @@
  */
 
 const TAU = Math.PI * 2;
+const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
 
 /** 命中冲击环：命中瞬间在敌人处炸开的一圈亮弧，ease-out 扩散 + 淡出。 */
 class ImpactRing {
@@ -148,10 +149,16 @@ export class CombatFeel {
     if (k <= 0.01) return;
     ctx.save();
     // 四角向内的暖色渐晕：越"手顺"越亮，但压得很淡，不盖住 HUD 数字。
-    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.66);
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, `rgba(214,171,88,${(0.14 * k).toFixed(3)})`);
-    ctx.fillStyle = g;
+    // ★ 卡顿修复：渐变对象缓存复用，不再每帧 createRadialGradient；强度用 globalAlpha
+    //   调（原本靠改颜色 stop 的字符串，每帧都要重新解析一次颜色）。仅在尺寸变化时重建。
+    if (!this._sg || this._sgW !== w || this._sgH !== h) {
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.66);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, 'rgba(214,171,88,0.14)');
+      this._sg = g; this._sgW = w; this._sgH = h;
+    }
+    ctx.globalAlpha = clamp01(k);
+    ctx.fillStyle = this._sg;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }

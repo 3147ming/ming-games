@@ -917,21 +917,15 @@ button.big.ghost:hover { background: var(--ink3); border-color: var(--paper-dim)
 }
 
 /* 桌面端：设备框加边线，画面不被拉宽变形 */
-/* 宽屏：把战场从"中间一条竖带"放宽，两侧不再是死黑。
-   WILD 是固定竞技场 + 相机跟随，放宽视口只改变"看到多少"，不改任何玩法坐标。 */
+/* 宽屏：适度放宽到 720px，让波次整场缩放后场地够大、玩家不看成一个点。
+   ★ 卡死的真凶是每帧全屏 createRadialGradient（已改成缓存渐变），不是画布宽度本身；
+     900px 仍偏激进（DPR2 下 1800px），回退到 720px 兼顾"看得清"和"不卡"。 */
 @media (min-width: 520px) {
-  #frame {
-    /* 侧翼主题背景：暖棕聚光 + 极淡斜纹，代替原来的纯色暗场，消除廉价黑边感。 */
-    background:
-      repeating-linear-gradient(135deg, rgba(214,171,88,.022) 0 2px, transparent 2px 22px),
-      radial-gradient(ellipse 70% 90% at 50% 42%, #2a2018 0%, #171310 55%, var(--ink) 100%);
-  }
   #device {
-    max-width: 900px;
+    max-width: 720px;
     height: min(92vh, 900px);
-    border: 1px solid rgba(214,171,88,.28);
+    border: 1px solid var(--line);
     border-radius: var(--mg-r-md);
-    box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 24px 70px rgba(0,0,0,.65), 0 0 90px rgba(214,171,88,.06);
   }
 }
 

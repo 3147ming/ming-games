@@ -62,11 +62,11 @@ test('冲击环队列有硬上限，极端同屏不失控', () => {
   assert.ok(f.rings.length <= 64, '环队列必须封顶 64');
 });
 
-test('画面完成度：宽屏媒体查询放宽设备框并给侧翼主题背景', () => {
+test('卡顿修复：宽屏不放宽画布（曾放宽到 900px 导致卡死，已回退）', () => {
   assert.match(css, /@media \(min-width: 520px\)/);
-  const block = css.slice(css.indexOf('@media (min-width: 520px)'));
-  assert.match(block, /max-width: 900px/, '宽屏应放宽到 900px，不再是 460px 竖带');
-  assert.match(block, /repeating-linear-gradient/, '侧翼应有主题纹理，不是纯黑');
+  const block = css.slice(css.indexOf('@media (min-width: 520px)'), css.indexOf('@media (min-width: 520px)') + 500);
+  assert.doesNotMatch(block, /max-width:\s*900px/, '不得放宽到 900px：DPR2 大画布 + 全屏渐变曾致用户卡死');
+  assert.doesNotMatch(block, /repeating-linear-gradient/, '侧翼斜纹属于被回退的宽屏方案');
 });
 
 test('地面氛围：聚光暖晕 + 双尺度网格已接入', () => {
@@ -89,4 +89,40 @@ test('稀有度视觉分层：卡片带 rarity 属性，CSS 按档位上色', ()
   assert.match(css, /\.alu-choice\[data-rarity="legendary"\]/);
   assert.match(css, /\.alu-choice\[data-rarity="rare"\]/);
   assert.match(css, /\.alu-choice\[data-rarity="uncommon"\]/);
+});
+
+test('武器范围：viewClipHalf 在波次模式返回竞技场半宽、旧模式返回视口半宽', async () => {
+  // 源码级：四处裁剪点必须统一走 viewClipHalf，不得再直接读 this.w/2 当裁剪边界
+  assert.match(arena, /viewClipHalf\(\)\s*\{[\s\S]{0,260}return \{ x: h\.x, y: h\.y \}/);
+  assert.match(arena, /const clipHalf = this\.viewClipHalf\(\)/);
+  assert.doesNotMatch(arena, /const clipW = this\.w \/ 2, clipH = this\.h \/ 2/);
+
+  // 行为级：用真实 core 验证两种模式返回不同边界
+  const { ArenaCore } = await import('./arena.js');
+  const { Rng } = await import('./rng.js');
+  const { waveArenaHalf } = await import('./wave-config.js');
+
+  const wave = new ArenaCore({ rng: new Rng('clip-wave'), wave: { mode: '20' } });
+  wave.setBounds(390, 780); // 窄视口：半宽 195，会卡死射程 240
+  const wh = wave.viewClipHalf();
+  const hb = waveArenaHalf();
+  assert.equal(wh.x, hb.x, '波次模式裁剪边界必须是场地半宽，不是窄视口半宽');
+  assert.ok(wh.x > 240, '波次模式裁剪半宽必须大于射程 240，否则射程被削');
+
+  const legacy = new ArenaCore({ rng: new Rng('clip-legacy'), wave: null });
+  legacy.setBounds(390, 780);
+  const lh = legacy.viewClipHalf();
+  assert.equal(lh.x, 195, '旧连续局仍用视口半宽，保留原有裁定');
+});
+
+test('地图竖切修复：波次模式整场缩放 + 相机居中，且读 core 视口尺寸', () => {
+  // 源码级守护：整场缩放的四个关键点都必须在
+  assert.match(arena, /_waveZoom\(\)\s*\{[\s\S]{0,300}const vw = Number\(c\.w\) \|\| 1/,
+    'zoom 必须读 core.w/core.h，不能读不存在的 this.w（曾因此锁死在下限 0.2）');
+  assert.match(arena, /if \(c\.waveMode\) \{\s*this\.cam\.x = 0; this\.cam\.y = 0/,
+    '波次模式相机必须锁定场地中心，否则缩放会把画面推走');
+  assert.match(arena, /ctx\.translate\(w \/ 2 \+ this\._shakeX \* zoom[\s\S]{0,120}ctx\.scale\(zoom, zoom\)/,
+    '世界层必须先居中再 scale');
+  assert.match(arena, /const cvw = w \/ zoom, cvh = h \/ zoom/,
+    '剔除边界必须按缩放后的可见世界范围放大，否则可见的怪被误剔');
 });
