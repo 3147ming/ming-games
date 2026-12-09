@@ -19,7 +19,7 @@
      旧缓存会在 activate 里被清掉。
    ============================================================= */
 
-var VERSION = 'wild-v6';
+var VERSION = 'wild-v7';
 var CACHE = VERSION;
 var BASE = self.registration ? self.registration.scope : self.location.href.replace(/sw\.js.*$/, '');
 

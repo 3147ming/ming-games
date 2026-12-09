@@ -117,7 +117,9 @@ export const DANGERS = [
 ];
 export const dangerOf = (n) => DANGERS[Math.max(0, Math.min(DANGERS.length - 1, n | 0))];
 
-/** 波内刷怪权重表：按波号逐步解锁怪种（复用 ENEMY_TYPES 的 8 个 key）。 */
+/** 波内刷怪权重表：按波号逐步解锁怪种。
+ *  基础 7 种来自 ENEMY_TYPES；2026-12-09 起追加 2 种**仅波次模式可见**的专属怪：
+ *  charger（第 5 波，蓄力冲锋）与 bomber（第 9 波，贴脸自爆）。旧连续局走另一张 WAVES，永不见到它们。 */
 export function waveWeights(w) {
   const t = Math.min(1, (w - 1) / 19);
   const out = {
@@ -125,8 +127,10 @@ export function waveWeights(w) {
   };
   if (w >= 2) out.fast = 10 + 22 * t;
   if (w >= 4) out.tank = 8 + 18 * t;
+  if (w >= 5) out.charger = 3 + 10 * t;    // ★ 突刺者：逼走位，不能站桩对射
   if (w >= 6) out.ranged = 6 + 15 * t;
   if (w >= 8) out.splitter = 4 + 11 * t;
+  if (w >= 9) out.bomber = 3 + 8 * t;      // ★ 爆囊虫：逼提前点掉，给预判射击正反馈
   if (w >= 11) out.shield = 3 + 9 * t;
   if (w >= 14) out.swarm = 3 + 9 * t;
   return out;

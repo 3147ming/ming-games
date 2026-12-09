@@ -25,8 +25,9 @@ import {
   rollWaveMutator,
   waveMutatorById,
   killMaterialRate,
+  waveWeights,
 } from './wave-config.js';
-import { ArenaCore } from './arena.js';
+import { ArenaCore, WAVE_ENEMY_TYPES, typeOf } from './arena.js';
 import { Rng } from './rng.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -367,4 +368,77 @@ test('波次怪物词缀：按波解锁、可复现；钢壳减伤与爆裂反�
   wave.killEnemy(vol, 1, null, 'projectile');
   assert.ok(wave.hp < playerHpBefore, '爆裂怪近身死亡应波及玩家');
   assert.ok(arenaSrc.includes('汲血') && arenaSrc.includes('闪袭'), '词缀行为没有接入战斗层');
+});
+
+test('波次专属怪种：两种新怪按波解锁，旧连续局权重表永不出现', () => {
+  assert.equal(Object.keys(WAVE_ENEMY_TYPES).length, 2, '应有两种波次专属基础怪种');
+  for (const k of ['charger', 'bomber']) {
+    const t = WAVE_ENEMY_TYPES[k];
+    assert.ok(t && t.id === k && t.label && t.color, `${k} 字段不完整`);
+    assert.equal(typeOf(k), t, `${k} 必须能被渲染层 typeOf() 统一查到`);
+    assert.ok(t.speed > 0 && t.hp > 0 && t.r > 0, `${k} 基础数值非法`);
+  }
+  assert.equal(waveWeights(4).charger, undefined, '突刺者不应早于第 5 波');
+  assert.ok(waveWeights(5).charger > 0, '第 5 波应解锁突刺者');
+  assert.equal(waveWeights(8).bomber, undefined, '爆囊虫不应早于第 9 波');
+  assert.ok(waveWeights(9).bomber > 0, '第 9 波应解锁爆囊虫');
+
+  const legacy = new ArenaCore({ rng: new Rng('legacy-kind'), wave: null });
+  const lw = legacy.wave();
+  assert.ok(!('charger' in lw.w) && !('bomber' in lw.w), '旧连续局权重表不得含新怪种');
+  assert.ok(arenaSrc.includes('WAVE_ENEMY_TYPES'), '新怪种必须接入 arena 类型解析');
+});
+
+test('突刺者：蓄力方向定死，冲刺沿原方向，硬直期给玩家输出窗口', () => {
+  const wave = new ArenaCore({ rng: new Rng('charger-fsm'), wave: { mode: '20' } });
+  const e = wave.makeEnemy('charger', wave.player.x + 150, wave.player.y, 0, false);
+  e.warnT = 0;
+  assert.equal(e.chargeState, 'idle');
+
+  // 150px < 触发距离 210 → 第一步进入蓄力，冲刺方向锁死为朝左(-1,0)
+  wave.stepCharger(e, -1, 0, 150, 0.05);
+  assert.equal(e.chargeState, 'windup');
+  assert.equal(e.chargeUX, -1, '冲刺方向必须在蓄力入口定死');
+  const x0 = e.x;
+  wave.stepCharger(e, 1, 0, 150, 0.05);
+  assert.equal(e.x, x0, '蓄力期不得移动 —— 玩家必须有时间侧移躲开');
+
+  // 蓄力满 → 冲刺；此刻故意传入反向，验证不会被改写（否则就是"无法反应的追踪偷袭"）
+  for (let i = 0; i < 12; i++) wave.stepCharger(e, 1, 0, 150, 0.05);
+  assert.equal(e.chargeState, 'dash');
+  const x1 = e.x;
+  wave.stepCharger(e, 1, 0, 150, 0.05);
+  assert.ok(e.x < x1, '冲刺必须沿定死方向，不能被临时传入的反向覆盖');
+
+  for (let i = 0; i < 8; i++) wave.stepCharger(e, -1, 0, 150, 0.05);
+  assert.equal(e.chargeState, 'recover');
+  const x2 = e.x;
+  wave.stepCharger(e, -1, 0, 150, 0.05);
+  assert.equal(e.x, x2, '硬直期不动 —— 这是玩家稳定输出窗口');
+  // 硬直结束后：玩家还在触发距离内会立刻重新蓄力；拉开距离才回追击态。
+  for (let i = 0; i < 12; i++) wave.stepCharger(e, -1, 0, 150, 0.05);
+  assert.equal(e.chargeState, 'windup', '玩家仍在 210px 内应重新蓄力（持续压迫）');
+  // 重新蓄力后要走完整轮（蓄力10+冲刺6+硬直9 步），给足 40 帧再断言
+  for (let i = 0; i < 40; i++) wave.stepCharger(e, -1, 0, 300, 0.05);
+  assert.equal(e.chargeState, 'idle', '玩家拉开距离后应回到追击态');
+});
+
+test('爆囊虫：近身击杀波及玩家，远处击杀不伤（给预判射击正反馈）', () => {
+  const wave = new ArenaCore({ rng: new Rng('bomber-blast'), wave: { mode: '20' } });
+  wave.hp = 90; wave.invulnT = 0;
+  const near = wave.makeEnemy('bomber', wave.player.x + 20, wave.player.y, 0, false);
+  near.warnT = 0;
+  const hp0 = wave.hp;
+  wave.killEnemy(near, 1, null, 'projectile');
+  assert.ok(wave.hp < hp0, '近距离击杀爆囊虫应波及玩家');
+  assert.equal(near.dead, true);
+
+  const far = wave.makeEnemy('bomber', wave.player.x + 400, wave.player.y, 0, false);
+  far.warnT = 0;
+  wave.invulnT = 0;
+  const hp1 = wave.hp;
+  wave.killEnemy(far, 1, null, 'projectile');
+  assert.equal(wave.hp, hp1, '远处击杀不应伤玩家 —— 提前点掉要有正反馈');
+  assert.ok(arenaSrc.includes('WAVE_BOMBER_R') && arenaSrc.includes("e.kind === 'bomber'"),
+    '自爆行为没有接入击杀结算');
 });

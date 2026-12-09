@@ -548,6 +548,14 @@ export const ARENA = {
   //   期间不移动/不碰撞/不可被攻击，红圈收缩到零才真正现身。纯表现 + 一个计时字段，
   //   不消耗 rng，同种子同结果不变。旧连续局 warnT=0，行为逐位不变。
   SPAWN_WARN: 0.75,
+  // ★ 2026-12-09 新增两种波次专属怪种（旧连续局永不读取）。
+  WAVE_BOMBER_R: 70,              // 爆囊虫自爆波及半径
+  WAVE_BOMBER_DMG: 9,             // 爆囊虫自爆基础伤害（再乘波次 contactScale）
+  WAVE_CHARGER_TRIGGER: 210,      // 突刺者进入此距离开始蓄力
+  WAVE_CHARGER_WINDUP: 0.5,       // 蓄力时长（红圈预警，玩家可侧移躲）
+  WAVE_CHARGER_DASH: 0.3,         // 冲刺时长
+  WAVE_CHARGER_RECOVER: 0.45,     // 冲刺后硬直（输出窗口）
+  WAVE_CHARGER_DASH_MUL: 3.2,     // 冲刺速度倍率
   // ★ 用户要求「怪物种类不足」：波次专属词缀的口径（旧连续局永不读取）。
   WAVE_MUT_CHANCE: 18,        // 出生坐标哈希命中率 %（与 wave-config 的 rollWaveMutator 同一口径）
   WAVE_MUT_BLAST_R: 68,       // 爆裂怪死亡波及半径
@@ -1060,6 +1068,20 @@ export const ENEMY_TYPES = {
   splitling:{ id: 'splitling',label: '裂片', shape: 3, spikes: false, r: 7, speed: 135, hp: 4,  contact: 2, xp: 1, color: '#9bd98a' },
 };
 
+// ───────── 2026-12-09：波次专属基础怪种 ─────────
+// ★ 用户点名「怪物种类不足」。旧连续局的 ENEMY_TYPES 是逐位锁死的契约（多种测试按条目数/字段断言），
+//   所以这里另起一张表：只由 waveWeights() 在波次模式刷出，旧连续局永远看不到。
+//   字段与 ENEMY_TYPES 完全对齐，typeOf() 统一查得到，渲染层自动画剪影。
+//   shape 用没被占用的 15 / 18；颜色用亮橘红 / 亮黄，和现有 7 种一眼分得开。
+export const WAVE_ENEMY_TYPES = {
+  // 突刺者：进入 210px 后原地蓄力 0.5s（红圈预警），再以 3.2 倍速直线冲刺 0.3s，
+  // 然后硬直 0.45s —— 逼玩家侧向走位，而不是站桩对射。
+  charger: { id: 'charger', label: '突刺者', shape: 15, spikes: true,  r: 15, speed: 58, hp: 24, contact: 8, xp: 2, color: '#e2603f' },
+  // 爆囊虫：跑得快、血薄，贴脸或被击杀时在小范围炸一次（只伤玩家）。
+  // 玩家必须提前点掉，否则被逼离输出位；死得越远越安全，给"预判射击"正反馈。
+  bomber:  { id: 'bomber',  label: '爆囊虫', shape: 18, spikes: false, r: 11, speed: 88, hp: 10, contact: 0, xp: 2, color: '#f2d14f' },
+};
+
 // ───────── 阶段 4-4：Boss 类型表 ─────────
 // ★ 为什么**不并进 ENEMY_TYPES**：那张表是"基础怪"的契约（多种既有测试按它的条目数、
 //   字段、颜色口径断言，且历史口径是"基础表不动"）。Boss 是**另一类实体**：
@@ -1102,7 +1124,7 @@ export const BOSS_TYPES = {
 export const BOSS_ORDER = Object.keys(BOSS_TYPES).sort((a, b) => BOSS_TYPES[a].atSec - BOSS_TYPES[b].atSec);
 
 /** 按 kind 取类型定义（先基础表，后 Boss 表）。渲染/结算的公共入口。 */
-export const typeOf = (kind) => ENEMY_TYPES[kind] || BOSS_TYPES[kind] || null;
+export const typeOf = (kind) => ENEMY_TYPES[kind] || WAVE_ENEMY_TYPES[kind] || BOSS_TYPES[kind] || null;
 /** 是不是 Boss。热路径上用（碰撞/死亡结算/重刃增伤各判一次），所以做成纯查表。 */
 export const isBossKind = (kind) => !!BOSS_TYPES[kind];
 
@@ -2099,6 +2121,14 @@ export class ArenaCore {
       // 阶段 4-4：Boss 走自己的节拍（缓慢追踪 + 冲锋 + 召唤），普通怪仍是"直线扑脸"。
       // ★ 放在这里而不是 `continue`：Boss 也要参与**下面的接触判定**（它的接触伤害是 3 倍）。
       if (isBossKind(e.kind)) this.stepBoss(e, dx / d, dy / d, d, dt);
+      else if (e.kind === 'charger') this.stepCharger(e, dx / d, dy / d, d, dt);
+      else if (e.kind === 'bomber') {
+        const v = e.speed * dt;
+        e.x += (dx / d) * v; e.y += (dy / d) * v;
+        // 贴脸自爆：走统一击杀入口，爆炸伤害在 killEnemy 里结算。
+        // continue 跳过下面的接触判定 —— 自爆已经结算过伤害，不能再咬一口。
+        if (d < this.player.r + e.r + 6) { this.killEnemy(e, e.hp, null, 'bomber'); continue; }
+      }
       else {
         const v = e.speed * dt;
         e.x += (dx / d) * v;
@@ -2432,7 +2462,7 @@ export class ArenaCore {
    * （成长冻在出生时刻，理由见 hpScale 的注释 —— 否则同一只怪的血上限会随游戏时间漂移）。
    */
   makeEnemy(kind, x, y, sec, elite, ang = null) {
-    const t = ENEMY_TYPES[kind];
+    const t = ENEMY_TYPES[kind] || WAVE_ENEMY_TYPES[kind];
     const hp = t.hp * this.hpScale(sec) * (elite ? ARENA.ELITE_HP_MUL : 1);
     const e = {
       kind,
@@ -2456,6 +2486,10 @@ export class ArenaCore {
         : 0,
       // 阶段 4-7：护盾怪带 SHIELD_HITS 层护盾，破盾前吸收伤害（见 applyHit）。
       shield: kind === 'shield' ? ARENA.SHIELD_HITS : 0,
+      // ★ 波次专属怪种「突刺者」的状态机：idle → windup（红圈蓄力）→ dash → recover。
+      //   只有 charger 会读这四个字段，其他怪保持初值（零额外开销）。
+      chargeState: kind === 'charger' ? 'idle' : '',
+      chargeT: 0, chargeUX: 0, chargeUY: 0,
     };
 
     // 阶段10·P1-7：精英词条（厚甲 / 疾行 / 裂体）。
@@ -2517,7 +2551,6 @@ export class ArenaCore {
     const wave = this.wave();
     const kinds = Object.keys(wave.w);
     const kind = this.rng.weighted(kinds, (k) => wave.w[k]);
-    const t = ENEMY_TYPES[kind];
     // ★ rng 消耗顺序是确定性的（kind → 角度 → 距离 → 精英判定），
     //   "同种子同结果"因此依然成立；改动这个顺序等于换一批种子。
     const ang = this.rng.next() * TAU;
@@ -2529,7 +2562,8 @@ export class ArenaCore {
     const roll = this.rng.next();
     // 阶段 4-7：精英只在 2 分钟后出现（spec），且只对 normal/fast/tank 生效 ——
     // ranged / splitter / shield / swarm 是"机制怪"，叠精英会让数值口径失控。
-    const elite = (kind === 'ranged' || kind === 'splitter' || kind === 'shield' || kind === 'swarm')
+    const elite = (kind === 'ranged' || kind === 'splitter' || kind === 'shield' || kind === 'swarm'
+      || kind === 'charger' || kind === 'bomber')
       ? false
       : (this.elapsed >= 120 && roll < ARENA.ELITE_CHANCE);
     const sec = this.elapsed;
@@ -2796,6 +2830,18 @@ export class ArenaCore {
       if (dist <= ARENA.WAVE_MUT_BLAST_R + this.player.r + e.r) {
         const dmg = Math.round(ARENA.WAVE_MUT_BLAST_DMG * (this.wd ? this.wd.contactScale() : 1));
         this.damagePlayer(dmg, { src: 'volatile', kind: e.kind });
+      }
+    }
+    // ★ 波次专属怪「爆囊虫」：无论被击杀还是贴脸自爆，都在小范围炸一次（只伤玩家，不伤怪）。
+    //   与「爆裂」词缀独立：词缀是额外变化，两者叠加时确实更危险 —— 玩家看得见（亮黄虫 + 红圈），
+    //   所以属于"可读的高威胁"，不是无法反应的偷伤害。
+    if (e.kind === 'bomber') {
+      this.burst(e.x, e.y, '#f2d14f', 18, null, 0);
+      if (!this.reduced) this.floatText(e.x, e.y - e.r, '自爆', '#f2d14f');
+      const dist = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+      if (dist <= ARENA.WAVE_BOMBER_R + this.player.r + e.r) {
+        const dmg = Math.round(ARENA.WAVE_BOMBER_DMG * (this.wd ? this.wd.contactScale() : 1));
+        this.damagePlayer(dmg, { src: 'bomber', kind: e.kind });
       }
     }
     // 阶段 4-9：按来源记账（只统计，不参与任何判定）。未知来源落 'other' —— 而 'other'
@@ -3164,6 +3210,42 @@ export class ArenaCore {
    * ★ 前摇期间不动是刻意的：动起来的话"朝哪冲"就变成要猜的事，预兆形同不存在。
    * 攻击选择不消耗 rng（按 cycN 轮转）：Boss1 冲锋/召唤各半；Boss2 每 3 轮才召一次（更频繁地冲）。
    */
+  /** 波次专属怪「突刺者」四态机：idle 追击 → windup 蓄力（红圈预警）→ dash 冲刺 → recover 硬直。
+   *  ★ 不消耗 rng：冲刺方向在 windup 入口按当时玩家方位定死，玩家侧移就能躲 ——
+   *    这是"看得懂、躲得掉"的博弈，不是无法反应的偷袭。硬直期是玩家的输出窗口。
+   *  ★ 必须在 ArenaCore（玩法层）：sim 要走同一套状态机，不能只在渲染层做。
+   *    旧连续局永远刷不到 charger，这段对历史平衡零影响。 */
+  stepCharger(e, ux, uy, d, dt) {
+    const st = e.chargeState;
+    if (st === 'windup') {
+      e.chargeT -= dt;
+      if (e.chargeT <= 0) { e.chargeState = 'dash'; e.chargeT = ARENA.WAVE_CHARGER_DASH; }
+      return;                      // 蓄力期原地不动，渲染层画收缩红圈
+    }
+    if (st === 'dash') {
+      const v = e.speed * ARENA.WAVE_CHARGER_DASH_MUL * dt;
+      e.x += e.chargeUX * v; e.y += e.chargeUY * v;
+      if (this.waveMode) { const q = clampToWaveArena(e.x, e.y, e.r); e.x = q.x; e.y = q.y; }
+      e.chargeT -= dt;
+      if (e.chargeT <= 0) { e.chargeState = 'recover'; e.chargeT = ARENA.WAVE_CHARGER_RECOVER; }
+      return;
+    }
+    if (st === 'recover') {
+      e.chargeT -= dt;                       // 硬直期不动 —— 玩家的稳定输出窗口
+      if (e.chargeT <= 0) { e.chargeState = 'idle'; e.chargeT = 0; }
+      return;
+    }
+    // idle：正常追击；进入触发距离就蓄力，并把冲刺方向定死
+    const v = e.speed * dt;
+    e.x += ux * v; e.y += uy * v;
+    if (d <= ARENA.WAVE_CHARGER_TRIGGER) {
+      e.chargeState = 'windup';
+      e.chargeT = ARENA.WAVE_CHARGER_WINDUP;
+      e.chargeUX = ux; e.chargeUY = uy;
+      if (this.waveMode && !this.reduced) this.floatText(e.x, e.y - e.r, '蓄力', '#e2603f');
+    }
+  }
+
   stepBoss(e, ux, uy, d, dt) {
     // ── chaos 分支：style === 'chaos' 的 Boss（boss5）走四招随机轮转 ──
     if (BOSS_TYPES[e.kind].style === 'chaos') return this._stepChaos(e, ux, uy, d, dt);
@@ -5969,6 +6051,30 @@ export class Arena {
         ctx.beginPath(); ctx.arc(e.x, e.y, rr * 0.7, 0, TAU); ctx.fill();
         ctx.restore();
         continue;
+      }
+      // ★ 波次专属怪「突刺者」蓄力预警：windup 期画收缩橘红圈 + 冲刺方向指示线。
+      //   和出生红圈区分颜色（出生 #ff5a4a 红 / 蓄力 #ff9b3f 橘），玩家一眼分清
+      //   "这里要出怪"和"这只马上要冲过来"。方向已定死，侧移即可躲。
+      if (e.chargeState === 'windup') {
+        const k = clamp(1 - (e.chargeT || 0) / ARENA.WAVE_CHARGER_WINDUP, 0, 1);
+        const rr = e.r * (2.6 - 1.1 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#ff9b3f';
+        ctx.globalAlpha = 0.55 + 0.4 * k;
+        ctx.lineWidth = 2.5 + 2.5 * k;
+        ctx.beginPath(); ctx.arc(e.x, e.y, rr, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = 0.18 + 0.25 * k;
+        ctx.fillStyle = '#ff7a2f';
+        ctx.beginPath(); ctx.arc(e.x, e.y, rr * 0.62, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 0.35 + 0.5 * k;
+        ctx.strokeStyle = '#ffd08a';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.x + (e.chargeUX || 0) * e.r * 3.2, e.y + (e.chargeUY || 0) * e.r * 3.2);
+        ctx.stroke();
+        ctx.restore();
       }
       // 阶段 4-7.x：出生淡入（纯视觉）。ap<1 时整体缩放+淡出，从 0 长成满尺寸。
       const ap = e.appear != null ? e.appear : 1;

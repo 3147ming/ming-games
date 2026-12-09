@@ -224,9 +224,9 @@ test('割草小怪不震动：小怪命中/击杀不顿帧，精英/Boss 才震'
   assert.ok(g.hitStopK > 0, '顿帧强度必须可读');
 });
 
-test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v6', () => {
+test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v7', () => {
   const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
-  assert.match(sw, /var VERSION = 'wild-v6'/);
+  assert.match(sw, /var VERSION = 'wild-v7'/);
 });
 
 test('打击感层在真实 core 命中时确实生成冲击环/暖光/充能（小怪不顿帧）', async () => {
