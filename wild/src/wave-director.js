@@ -45,6 +45,27 @@ export class WaveDirector {
     this.harvest = this.char.harvest;
     this.freeRerolls = 0;
 
+    // ★ 角色机制型被动（用户要求「角色能力不足」）：开局一次性把 perk 落到 core 的
+    //   具名字段上，之后走既有伤害/回复口径，不新增伤害来源、不消耗 rng。
+    //   harvest 已在上面读进 director（波末材料与商店价格用），无需再写 core。
+    const c = core;
+    switch (this.char.perk) {
+      case 'killHeal':
+        c.killHeal = (c.killHeal || 0) + 0.5;
+        c.magnet += 50;
+        break;
+      case 'focus':
+        c.critRate = Math.min(1, (c.critRate || 0) + 0.08);
+        c.critMul = (c.critMul || 2) + 0.5;
+        break;
+      case 'thorn':
+        c.armor = (c.armor || 0) + 3;
+        c.thorn = (c.thorn || 0) + 4;
+        break;
+      default:
+        break;
+    }
+
     this.slots = [];              // [{ id, rarity }]，长度 ≤ char.maxWeapons
     this.statTaken = {};          // 属性升级次数（用于 max 过滤）
     // ★ Brotato 口径：战斗中经验满**不弹窗**，只把升级次数排进队列；
@@ -318,19 +339,24 @@ export class WaveDirector {
     //   而敌人 HP 是指数增长 ⟹ 玩家强度永远追不上，后期必然打不动。
     //   这里按「每把武器的稀有度加成累加」重建：6 把普通 ×2.8、6 把传说 ×8.2。
     const sum = this.slots.reduce((a, s) => a + s.rarity, 0);
-    // ★ 12 把武器的差异化：进阶型号没有独立开火机制，把 pow/cd/pierce 折算进同一乘区。
+    // ★ 16 把武器的差异化：进阶型号没有独立开火机制，把 pow/cd/pierce/shots 折算进同一乘区。
     //   等效 DPS ∝ 单发伤害 / 攻击间隔，所以 `pow / cd` 才是对口径的折算
     //   （早期写成 pow + (1/cd-1)*0.5，把连弩的攻速优势打了半折，净收益反而 <1）。
     //   pierce 是额外命中机会，保守按每次 +6% 计入。按**平均**计入避免同 base 多把叠加爆炸，
     //   也不碰 arena.js 的开火护栏。
     let model = 0;
+    let shotBonus = 0;
     for (const s of this.slots) {
       const g = weaponGoodById(s.id);
       if (!g) continue;
-      model += (g.pow || 1) / (g.cd || 1) + (g.pierce || 0) * 0.06;
+      const extraShots = Math.max(0, (g.shots || 1) - 1);
+      shotBonus += extraShots;
+      model += (g.pow || 1) / (g.cd || 1) + (g.pierce || 0) * 0.06 + extraShots * 0.18;
     }
     const modelMul = this.slots.length ? model / this.slots.length : 1;
     this.core.gUpMul = (1 + sum * 0.30) * modelMul;
+    // 散射铳等多弹武器必须真的多打一条弹道；上限交给 ArenaCore.fireVolley 的 MAX_SHOTS。
+    this.core.waveShotBonus = Math.min(4, shotBonus);
   }
 
   nextWave() {

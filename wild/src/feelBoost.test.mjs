@@ -120,10 +120,16 @@ test('地图竖切修复：波次模式整场缩放 + 相机居中，且读 core
   // 源码级守护：整场缩放的四个关键点都必须在
   assert.match(arena, /_waveZoom\(\)\s*\{[\s\S]{0,300}const vw = Number\(c\.w\) \|\| 1/,
     'zoom 必须读 core.w/core.h，不能读不存在的 this.w（曾因此锁死在下限 0.2）');
-  assert.match(arena, /if \(c\.waveMode\) \{\s*this\.cam\.x = 0; this\.cam\.y = 0/,
-    '波次模式相机必须锁定场地中心，否则缩放会把画面推走');
+  assert.match(arena, /if \(c\.w >= c\.h \* 0\.8 && this\._camReady\)/,
+    '横屏拉近视野后相机必须跟随玩家并夹在场地内');
+  assert.match(arena, /this\.cam\.x = 0; this\.cam\.y = 0;/,
+    '竖屏整场缩放时相机仍须锁定场地中心');
   assert.match(arena, /ctx\.translate\(w \/ 2 \+ this\._shakeX \* zoom[\s\S]{0,120}ctx\.scale\(zoom, zoom\)/,
     '世界层必须先居中再 scale');
+  // ★ 用户反馈「相机太高」：横屏拉近 1.5 倍、竖屏保留整场缩放避免竖切。
+  assert.match(arena, /if \(vw >= vh \* 0\.8\) return Math\.min\(1, fit \* 1\.5\)/,
+    '横屏/方屏必须拉近视野让角色与特效可读');
+  assert.match(arena, /return clamp\(fit, 0\.2, 1\);/, '竖屏仍须整场缩放');
   assert.match(arena, /const cvw = w \/ zoom, cvh = h \/ zoom/,
     '剔除边界必须按缩放后的可见世界范围放大，否则可见的怪被误剔');
 });
@@ -159,9 +165,34 @@ test('打击感可见性：hitStopK 真正接入渲染，冲击环与白闪过�
   assert.match(feel, /0\.52, 'kill'/, '击杀环寿命必须够长');
 });
 
-test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v3', () => {
+test('冲击环半径必须有限：r0 漏初始化会让 Canvas 静默不画（无特效根因）', () => {
+  const f = new CombatFeel();
+  f.note({ hits: 0, kills: 0, enemies: [], player: { x: 0, y: 0 } });
+  f.note({
+    hits: 1, kills: 0,
+    enemies: [{ x: 10, y: 20, r: 13, hitT: 0.1, dead: false }],
+    player: { x: 0, y: 0 },
+  });
+  assert.equal(f.rings.length, 1, '命中应生成一个冲击环');
+  const ring = f.rings[0];
+  assert.ok(Number.isFinite(ring.r0), 'r0 必须是有限数，不能是 undefined/NaN');
+  assert.ok(ring.r1 > ring.r0, '冲击环必须向外扩散');
+
+  const radii = [];
+  const ctx = {
+    save() {}, restore() {}, beginPath() {}, stroke() {},
+    arc(_x, _y, r) { radii.push(r); },
+    set lineCap(_v) {}, set strokeStyle(_v) {}, set globalAlpha(_v) {},
+    set lineWidth(_v) {}, set globalCompositeOperation(_v) {},
+  };
+  f.draw(ctx);
+  assert.ok(radii.length >= 2, '应画外晕与锋线两层');
+  assert.ok(radii.every(Number.isFinite), `Canvas 收到了非法半径：${radii.join(',')}`);
+});
+
+test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v4', () => {
   const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
-  assert.match(sw, /var VERSION = 'wild-v3'/);
+  assert.match(sw, /var VERSION = 'wild-v4'/);
 });
 
 test('打击感层在真实 core 命中时确实触发顿帧/冲击环/暖光（不是只写在代码里）', async () => {

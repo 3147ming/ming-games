@@ -131,6 +131,27 @@ export function waveWeights(w) {
   if (w >= 14) out.swarm = 3 + 9 * t;
   return out;
 }
+/* ─────────────── 波次专属怪物词缀 ───────────────
+ * 用户要求「怪物种类不足」。这里不动 ENEMY_TYPES 基础表（旧连续局契约逐位不变），
+ * 而是在波次生成处叠加**词缀**：同一只游荡者被词缀改写后，威胁方式完全不同。
+ * ★ 概率与解锁波由具名表控制，roll 只用出生坐标哈希，不消耗任何 rng 流，
+ *   因此「同种子同结果」与旧模式 16 局基线都不会漂移。 */
+export const WAVE_MUTATORS = [
+  { id: 'volatile', label: '爆裂', minWave: 5, color: '#ff6b45', hp: 0.85, speed: 1.05, xp: 1 },
+  { id: 'leech', label: '汲血', minWave: 8, color: '#d36bb3', hp: 1.15, speed: 0.95, xp: 1 },
+  { id: 'bulwark', label: '钢壳', minWave: 11, color: '#d9b45c', hp: 1.35, speed: 0.85, xp: 2 },
+  { id: 'blink', label: '闪袭', minWave: 14, color: '#8e7dff', hp: 0.90, speed: 1.10, xp: 1 },
+];
+export const waveMutatorById = (id) => WAVE_MUTATORS.find((m) => m.id === id) || null;
+/** 出生坐标哈希 → 词缀。18% 命中率；未命中保持原怪，避免中后期满屏全是特效怪。 */
+export function rollWaveMutator(wave, seed) {
+  const pool = WAVE_MUTATORS.filter((m) => (wave | 0) >= m.minWave);
+  if (!pool.length) return null;
+  const h = Math.abs(seed | 0);
+  if (h % 100 >= 18) return null;
+  return pool[Math.floor(h / 100) % pool.length];
+}
+
 /** 每波敌人总数 —— Brotato 实测曲线（1 波 5 只 / 8 波 494 只）。
  *  9 波之后原版没有公开表，按「60 秒一波、同屏 60」反推 ×1.15。 */
 // ★ 原版 wave8 约 500 只（含分裂产物），但 WILD 的玩家 DPS 只有原版 1/5~1/10，
@@ -189,6 +210,12 @@ export const WAVE_STATS = [
   { id: 'reach', name: '攻击范围', unit: '+8%', max: 8, apply: (c, k) => { c.projReachMul += 0.08 * k; } },
   { id: 'thorn', name: '荆棘', unit: '+2', max: 8, apply: (c, k) => { c.thorn += 2 * k; } },
   { id: 'shield', name: '护盾层', unit: '+1', max: 3, apply: (c, k) => { c.shieldLayers = Math.min(1, c.shieldLayers + 1); c.shieldEvery = Math.max(c.shieldEvery, 12 - k); } },
+  // ★ 用户要求「属性/选项不足」：新增 4 条机制型属性（20→24），
+  //   killHeal 是真正的新机制（击杀回血，在 ArenaCore.killEnemy 里读），其余沿用已有字段。
+  { id: 'killHeal', name: '嗜血', unit: '+0.5/击杀', max: 6, apply: (c, k) => { c.killHeal = (c.killHeal || 0) + 0.5 * k; } },
+  { id: 'vitality', name: '强健', unit: '+20生命', max: 6, apply: (c, k) => { const v = Math.round(20 * k); c.maxHp += v; c.hp += v; } },
+  { id: 'haste', name: '狂热', unit: '+12%攻速', max: 6, apply: (c, k) => { c.attackInterval = Math.max(0.2, c.attackInterval / (1 + 0.12 * k)); } },
+  { id: 'focus', name: '专注', unit: '+5%暴击', max: 6, apply: (c, k) => { c.critRate = Math.min(1, c.critRate + 0.05 * k); } },
 ];
 export const statById = (id) => WAVE_STATS.find((s) => s.id === id) || null;
 
@@ -212,6 +239,12 @@ export const WAVE_WEAPONS = [
   { id: 'flamer', base: 'mist', label: '烈焰', desc: '更频繁、更烫的地面', cost: 26, tag: 'element', pow: 1.4, cd: 0.7 },
   { id: 'railgun', base: 'laser', label: '磁轨炮', desc: '高伤瞬发光束', cost: 28, tag: 'ranged', pow: 1.7, cd: 1.35 },
   { id: 'drone', base: 'sentry', label: '蜂群无人机', desc: '部署更快、伤害略低', cost: 26, tag: 'engineering', pow: 0.85, cd: 0.68 },
+  // ★ 12→16：再补 4 把不同手感（同机制变体，Brotato 口径）。全部复用已有 base，
+  //   不新增伤害来源，不破坏 killSrc 归因与「基础武器机制不动」的契约。
+  { id: 'shardgun', base: 'projectile', label: '散射铳', desc: '多弹片、单发极轻、贴脸爆发', cost: 24, tag: 'ranged', pow: 0.62, cd: 0.82, shots: 2 },
+  { id: 'repeater', base: 'sword', label: '回旋刃', desc: '慢速大剑气、穿插更远', cost: 28, tag: 'melee', pow: 1.35, cd: 1.15 },
+  { id: 'purge', base: 'mist', label: '净化场', desc: '圈更小但灼烧更痛', cost: 24, tag: 'element', pow: 1.65, cd: 1.25 },
+  { id: 'beacon', base: 'sentry', label: '信标塔', desc: '高伤慢部署、守一侧', cost: 30, tag: 'engineering', pow: 1.6, cd: 1.4 },
 ];
 export const weaponGoodById = (id) => WAVE_WEAPONS.find((w) => w.id === id) || null;
 export const weaponBaseOf = (id) => {
@@ -231,6 +264,16 @@ export const WAVE_ITEMS = [
   //   改成 14 买 22：净赚 8，仍是"缺钱时值得买"的选项，但不再是无脑免费。
   { id: 'i_material', label: '材料箱', desc: '立刻获得 22 材料', cost: 14, apply: (_c, d) => { d.materials += 22; } },
   { id: 'i_reroll', label: '免费刷新券', desc: '本窗下次刷新免费', cost: 14, apply: (_c, d) => { d.freeRerolls += 1; } },
+  // ★ 用户要求「道具不足」：8→16。覆盖暴击/暴伤/回复/荆棘/穿透/投射物/经验/击杀回血，
+  //   让商店每一格都有"这次要取舍什么"的感觉，而不是永远那 8 件。
+  { id: 'i_crit', label: '锐眼石', desc: '暴击率 +5%', cost: 18, apply: (c) => { c.critRate = Math.min(1, c.critRate + 0.05); } },
+  { id: 'i_critmul', label: '弱点图谱', desc: '暴击伤害 +0.3x', cost: 20, apply: (c) => { c.critMul += 0.3; } },
+  { id: 'i_regen', label: '生命绷带', desc: '每秒回复 +0.5', cost: 18, apply: (c) => { c.regenRate += 0.5; } },
+  { id: 'i_thorn', label: '尖刺护甲', desc: '荆棘 +3', cost: 18, apply: (c) => { c.thorn += 3; } },
+  { id: 'i_pierce', label: '穿甲弹', desc: '穿透 +1', cost: 20, apply: (c) => { c.projPierce += 1; } },
+  { id: 'i_shots', label: '分裂装置', desc: '投射物 +1', cost: 26, apply: (c) => { c.shots = Math.min(7, c.shots + 1); } },
+  { id: 'i_xp', label: '经验书签', desc: '经验获取 +10%', cost: 16, apply: (c) => { c.xpMul = Math.min(3, c.xpMul + 0.1); } },
+  { id: 'i_killheal', label: '吸血牙', desc: '每次击杀回复 0.5 生命', cost: 22, apply: (c) => { c.killHeal = (c.killHeal || 0) + 0.5; } },
 ];
 export const itemGoodById = (id) => WAVE_ITEMS.find((i) => i.id === id) || null;
 
@@ -273,6 +316,32 @@ export const WAVE_CHARS = [
     hpMul: 1, dmgMul: 1.6, moveMul: 1, atkMul: 1.2,
     start: 'laser', maxWeapons: 1, startMaterials: 10, luck: 0, harvest: 0,
     rerollMul: 1, shopFilter: () => true, unlock: 0,
+  },
+  // ★ 用户要求「角色/角色能力不足」：6→10，且每个新角色带一条真实的机制型被动
+  //   （perk），不再只是数值倍率。perk 由 ArenaCore 在开局读一次，落到一个具名字段上。
+  {
+    id: 'alchemist', label: '炼金师', desc: '每次击杀回复 0.5 生命、拾取范围 +50；伤害 -10%。',
+    hpMul: 1, dmgMul: 0.9, moveMul: 1, atkMul: 1,
+    start: 'mist', maxWeapons: 6, startMaterials: 12, luck: 1, harvest: 2,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'killHeal',
+  },
+  {
+    id: 'duelist', label: '决斗家', desc: '暴击率 +8%、暴击伤害 +0.5x；生命 -25%。',
+    hpMul: 0.75, dmgMul: 1, moveMul: 1, atkMul: 1,
+    start: 'sword', maxWeapons: 6, startMaterials: 16, luck: 0, harvest: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'focus',
+  },
+  {
+    id: 'warden', label: '守望者', desc: '护甲 +3、荆棘 +4；攻速 -10%。',
+    hpMul: 1.1, dmgMul: 1, moveMul: 0.95, atkMul: 0.9,
+    start: 'sentry', maxWeapons: 6, startMaterials: 18, luck: 0, harvest: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'thorn',
+  },
+  {
+    id: 'scavenger', label: '拾荒者', desc: '收获 +8、幸运 +2、开局 30 材料；生命 -15%。',
+    hpMul: 0.85, dmgMul: 1, moveMul: 1, atkMul: 1,
+    start: 'projectile', maxWeapons: 7, startMaterials: 30, luck: 2, harvest: 8,
+    rerollMul: 0.8, shopFilter: () => true, unlock: 0, perk: 'harvest',
   },
 ];
 export const charById = (id) => WAVE_CHARS.find((c) => c.id === id) || WAVE_CHARS[0];

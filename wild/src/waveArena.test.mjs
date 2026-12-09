@@ -18,6 +18,12 @@ import {
   WAVE_WEAPONS,
   weaponGoodById,
   weaponBaseOf,
+  WAVE_STATS,
+  WAVE_ITEMS,
+  WAVE_CHARS,
+  WAVE_MUTATORS,
+  rollWaveMutator,
+  waveMutatorById,
   killMaterialRate,
 } from './wave-config.js';
 import { ArenaCore } from './arena.js';
@@ -38,21 +44,22 @@ test('固定竞技场尺寸与边界夹紧可用', () => {
   assert.equal(withR.y, h.y - 20);
 });
 
-test('波次模式出生点贴竞技场边缘，且不会落到墙外', () => {
+test('波次模式出生点在玩家周围环形，且不会落到墙外', () => {
   const core = Object.create(ArenaCore.prototype);
   core.waveMode = true;
   core.player = { x: 0, y: 0, r: 12 };
   const h = waveArenaHalf();
 
+  // ★ 新口径（用户反馈「没有特效」后改）：怪从玩家周围 230~330px 环形出生，
+  //   2~3 秒进入削半后的 120px 射程；旧实现贴场地边缘 500+px，11.7 秒才 5 次命中。
   const right = core.waveSpawnOffset(0, 360);
-  assert.ok(right.dx > h.x * 0.8, `右侧出生太近中心：${right.dx}`);
+  assert.ok(right.dx >= 230 && right.dx <= 330, `出生环半径异常：${right.dx}`);
   assert.ok(right.dx <= h.x, `右侧出生越界：${right.dx}`);
   assert.ok(Math.abs(right.dy) < 1);
 
-  // 玩家贴右边、朝外刷怪时，方向应被翻回场内。
+  // 玩家贴右边、朝外刷怪时，出生点被夹回场地内（不能再落到墙外）。
   core.player.x = h.x - 4;
   const outward = core.waveSpawnOffset(0, 360);
-  assert.ok(outward.dx < -50, `贴边向外未翻面：${outward.dx}`);
   const p = clampToWaveArena(core.player.x + outward.dx, core.player.y + outward.dy, 14);
   assert.ok(Math.abs(p.x) <= h.x + 1e-6);
   assert.ok(Math.abs(p.y) <= h.y + 1e-6);
@@ -110,8 +117,8 @@ test('波次模式起手拾取半径 90，旧连续局仍是 280', () => {
   assert.equal(legacy.magnet, 280, '旧连续局口径被污染');
 });
 
-test('波次武器池扩到 12 把，进阶型号映射回 6 个底层机制', () => {
-  assert.equal(WAVE_WEAPONS.length, 12, '货架只有 6 把武器谈不上 build 多样性');
+test('波次武器池扩到 16 把，进阶型号映射回 6 个底层机制', () => {
+  assert.equal(WAVE_WEAPONS.length, 16, '货架只有 12 把武器仍然谈不上 build 多样性');
   const ids = WAVE_WEAPONS.map((w) => w.id);
   assert.equal(new Set(ids).size, ids.length, '武器 id 有重复');
   const bases = new Set(WAVE_WEAPONS.map((w) => weaponBaseOf(w.id)));
@@ -248,4 +255,116 @@ test('精英波奖励选完继续打，不消耗待升级次数也不误开商�
   assert.ok(core.pendingUpgrade);
   core.chooseUpgrade(0);
   assert.equal(d.phase, 'shop');
+});
+
+test('出生红圈预警：波次模式怪先亮红圈且不可被索敌/伤害，旧连续局无预警', () => {
+  const wave = new ArenaCore({ rng: new Rng('warn-wave'), wave: { mode: '20' } });
+  const legacy = new ArenaCore({ rng: new Rng('warn-legacy'), wave: null });
+  wave.spawnEnemy();
+  legacy.spawnEnemy();
+  const e = wave.enemies[0];
+  assert.ok(e.warnT > 0, '波次模式出生应有红圈预警倒计时');
+  assert.ok(arenaSrc.includes('SPAWN_WARN'), '红圈时长必须是具名常量');
+  assert.equal(legacy.enemies[0].warnT, 0, '旧连续局行为逐位不变');
+
+  // 预警期：不可索敌、不可吃伤害（任何来源都打不到）
+  assert.equal(wave.nearestEnemy(Infinity), null, '预警期怪不应被索敌');
+  const hitsBefore = wave.hits;
+  wave.applyHit(e, 999, null, true);
+  assert.equal(wave.hits, hitsBefore, '预警期怪不应吃到伤害');
+  assert.equal(e.dead, false);
+
+  // 预警结束后正常现身
+  for (let i = 0; i < 20; i++) wave.step(0.05, { x: 0, y: 0 });
+  assert.equal(e.warnT, 0, '预警倒计时应走完');
+  const hitsAfter = wave.hits;
+  wave.applyHit(e, 1, null, true);
+  assert.equal(wave.hits, hitsAfter + 1, '现身后应能正常命中');
+});
+
+test('内容池扩容：属性、道具、武器、角色、怪物词缀都有真实新增项', () => {
+  assert.ok(WAVE_STATS.length >= 24, '属性仍只有 20 条，升级选项很快重复');
+  assert.ok(WAVE_ITEMS.length >= 16, '商店道具仍只有 8 件');
+  assert.ok(WAVE_WEAPONS.length >= 16, '武器货架仍太窄');
+  assert.ok(WAVE_CHARS.length >= 10, '角色仍只有 6 个');
+  assert.ok(WAVE_MUTATORS.length >= 4, '波次专属怪物词缀缺失');
+
+  for (const [name, list] of [
+    ['属性', WAVE_STATS], ['道具', WAVE_ITEMS], ['武器', WAVE_WEAPONS],
+    ['角色', WAVE_CHARS], ['词缀', WAVE_MUTATORS],
+  ]) {
+    const ids = list.map((x) => x.id);
+    assert.equal(new Set(ids).size, ids.length, `${name} id 有重复`);
+  }
+  assert.ok(WAVE_STATS.some((s) => s.id === 'killHeal'), '缺少嗜血属性');
+  assert.ok(WAVE_ITEMS.some((s) => s.id === 'i_killheal'), '缺少吸血牙道具');
+  assert.ok(WAVE_CHARS.some((c) => c.id === 'alchemist' && c.perk === 'killHeal'), '缺少机制型角色');
+  assert.ok(WAVE_WEAPONS.some((w) => w.id === 'shardgun' && w.shots === 2), '缺少多弹武器');
+  assert.ok(WAVE_MUTATORS.every((m) => m.label && m.color), '怪物词缀缺少可辨识信息');
+});
+
+test('嗜血：击杀立即回血；吸血仍只回一次，旧连续局默认 0', () => {
+  const wave = new ArenaCore({ rng: new Rng('killheal-wave'), wave: { mode: '20' } });
+  wave.hp = 40;
+  wave.killHeal = 2;
+  wave.lifesteal = 0;
+  const e = wave.makeEnemy('normal', wave.player.x + 40, wave.player.y, 0, false);
+  e.warnT = 0;
+  wave.applyHit(e, 999, null, true, 'projectile');
+  assert.equal(wave.hp, 42, '嗜血没有在击杀入口兑现');
+
+  const legacy = new ArenaCore({ rng: new Rng('killheal-legacy'), wave: null });
+  assert.equal(legacy.killHeal, 0, '旧连续局不能被波次机制污染');
+});
+
+test('散射铳：额外弹道真正打出来，且只作用于波次模式', () => {
+  const wave = new ArenaCore({ rng: new Rng('shots-wave'), wave: { mode: '20' } });
+  const e = wave.makeEnemy('normal', wave.player.x + 50, wave.player.y, 0, false);
+  e.warnT = 0;
+  wave.enemies = [e];
+  wave.waveShotBonus = 0;
+  wave.fireVolley();
+  assert.equal(wave.projectiles.length, 1);
+
+  wave.projectiles.length = 0;
+  wave.waveShotBonus = 1;
+  wave.fireVolley();
+  assert.equal(wave.projectiles.length, 2, '散射铳的 +1 弹道没有生效');
+
+  const legacy = new ArenaCore({ rng: new Rng('shots-legacy'), wave: null });
+  const le = legacy.makeEnemy('normal', legacy.player.x + 50, legacy.player.y, 0, false);
+  le.warnT = 0;
+  legacy.enemies = [le];
+  legacy.waveShotBonus = 99;
+  legacy.fireVolley();
+  assert.equal(legacy.projectiles.length, 1, '旧连续局弹道口径被污染');
+});
+
+test('波次怪物词缀：按波解锁、可复现；钢壳减伤与爆裂反伤真实生效', () => {
+  assert.equal(rollWaveMutator(4, 318), null, '词缀不应在第 5 波前出现');
+  const blink = rollWaveMutator(14, 317);
+  assert.ok(blink && blink.id === 'blink', '第 14 波应解锁闪袭且结果可复现');
+  assert.equal(waveMutatorById('blink'), blink);
+  assert.equal(rollWaveMutator(14, 317).id, 'blink', '同种子必须得到同词缀');
+
+  const wave = new ArenaCore({ rng: new Rng('mut-wave'), wave: { mode: '20' } });
+  wave.hp = 80;
+  wave.invulnT = 0;
+  const legacy = new ArenaCore({ rng: new Rng('mut-legacy'), wave: null });
+  const le = legacy.makeEnemy('normal', 100, 0, 0, false);
+  assert.equal(le.mut, undefined, '旧连续局不能出现波次词缀');
+
+  const bul = wave.makeEnemy('normal', wave.player.x + 200, wave.player.y, 0, false);
+  bul.warnT = 0; bul.mut = 'bulwark'; bul.plateHits = 0; bul.plateBroken = false; bul.shield = 0;
+  const hpBefore = bul.hp;
+  wave.applyHit(bul, 10, null, false, 'projectile');
+  assert.ok(hpBefore - bul.hp <= 10 * (1 - 0.4) + 1e-6, '钢壳没有减免前 4 次伤害');
+  assert.equal(bul.plateHits, 1);
+
+  const vol = wave.makeEnemy('normal', wave.player.x + 30, wave.player.y, 0, false);
+  vol.warnT = 0; vol.mut = 'volatile';
+  const playerHpBefore = wave.hp;
+  wave.killEnemy(vol, 1, null, 'projectile');
+  assert.ok(wave.hp < playerHpBefore, '爆裂怪近身死亡应波及玩家');
+  assert.ok(arenaSrc.includes('汲血') && arenaSrc.includes('闪袭'), '词缀行为没有接入战斗层');
 });

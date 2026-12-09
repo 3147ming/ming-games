@@ -40,7 +40,7 @@ import { Rng } from './rng.js';   // 阶段 4-7.x：心心掉落的**独立**随
 import { SKIN_TINT_ALPHA, DEFAULT_SKIN, SKINS, skinById, skinNeedsTint } from './skins.js';  // 阶段 6-2：纯外观皮肤
 import { loadoutBuffs } from './loadout.js';  // 阶段 6-3：局外配装（纯数值，applyGrowth 之后叠加）
 import { SHOP_TIMES, rollShop, applyShopGood } from './shop.js';  // 阶段 6-4：局内商店「魂火商栈」（纯逻辑，不碰 DOM）
-import { WAVE_ARENA, waveArenaHalf, clampToWaveArena } from './wave-config.js';  // 波次模式：固定竞技场 + 边界夹紧
+import { WAVE_ARENA, waveArenaHalf, clampToWaveArena, WAVE_MUTATORS, waveMutatorById, rollWaveMutator } from './wave-config.js';  // 波次模式：固定竞技场 + 边界夹紧 + 怪物词缀
 import { CombatFeel } from './combat-feel.js';  // 打击感增强层（纯渲染，零玩法耦合；见文件头约束）
 
 // 阶段10 · P0-5：进化所需被动的短名。
@@ -544,6 +544,18 @@ export const ARENA = {
   SHIELD_HITS: 3,        // 护盾怪：吸收前 3 次伤害，破盾后本体脆（"不能一波带走"）
   SPLIT_CHILDREN: 2,     // 裂体怪死亡裂成 2 只快速小怪（越打越多，要控场）
   SWARM_MIN: 3, SWARM_MAX: 5,  // 群冲怪：3~5 只一群一起刷、一起冲（数量压迫感）
+  // ★ 用户要求「怪物出现前有红圈预警」：波次模式怪出生后先在原地亮 0.75 秒红圈，
+  //   期间不移动/不碰撞/不可被攻击，红圈收缩到零才真正现身。纯表现 + 一个计时字段，
+  //   不消耗 rng，同种子同结果不变。旧连续局 warnT=0，行为逐位不变。
+  SPAWN_WARN: 0.75,
+  // ★ 用户要求「怪物种类不足」：波次专属词缀的口径（旧连续局永不读取）。
+  WAVE_MUT_CHANCE: 18,        // 出生坐标哈希命中率 %（与 wave-config 的 rollWaveMutator 同一口径）
+  WAVE_MUT_BLAST_R: 68,       // 爆裂怪死亡波及半径
+  WAVE_MUT_BLAST_DMG: 7,      // 爆裂怪基础波及伤害（再乘波次 contactScale）
+  WAVE_MUT_BULWARK_HITS: 4,   // 钢壳怪吃几次伤害后破甲
+  WAVE_MUT_BULWARK_CUT: 0.4,  // 破甲前伤害削减 40%
+  WAVE_MUT_BLINK_CD: 3.2,     // 闪袭怪瞬移冷却
+  WAVE_MUT_BLINK_DIST: 90,    // 闪袭怪单次瞬移距离
 
   // ───────── 手感层（spec §2） ─────────
   // 反馈原话是「动画不行」。根因不是没有动画，而是**没有缓动**：
@@ -1144,7 +1156,9 @@ const SPRITE_FIT = {
 // id（实体种类）→ 素材文件名。player 用 'hero'，敌人用 kind。
 const SPRITE_FILE = {
   hero: 'hero.png', normal: 'normal.png', fast: 'fast.png', tank: 'tank.png',
-  ranged: 'ranged.png',   // 阶段 4-1：尚未入库，按规范名预留 —— 文件一放进去就自动生效
+  // 用户提供的 CC0 阵营资源：远程射手用 faction_ranger.png（透明底），
+  // 替换掉一直 404 的 ranged.png 占位名；缺失时仍走 OPTIONAL_SPRITES 回退剪影。
+  ranged: 'factions/faction_ranger.png',
   // 美术升级：Boss 专属立绘（可选，缺失自动回退剪影）
   boss1: 'boss1.png', boss2: 'boss2.png', boss3: 'boss3.png',
   boss4: 'boss4.png', boss5: 'boss5.png',
@@ -1435,6 +1449,10 @@ export class ArenaCore {
     this.critAcc = 0;       // ★ 确定性周期暴击的累计伤害计数器（见 applyHit）
     this.critMul = ARENA.CRIT_DMG_MUL;  // 暴击倍率（150%）
     this.lifesteal = 0;     // 吸血比例（击杀时按已造成伤害回复）
+    // ★ 波次机制「嗜血」：每次击杀固定回血（与按伤害比例回血的 lifesteal 正交），
+    //   默认 0 ⟹ 旧连续局逐比特不变；属性/道具/炼金师才写入。
+    this.killHeal = 0;
+    this.waveShotBonus = 0; // 波次武器「散射铳」的额外弹道（默认 0 ⟹ 旧模式不变）
     this.magnetPct = 0;     // ★ 磁吸的**相对**累加器（百分比口径，见 applyGrowth 的 magnetPct）
     this.dmgCut = 0;        // 伤害削减比例（散射/贯穿：最终伤害 ×(1-dmgCut)）
     this.goldMul2 = 1;      // 击杀魂火乘区（贪婪装备；与黄金时段的 goldMul 相乘）
@@ -2054,6 +2072,8 @@ export class ArenaCore {
     let contactHit = false;
     for (const e of this.enemies) {
       if (e.dead) continue; // 同上的双重结算问题：已死的怪不该再啃你一口
+      // ★ 出生红圈预警期：怪已在场但尚未现身，只推进倒计时，不移动/不碰撞/不索敌。
+      if (e.warnT > 0) { e.warnT = Math.max(0, e.warnT - dt); continue; }
       if (e.hitT > 0) e.hitT = Math.max(0, e.hitT - dt); // 阶段 4-3：命中闪白衰减（纯视觉）
       // 阶段 4-7.x：出生淡入推进（纯视觉，不影响判定）。appear 从 0→1，渲染层据此缩放+淡。
       if (e.appear != null && e.appear < 1) e.appear = Math.min(1, e.appear + dt / ARENA.APPEAR_T);
@@ -2084,6 +2104,24 @@ export class ArenaCore {
         e.x += (dx / d) * v;
         e.y += (dy / d) * v;
       }
+      // 波次词缀「闪袭」：周期性短距瞬移贴近玩家，出场带紫色碎屑，必须靠走位预判。
+      if (e.mut === 'blink' && d > this.player.r + e.r + 24) {
+        e.blinkT = (e.blinkT || ARENA.WAVE_MUT_BLINK_CD) - dt;
+        if (e.blinkT <= 0) {
+          const step = Math.min(ARENA.WAVE_MUT_BLINK_DIST, Math.max(0, d - (this.player.r + e.r + 12)));
+          if (step > 0) {
+            e.x += (dx / d) * step;
+            e.y += (dy / d) * step;
+            if (this.waveMode) {
+              const q = clampToWaveArena(e.x, e.y, e.r);
+              e.x = q.x; e.y = q.y;
+            }
+            this.burst(e.x, e.y, '#8e7dff', 8, null, 0);
+            if (!this.reduced) this.floatText(e.x, e.y - e.r, '闪袭', '#8e7dff');
+          }
+          e.blinkT = ARENA.WAVE_MUT_BLINK_CD;
+        }
+      }
       if (d < this.player.r + e.r) {
         // 阶段 4-4：Boss **撞上来不自爆**（它是个血条，不是一次性的），但要加冷却 ——
         //   否则贴上玩家后每帧结算一次 3 倍接触伤害，那是判定错误而不是"高伤害"。
@@ -2095,7 +2133,16 @@ export class ArenaCore {
           }
           continue;
         }
-        if (!contactHit) { this.damagePlayer(e.contact, { src: 'contact', kind: e.kind }); contactHit = true; } // 同帧合并，见循环头的注释
+        if (!contactHit) {
+          // 波次词缀「汲血」：咬到玩家时给自己回血，逼玩家优先点掉它，而不是硬扛。
+          if (e.mut === 'leech' && e.hp < e.maxHp) {
+            const heal = Math.max(1, Math.round(e.contact * 0.5));
+            e.hp = Math.min(e.maxHp, e.hp + heal);
+            if (!this.reduced) this.floatText(e.x, e.y - e.r, `汲血 +${heal}`, '#d36bb3');
+          }
+          this.damagePlayer(e.contact, { src: 'contact', kind: e.kind });
+          contactHit = true;
+        } // 同帧合并，见循环头的注释
         // 阶段 3「反伤」被动：撞你的敌人也吃伤害。反伤致死 → 走正常击杀（给宝石/计数）；
         // 否则这只怪"撞上来"本就该消失（只给视觉死亡动画，不改经济）。两种分支互斥，
         // 避免同一只怪被 killEnemy + addDeath 各结算一次。
@@ -2354,27 +2401,15 @@ export class ArenaCore {
    * ★ 不消耗额外 rng：方向沿用调用方已经抽好的 ang，dist 只用来做一点点内侧抖动。
    */
   waveSpawnOffset(ang, dist = 360) {
-    const h = waveArenaHalf();
     const px = this.player.x, py = this.player.y;
-    let dx = Math.cos(ang), dy = Math.sin(ang);
-    const edgeDist = (ax, ay) => {
-      let tx = Infinity, ty = Infinity;
-      if (ax > 1e-6) tx = (h.x - px) / ax;
-      else if (ax < -1e-6) tx = (-h.x - px) / ax;
-      if (ay > 1e-6) ty = (h.y - py) / ay;
-      else if (ay < -1e-6) ty = (-h.y - py) / ay;
-      return Math.min(tx > 0 ? tx : Infinity, ty > 0 ? ty : Infinity);
-    };
-    let edge = edgeDist(dx, dy);
-    // 玩家贴边且朝向外侧时，把方向翻到场内，避免出生点被夹在墙外。
-    if (!Number.isFinite(edge) || edge < 70) {
-      dx = -dx; dy = -dy;
-      edge = edgeDist(dx, dy);
-    }
-    if (!Number.isFinite(edge)) edge = Math.min(h.x, h.y);
-    const inset = 14 + (Math.abs(dist) % 36);
-    const d = Math.max(70, edge - inset);
-    const p = clampToWaveArena(px + dx * d, py + dy * d, 14);
+    const dx = Math.cos(ang), dy = Math.sin(ang);
+    // ★ 用户反馈「没有特效」：旧实现把怪投到**场地边缘**（离玩家 500+px），
+    //   而射程已削到 120，怪要走 7 秒以上才进入射程 —— 11.7 秒只有 5 次命中，
+    //   特效自然看不见。改成 Brotato 口径：在玩家周围 230~330px 环形出生，
+    //   2~3 秒进入射程，红圈预警（warnT）给玩家反应时间。仍 clamp 在固定竞技场内，
+    //   「地图固定大小」这条不受影响。不额外消耗 rng（dist 只决定环上的微小抖动）。
+    const ring = 230 + (Math.abs(dist) % 100);
+    const p = clampToWaveArena(px + dx * ring, py + dy * ring, 14);
     return { dx: p.x - px, dy: p.y - py };
   }
 
@@ -2409,6 +2444,8 @@ export class ArenaCore {
       contact: t.contact * this.contactScale(sec) * (elite ? ARENA.ELITE_CONTACT_MUL : 1),
       xp: t.xp * (elite ? ARENA.ELITE_XP_MUL : 1),
       elite, dead: false, hitT: 0, appear: 0,
+      // 波次模式出生预警：>0 时怪物尚未现身（红圈倒计时），不移动/不碰撞/不可被索敌。
+      warnT: this.waveMode ? ARENA.SPAWN_WARN : 0,
       // 阶段 8-2 删除：`frozen` / `stun` / `slowT` / `slowK` 四个 debuff 字段。
       //   它们的写入端（霜环冻结 / 破阵定身 / 寒潮残留减速 / 地裂减速场）全随主动技能删除，
       //   读端（`_speedMul` / `_effSpeed` / `_isCrowdControlled`）也已删 ⟹ 字段纯属残留。
@@ -2433,6 +2470,21 @@ export class ArenaCore {
         e.hp *= 0.7; e.maxHp = e.hp;
       }
       // split：死亡时裂成 2 只普通怪 —— 复用 killEnemy 里 splitter 那段
+    }
+    // ★ 波次专属怪物词缀：不进 ENEMY_TYPES、不消耗 rng，只用出生坐标哈希。
+    //   同一只基础怪被词缀改写后，威胁方式与应对方式都不同（见 stepWorld / killEnemy / applyHit）。
+    if (this.waveMode && !isBossKind(kind) && kind !== 'splitling') {
+      const mut = rollWaveMutator(this.wd ? this.wd.wave : 1,
+        (Math.round(x * 131) ^ Math.round(y * 277)) | 0);
+      if (mut) {
+        e.mut = mut.id;
+        e.mutLabel = mut.label;
+        e.hp *= mut.hp; e.maxHp = e.hp;
+        e.speed = Math.min(ARENA.ENEMY_SPEED_CAP, e.speed * mut.speed);
+        e.xp += mut.xp || 0;
+        e.blinkT = ARENA.WAVE_MUT_BLINK_CD;
+        e.plateHits = 0;
+      }
     }
     return e;
   }
@@ -2562,7 +2614,7 @@ export class ArenaCore {
   nearestEnemy(maxRange = Infinity) {
     let best = null, bd = Infinity, boss = null, bossD = Infinity;
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.warnT > 0) continue; // 红圈预警期尚未现身，不参与索敌
       const d = dist(e, this.player);
       if (d > maxRange) continue;
       if (isBossKind(e.kind)) { if (d < bossD) { bossD = d; boss = e; } }
@@ -2582,7 +2634,7 @@ export class ArenaCore {
     const R = ARENA.ATTACK_RANGE * this.waveRangeMul(), R2 = R * R;
     const cand = [];
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.warnT > 0) continue; // 红圈预警期尚未现身，不参与索敌
       const dx = e.x - this.player.x, dy = e.y - this.player.y;
       const d2 = dx * dx + dy * dy;
       if (d2 <= R2) cand.push({ e, d2 });
@@ -2594,7 +2646,9 @@ export class ArenaCore {
       return ab !== bb ? ab - bb : a.d2 - b.d2;
     });
 
-    const n = Math.max(1, this.shots);
+    // ★ 波次武器「散射铳」的额外弹道：只在 waveMode 生效，旧连续局 waveShotBonus 恒 0。
+    const n = Math.max(1, Math.min(ARENA.MAX_SHOTS,
+      this.shots + (this.waveMode ? (this.waveShotBonus || 0) : 0)));
     const base = cand[0].e;
     const baseAng = Math.atan2(base.y - this.player.y, base.x - this.player.x);
     const px = this.player.x, py = this.player.y;
@@ -2650,7 +2704,7 @@ export class ArenaCore {
    * 返回是否致死（killEnemy 已结算）。
    */
   applyHit(e, amount, knock = null, hit = false, src = 'other') {
-    if (e.dead) return false;
+    if (e.dead || e.warnT > 0) return false; // 红圈预警期尚未现身，任何来源都打不到
     if (e.shield > 0) {
       e.shield -= 1;
       if (hit) this.hits += 1;
@@ -2663,6 +2717,17 @@ export class ArenaCore {
       return false; // 护盾吸收：不扣血、不致死
     }
     const _before = e.hp;
+    // 波次词缀「钢壳」：前 4 次命中减伤 40%，破甲时给可读的飘字与碎屑。
+    // 放在护盾之后、全局乘区之前 —— 它属于怪物的局部减伤，不与玩家 dmgCut 混口径。
+    if (e.mut === 'bulwark' && !e.plateBroken) {
+      amount *= (1 - ARENA.WAVE_MUT_BULWARK_CUT);
+      e.plateHits = (e.plateHits || 0) + 1;
+      if (e.plateHits >= ARENA.WAVE_MUT_BULWARK_HITS) {
+        e.plateBroken = true;
+        if (!this.reduced) this.floatText(e.x, e.y - e.r, '破甲', '#d9b45c');
+        this.burst(e.x, e.y, '#d9b45c', 10, null, 0);
+      }
+    }
     // ── 阶段 7：伤害削减（散射/贯穿）→ 暴击（狂怒/属性树）→ 最终伤害 ──
     // ★ ★ 第一步就把 gDmgMul 乘进去：全局伤害乘区（阶段 5.1 标定）必须在**每一个**
     //   对敌伤害入口生效，漏在这里等于"点了增伤但伤害没变"——项目踩过两次的静默失效。
@@ -2721,6 +2786,18 @@ export class ArenaCore {
     // 阶段 7 · 吸血（续航）的**击杀那一份**：applyHit 里只回"没打死"的那部分伤害，
     //   打死的那一份在这里按 dmg 统一回 ⟹ 一次伤害恰好回一次（分工理由见 applyHit 的注释）。
     if (this.lifesteal > 0) this.healPlayer(dmg * this.gDmgMul * this.lifesteal);
+    // ★ 波次机制「嗜血」：每次击杀固定回血。与 lifesteal 正交，且只回一次（killEnemy 是唯一击杀入口）。
+    if (this.killHeal > 0) this.healPlayer(this.killHeal);
+    // 波次词缀「爆裂」：尸体小范围波及玩家（只伤玩家，不伤怪，避免新增击杀归因）。
+    if (e.mut === 'volatile') {
+      this.burst(e.x, e.y, '#ff6b45', 14, null, 0);
+      if (!this.reduced) this.floatText(e.x, e.y - e.r, '爆裂', '#ff6b45');
+      const dist = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+      if (dist <= ARENA.WAVE_MUT_BLAST_R + this.player.r + e.r) {
+        const dmg = Math.round(ARENA.WAVE_MUT_BLAST_DMG * (this.wd ? this.wd.contactScale() : 1));
+        this.damagePlayer(dmg, { src: 'volatile', kind: e.kind });
+      }
+    }
     // 阶段 4-9：按来源记账（只统计，不参与任何判定）。未知来源落 'other' —— 而 'other'
     // 在测试里必须恒为 0，所以"新加了一条伤害路径却忘了标来源"会被当场抓到。
     this.killSrc[src] = (this.killSrc[src] || 0) + 1;
@@ -4263,7 +4340,7 @@ export class ArenaCore {
     const maxD = this.sentry.range;
     let best = null, bestT = maxD;
     for (const e of this.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.warnT > 0) continue; // 红圈预警期不可被炮台命中
       const dx = e.x - t.x, dy = e.y - t.y;
       const proj = dx * CA + dy * SA;          // 沿射线的投影长度
       if (proj <= 0 || proj > bestT) continue;
@@ -4334,7 +4411,7 @@ export class ArenaCore {
       const ang = baseAng + off;
       const ux = Math.cos(ang), uy = Math.sin(ang);
       for (const e of this.enemies) {
-        if (e.dead) continue;
+        if (e.dead || e.warnT > 0) continue; // 红圈预警期不可被光束命中
         const rx = e.x - px, ry = e.y - py;
         const proj = rx * ux + ry * uy;              // 沿光束的投影长度
         if (proj < 0 || proj > range) continue;
@@ -5428,9 +5505,23 @@ export class Arena {
     const c = this.core;
     if (!c) return;
     const p = c.player;
-    // 波次模式整场可见：相机锁在场地中心，不跟随玩家（跟随+缩放会让画面整体漂出场地）。
+    // 波次模式：竖屏整场可见（相机锁中心）；横屏拉近后改为跟随玩家，
+    // 并把相机夹在「视口不越出场地」的范围内——否则玩家走到边缘会走出画面。
     if (c.waveMode) {
-      this.cam.x = 0; this.cam.y = 0; this._camReady = true;
+      if (c.w >= c.h * 0.8 && this._camReady) {
+        const hb = waveArenaHalf();
+        const z = this._waveZoom();
+        const halfW = (Number(c.w) || 1) / z / 2;
+        const halfH = (Number(c.h) || 1) / z / 2;
+        const maxX = Math.max(0, hb.x - halfW);
+        const maxY = Math.max(0, hb.y - halfH);
+        const k = 1 - Math.exp(-Math.max(dt, 0) / ARENA.CAM_TAU);
+        this.cam.x += (clamp(p.x, -maxX, maxX) - this.cam.x) * k;
+        this.cam.y += (clamp(p.y, -maxY, maxY) - this.cam.y) * k;
+      } else {
+        this.cam.x = 0; this.cam.y = 0;
+      }
+      this._camReady = true;
       this._updateShake(dt);
       return;
     }
@@ -5463,8 +5554,15 @@ export class Arena {
     const pad = 1.04; // 场地外留一点缝，避免墙贴着视口边
     // ★ 视口尺寸在 core.w/core.h 上（Arena 渲染实例没有 this.w），别读错对象。
     const vw = Number(c.w) || 1, vh = Number(c.h) || 1;
-    const z = Math.min(vw / (hb.x * 2 * pad), vh / (hb.y * 2 * pad));
-    return clamp(z, 0.2, 1);
+    const fit = Math.min(vw / (hb.x * 2 * pad), vh / (hb.y * 2 * pad));
+    // ★ 用户反馈「视角相机太高」：整场塞进视口 zoom≈0.62，角色被压成几像素。
+    //   横屏/方屏（宽≥高）改用 Brotato 式**局部视野**：拉近 1.5 倍，角色与命中特效可读，
+    //   相机改为跟随玩家并夹在场地内（见 _updateCam），不会竖切、玩家也不会走出画面。
+    //   竖屏（宽<高）宽高比与横版场地差太多，拉近必然看到大片场外黑边，
+    //   因此保留整场缩放（旧行为），避免回到「地图竖着切一半」。
+    // 0.8 阈值：718×734 这种接近正方形的桌面设备框也算横屏，别误判成手机竖屏。
+    if (vw >= vh * 0.8) return Math.min(1, fit * 1.5);
+    return clamp(fit, 0.2, 1);
   }
 
   /**
@@ -5851,6 +5949,24 @@ export class Arena {
     const vy0 = this.cam.y - cvh / 2 - 80, vy1 = this.cam.y + cvh / 2 + 80;
     for (const e of c.enemies) {
       if (e.x < vx0 || e.x > vx1 || e.y < vy0 || e.y > vy1) continue;
+      // ★ 出生红圈预警（用户明确要求）：warnT>0 时只画一个收缩的红圈，不画怪物本体。
+      //   红圈从 2.4×身位收缩到 1×，越接近出现越亮越粗，给玩家明确的"这里要出怪"读数。
+      //   这是可读性信息，reducedMotion 下也保留（只是不闪）。
+      if (e.warnT > 0) {
+        const k = clamp(1 - e.warnT / ARENA.SPAWN_WARN, 0, 1); // 0→1
+        const rr = e.r * (2.4 - 1.4 * k);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#ff5a4a';
+        ctx.globalAlpha = 0.35 + 0.5 * k;
+        ctx.lineWidth = 2 + 2 * k;
+        ctx.beginPath(); ctx.arc(e.x, e.y, rr, 0, TAU); ctx.stroke();
+        ctx.globalAlpha = 0.12 + 0.25 * k;
+        ctx.fillStyle = '#ff3b2f';
+        ctx.beginPath(); ctx.arc(e.x, e.y, rr * 0.7, 0, TAU); ctx.fill();
+        ctx.restore();
+        continue;
+      }
       // 阶段 4-7.x：出生淡入（纯视觉）。ap<1 时整体缩放+淡出，从 0 长成满尺寸。
       const ap = e.appear != null ? e.appear : 1;
       const wrap = ap < 1;
@@ -5894,6 +6010,23 @@ export class Arena {
         ctx.arc(e.x, e.y, e.r + 5 + 3 * pl, 0, TAU);
         ctx.stroke();
         ctx.restore();
+      }
+      // 波次专属词缀环：爆裂橙 / 汲血粉 / 钢壳金 / 闪袭紫。玩家必须一眼看出
+      // 哪只怪要优先处理，否则新机制只会变成"看不懂的随机死亡"。
+      if (e.mut && ap >= 1) {
+        const m = waveMutatorById(e.mut);
+        if (m) {
+          const pl = 0.5 + 0.5 * Math.sin(c.time / 180);
+          ctx.save();
+          ctx.globalAlpha = 0.45 + 0.35 * pl;
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.r + 9 + 2 * pl, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       // 阶段 4-11：接触威胁高亮 —— 怪逼近到即将咬玩家的距离时描一圈红脉冲，
       // 给玩家"谁在威胁我"的读数（纯视觉；判据与接触伤害触发距离 player.r+e.r 对齐 + 余量）。

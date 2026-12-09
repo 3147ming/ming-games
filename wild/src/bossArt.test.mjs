@@ -45,3 +45,11 @@ test('assets 里 5 张 Boss 立绘 PNG 真实存在且非空', () => {
     assert.deepEqual([...buf], [137, 80, 78, 71, 13, 10, 26, 10], `${id}.png 不是合法 PNG`);
   }
 });
+
+test('远程怪不再引用缺失的 ranged.png，改用已入库透明底资源', () => {
+  assert.doesNotMatch(src, /ranged:\s*'ranged\.png'/, '占位文件不存在，会在控制台持续 404');
+  assert.match(src, /ranged:\s*'factions\/faction_ranger\.png'/, '远程怪应复用用户提供的透明底阵营素材');
+  const p = path.join(assetsDir, 'factions', 'faction_ranger.png');
+  assert.ok(fs.existsSync(p), '缺少 faction_ranger.png');
+  assert.ok(fs.statSync(p).size > 5000, 'faction_ranger.png 文件过小，疑似损坏');
+});

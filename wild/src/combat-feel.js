@@ -25,6 +25,9 @@ const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
 class ImpactRing {
   constructor(x, y, r, color, life, kind) {
     this.x = x; this.y = y;
+    // ★ 关键回归：r0 必须初始化。旧版只写了 r1，draw() 里 `r.r0` 是 undefined，
+    //   arc 半径算成 NaN，Canvas 静默不画 —— 这就是用户反复说「没有特效」的根因。
+    this.r0 = r;
     // ★ 扩散半径加大：击杀 +46、暴击 +34、普通命中 +26（原为 +34/+20/+20）。
     //   整场缩放 zoom≈0.62 会把世界像素压到屏幕的 62%，半径不放大就又变成"看不见"。
     this.r1 = r + (kind === 'kill' ? 46 : kind === 'crit' ? 34 : 26);
