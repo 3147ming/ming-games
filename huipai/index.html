@@ -53,6 +53,8 @@ button.primary{background:#9c7d3c;border-color:#d9b66a;color:#fff}
 </style>
   <link rel="stylesheet" href="../shared/detail-polish.css">
   <script src="../shared/detail-polish.js" defer></script>
+<link rel="stylesheet" href="../shared/screen-fit.css">
+<script>window.MG_SCREEN_FIT={"title":"回牌","tagline":"三人局 · 3 副 156 张 · 5-10-K 牌力阶梯","accent":"#d9b66a","bg":"#0b1d17","mainWidth":"760px","tip":"点「新局」开始；选牌后点「出牌」，压不过可「过牌」。","left":[{"title":"牌力阶梯","body":"单张、对子、三张与炸弹共用一条牌力阶梯。\n5-10-K 组合牌与炸弹按同一阶梯比大小。"},{"title":"三人局","body":"你与左右两位 AI 依次领出、跟牌。\n两家不要时，最后出牌者赢得本墩。"}],"right":[{"title":"补给与洗牌","body":"牌堆见底自动洗回，每局最多 3 次洗牌。\n洗牌次数实时显示，断线可续局。"},{"title":"上手","body":"「提示一手」自动挑出可压的牌。\n「过牌」仅在上家出牌后可用。"}]};window.MG_SCREEN_FIT_FRIENDS=["trio","sudoku","diner","brick","liar","doudizhu","wuyouk","tongxin","one-card","mahjong"];</script>
 </head>
 <body>
 <div class="wrap">
@@ -216,5 +218,6 @@ const saved = loadSave();
 if (saved) { s = saved; render(); if (!s.winner && s.turn !== 'p0') aiLoop(); }
 else render();
 </script>
+<script src="../shared/screen-fit.js"></script>
 </body>
 </html>

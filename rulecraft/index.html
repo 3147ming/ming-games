@@ -65,6 +65,8 @@ pre{background:#12101f;border:1px solid var(--line);border-radius:10px;padding:1
 </style>
   <link rel="stylesheet" href="../shared/detail-polish.css">
   <script src="../shared/detail-polish.js" defer></script>
+<link rel="stylesheet" href="../shared/screen-fit.css">
+<script>window.MG_SCREEN_FIT={"title":"规则工坊","tagline":"把一段描述，变成能玩的规则","accent":"#d9b66a","bg":"#120f1d","mainWidth":"720px","cover":"../covers/rulecraft.png","tip":"选原型 → 写规则 → 生成规则书与美术 → 试玩验收。","left":[{"title":"三步成局","body":"① 选一个棋牌原型（含牌类）。\n② 用自然语言写规则。\n③ 生成 RuleSet 与规则书。"},{"title":"追问门槛","body":"缺关键参数时不臆造默认值，\n逐项追问到能生成可玩的规则为止。"}],"right":[{"title":"程序化美术","body":"按规则卡生成棋子 / 牌面三档，\n导出 8 张 PNG，全程断网可用。"},{"title":"试玩验收","body":"生成后可直接试玩五局，\n追问与迭代都保留在当前规则里。"}]};window.MG_SCREEN_FIT_FRIENDS=["trio","sudoku","diner","brick","liar","doudizhu","wuyouk","tongxin","one-card","mahjong"];</script>
 </head>
 <body>
 <div class="wrap">
@@ -674,5 +676,6 @@ window.__RULECRAFT__ = {
   deck: (spec) => buildDeck(spec).length,
 };
 </script>
+<script src="../shared/screen-fit.js"></script>
 </body>
 </html>
