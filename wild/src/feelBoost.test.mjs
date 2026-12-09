@@ -190,9 +190,9 @@ test('冲击环半径必须有限：r0 漏初始化会让 Canvas 静默不画（
   assert.ok(radii.every(Number.isFinite), `Canvas 收到了非法半径：${radii.join(',')}`);
 });
 
-test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v4', () => {
+test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v5', () => {
   const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
-  assert.match(sw, /var VERSION = 'wild-v4'/);
+  assert.match(sw, /var VERSION = 'wild-v5'/);
 });
 
 test('打击感层在真实 core 命中时确实触发顿帧/冲击环/暖光（不是只写在代码里）', async () => {

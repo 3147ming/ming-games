@@ -203,3 +203,13 @@ test('波次 history 封顶 200，防无尽模式膨胀', () => {
   const wd = read('wild/src/wave-director.js');
   assert.match(wd, /if \(this\.history\.length >= 200\) this\.history\.shift\(\)/, 'history 未封顶');
 });
+
+test('荒野局内自动沉浸：隐藏宽屏侧栏，回标题恢复', () => {
+  assert.match(wildMain, /function setImmersive\(on\)/, '缺少站点壳沉浸模式接线');
+  const startBlock = wildMain.slice(
+    wildMain.indexOf('function startRun('), wildMain.indexOf('function showResult('));
+  assert.match(startBlock, /setImmersive\(true\)/, '开局未隐藏侧栏，宽屏会压住游戏框');
+  const titleBlock = wildMain.slice(
+    wildMain.indexOf('function goTitle('), wildMain.indexOf('btnStart.onclick'));
+  assert.match(titleBlock, /setImmersive\(false\)/, '回标题未恢复侧栏');
+});

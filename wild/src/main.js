@@ -261,11 +261,18 @@ function todayKey() {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+/** 宽屏站点壳的左右信息栏只在标题页有用；局内必须自动隐藏，否则会压住游戏框。 */
+function setImmersive(on) {
+  const fit = typeof window !== 'undefined' ? window.__MG_SCREEN_FIT__ : null;
+  if (fit && typeof fit.immersive === 'function') fit.immersive(!!on);
+}
+
 function startRun(waveOpts = null) {
   lastWaveOpts = waveOpts;
   const seed = newSeed();
   titleMeta.textContent = `种子 ${seed}${reducedMotion ? ' · 已按系统偏好减弱动效' : ''}`;
   show('arena');
+  setImmersive(true);
   // 阶段 3 音效：点「进入荒野」是首个用户手势，借此解锁 AudioContext
   Sfx.resume();
   // B 包：BGM 起播（同一个手势）；起播后由 bgmPoll 按波次/Boss/高潮自动换情绪
@@ -567,6 +574,7 @@ function goTitle() {
   setBgmMood('menu');
   if (titleMeta) titleMeta.textContent = '点「进入荒野」开始 · 拖动屏幕移动，拾取绿色碎片升级';
   show('screen-title');
+  setImmersive(false);
   renderMetaPanel(); renderBestPanel(); renderHeroSelect(); renderSkinSelect();
   renderLoadoutSelect(); renderDailyPanel(); renderAchPanel(); renderAcctBadge();
   renderChallengePanel(); renderCodexPanel();   // 阶段10·P1-10 / P1-11
