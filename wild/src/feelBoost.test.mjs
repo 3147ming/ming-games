@@ -127,8 +127,8 @@ test('地图竖切修复：波次模式整场缩放 + 相机居中，且读 core
   assert.match(arena, /ctx\.translate\(w \/ 2 \+ this\._shakeX \* zoom[\s\S]{0,120}ctx\.scale\(zoom, zoom\)/,
     '世界层必须先居中再 scale');
   // ★ 用户反馈「相机太高」：横屏拉近 1.5 倍、竖屏保留整场缩放避免竖切。
-  assert.match(arena, /if \(vw >= vh \* 0\.8\) return Math\.min\(1, fit \* 1\.5\)/,
-    '横屏/方屏必须拉近视野让角色与特效可读');
+  assert.match(arena, /if \(vw >= vh \* 0\.8\) return Math\.min\(1, fit \* 1\.5\) \* 2/,
+    '横屏/方屏视野必须再减半：地图尺寸不变，相机向画面靠近一半');
   assert.match(arena, /return clamp\(fit, 0\.2, 1\);/, '竖屏仍须整场缩放');
   assert.match(arena, /const cvw = w \/ zoom, cvh = h \/ zoom/,
     '剔除边界必须按缩放后的可见世界范围放大，否则可见的怪被误剔');
@@ -190,31 +190,63 @@ test('冲击环半径必须有限：r0 漏初始化会让 Canvas 静默不画（
   assert.ok(radii.every(Number.isFinite), `Canvas 收到了非法半径：${radii.join(',')}`);
 });
 
-test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v5', () => {
-  const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
-  assert.match(sw, /var VERSION = 'wild-v5'/);
+test('割草小怪不震动：小怪命中/击杀不顿帧，精英/Boss 才震', () => {
+  const feelSrc = fs.readFileSync(path.join(ROOT, 'combat-feel.js'), 'utf8');
+  assert.match(feelSrc, /if \(!this\.reduced && bigHit\)/, '顿帧必须只对大目标生效');
+
+  const f = new CombatFeel();
+  f.note({ hits: 0, kills: 0, enemies: [], player: { x: 0, y: 0 } });
+  f.note({
+    hits: 2, kills: 2,
+    enemies: [
+      { x: 0, y: 0, r: 11, hitT: 0.1, dead: false },
+      { x: 20, y: 0, r: 12, hitT: 0.1, dead: false },
+    ],
+    deaths: [
+      { x: 0, y: 0, r: 11, elite: false },
+      { x: 20, y: 0, r: 12, elite: false },
+    ],
+    player: { x: 0, y: 0 },
+  });
+  assert.equal(f.hitStop, 0, '连杀小怪不得触发整场缩放抖动');
+  assert.ok(f.rings.length >= 4, '小怪仍必须有命中/击杀冲击环');
+  assert.ok(f.warm > 0, '小怪击杀仍必须有暖光');
+
+  const g = new CombatFeel();
+  g.note({ hits: 0, kills: 0, enemies: [], player: { x: 0, y: 0 } });
+  g.note({
+    hits: 1, kills: 1,
+    enemies: [{ x: 0, y: 0, r: 28, hitT: 0.1, elite: true, dead: false }],
+    deaths: [{ x: 0, y: 0, r: 28, elite: true }],
+    player: { x: 0, y: 0 },
+  });
+  assert.ok(g.hitStop > 0, '精英/Boss 击杀仍要有顿帧');
+  assert.ok(g.hitStopK > 0, '顿帧强度必须可读');
 });
 
-test('打击感层在真实 core 命中时确实触发顿帧/冲击环/暖光（不是只写在代码里）', async () => {
+test('缓存版本：本轮改了 JS/CSS，SW 必须 bump 到 wild-v6', () => {
+  const sw = fs.readFileSync(path.join(ROOT, '..', 'sw.js'), 'utf8');
+  assert.match(sw, /var VERSION = 'wild-v6'/);
+});
+
+test('打击感层在真实 core 命中时确实生成冲击环/暖光/充能（小怪不顿帧）', async () => {
   const { ArenaCore } = await import('./arena.js');
   const { Rng } = await import('./rng.js');
   const core = new ArenaCore({ rng: new Rng('feel-real'), wave: { mode: '20' } });
   const f = new CombatFeel();
   f.note(core);                       // 基线帧
-  let maxHitK = 0, maxRings = 0, maxWarm = 0, maxCharge = 0;
+  let maxRings = 0, maxWarm = 0, maxCharge = 0;
   for (let i = 0; i < 600 && !core.done; i++) {
     if (core.pendingUpgrade) { core.chooseUpgrade(0); continue; }
     if (core.wd && core.wd.phase === 'shop') { core.wd.nextWave(); continue; }
     core.step(0.05, { x: 0, y: 0 });
     f.note(core);
     f.step(0.05);
-    maxHitK = Math.max(maxHitK, f.hitStopK);
     maxRings = Math.max(maxRings, f.rings.length);
     maxWarm = Math.max(maxWarm, f.warm);
     maxCharge = Math.max(maxCharge, f.charge);
   }
   assert.ok(core.hits > 0, '真实 core 应产生命中');
-  assert.ok(maxHitK > 0, 'hitStopK 必须真的被触发——普攻也顿半拍');
   assert.ok(maxRings > 0, '冲击环必须真的生成');
   assert.ok(maxWarm > 0, '击杀暖光必须真的生成');
   assert.ok(maxCharge > 0, '连杀充能必须真的累积');

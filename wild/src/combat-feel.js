@@ -76,6 +76,14 @@ export class CombatFeel {
       // 大的（Boss / 精英）优先，读起来"这一下更重"
       flashes.sort((a, b) => (b.r || 0) - (a.r || 0));
     }
+    // ★ 2026-12-09 用户："杀小怪不要有震动反馈，一震一震烦死了"。
+    //   抖动源是渲染层用 hitStopK 做整场 ctx.scale(punch) —— 每次命中都顶 5%，
+    //   割草时连续触发就成了持续抖动。现在只有大目标才给顿帧；
+    //   小怪保留冲击环与暖光（那是"特效"），但绝不触发整场缩放与暖白闪。
+    let bigHit = false;
+    for (const e of flashes) {
+      if ((e.r || 0) >= 20 || e.elite || e.boss) { bigHit = true; break; }
+    }
     const cap = this.reduced ? ARENA_CAP.reduced : ARENA_CAP.full;
     for (let i = 0; i < n; i++) {
       const e = flashes[i % Math.max(1, flashes.length)] || null;
@@ -98,6 +106,7 @@ export class CombatFeel {
       for (let i = 0; i < kn; i++) {
         // 死亡动画队列里有精确坐标（core.deaths 是渲染层可读的纯视觉队列）
         const d = core.deaths && core.deaths.length ? core.deaths[core.deaths.length - 1 - i] : null;
+        if (d && ((d.r || 0) >= 20 || d.elite)) bigHit = true;   // 精英/Boss 的死才配"震一下"
         const px = d ? d.x : (core.player ? core.player.x : 0);
         const py = d ? d.y : (core.player ? core.player.y : 0);
         this.rings.push(new ImpactRing(px, py, d ? (d.r || 8) : 8, '#ffcf6a', this.reduced ? 0.14 : 0.52, 'kill'));
@@ -106,13 +115,11 @@ export class CombatFeel {
     }
     // 充能：命中升温，读者能感到"手顺了"；击杀加得更多。
     this.charge = Math.min(1, this.charge + 0.055 * dh + 0.11 * dk);
-    // ★ 顿帧：普攻也顿半拍，击杀/暴击顿整拍。
-    //   旧版只有击杀/暴击才顿，而普攻占命中的绝大多数——等于"平时完全没有反馈"，
-    //   这正是用户说的"还是没有效果"。半拍 0.55×85ms≈47ms，密集中不黏，但每下都有。
-    if (!this.reduced) {
-      const strong = dk > 0 || this.rings.some((r) => r.kind === 'crit');
-      const amt = strong ? this._hitStopMax : this._hitStopMax * 0.55;
-      if (amt > this.hitStop) this.hitStop = amt;
+    // ★ 顿帧只给大目标：小怪命中/击杀不再触发整场缩放（用户："一震一震烦死了"）。
+    //   大目标（精英 / Boss / r≥20）仍保留完整 85ms 顿帧 + 暖白闪，
+    //   小怪靠冲击环与充能暖光给反馈——看得见，但不抖。
+    if (!this.reduced && bigHit) {
+      if (this._hitStopMax > this.hitStop) this.hitStop = this._hitStopMax;
     }
     // 队列硬上限：极端同屏（200 只一起死）也不能让绘制失控。
     if (this.rings.length > cap) this.rings.splice(0, this.rings.length - cap);
