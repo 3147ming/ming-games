@@ -281,45 +281,66 @@ export const WAVE_ITEMS = [
 ];
 export const itemGoodById = (id) => WAVE_ITEMS.find((i) => i.id === id) || null;
 
+/* ─────────────── 角色机制被动（表驱动） ───────────────
+ * ★ 2026-12-10 用户："角色能力不足"。此前 10 个角色里只有 4 个有 perk，另外 6 个是纯数值换皮。
+ *   这里把 perk 做成具名表，每个角色都挂一条**真实生效**的机制被动，落到 core 已有字段上
+ *   （不新增伤害来源、不消耗 rng、不改任何判定口径）。apply(core, director) 在角色倍率
+ *   与 magnet 覆盖**之后**调用 —— 修掉旧版炼金师 magnet+50 被 WAVE_GEM_MAGNET 覆盖的 bug。 */
+export const WAVE_PERKS = {
+  steady:   { label: '稳健', apply: (c) => { c.regenRate += 0.2; } },
+  iron:     { label: '铁壁', apply: (c) => { c.armor += 2; } },
+  swift:    { label: '疾锋', apply: (c) => { c.critRate = Math.min(ARENA_CRIT_MAX, (c.critRate || 0) + 0.05); } },
+  gamble:   { label: '手气', apply: (c) => { c.xpMul *= 1.15; } },
+  greed:    { label: '贪婪', apply: (c, d) => { c.xpMul *= 1.2; if (d) d.harvest += 3; } },
+  focused:  { label: '专注', apply: (c) => { c.critRate = Math.min(ARENA_CRIT_MAX, (c.critRate || 0) + 0.1); c.critMul = (c.critMul || 2) + 0.3; } },
+  killHeal: { label: '嗜血', apply: (c) => { c.killHeal = (c.killHeal || 0) + 0.5; c.magnet += 50; } },
+  focus:    { label: '会心', apply: (c) => { c.critRate = Math.min(ARENA_CRIT_MAX, (c.critRate || 0) + 0.08); c.critMul = (c.critMul || 2) + 0.5; } },
+  thorn:    { label: '荆棘', apply: (c) => { c.armor = (c.armor || 0) + 3; c.thorn = (c.thorn || 0) + 4; } },
+  harvest:  { label: '拾荒', apply: (c) => { c.magnet += 40; } },
+};
+// 暴击率上限与 arena.js 的 ARENA.CRIT_RATE_MAX 保持一致（纯数值，不引入跨模块依赖）。
+const ARENA_CRIT_MAX = 1.0;
+export const perkById = (id) => WAVE_PERKS[id] || null;
+
 /* ─────────────── 规则化角色 ───────────────
  * 与旧 HEROES 不同：这里每个角色带**正向特性 + 真实限制 + 起始武器 + 商店过滤**。
  * 倍率字段沿用 ArenaCore 构造器已有的 hero.hpMul / dmgMul / moveMul / atkMul 语义。       */
 export const WAVE_CHARS = [
   {
-    id: 'wanderer', label: '流浪者', desc: '没有限制，也没有特长。稳扎稳打。',
+    id: 'wanderer', label: '流浪者', desc: '没有限制。稳健：生命回复 +0.2/s。',
     hpMul: 1, dmgMul: 1, moveMul: 1, atkMul: 1,
     start: 'projectile', maxWeapons: 6, startMaterials: 0, luck: 0, harvest: 0,
-    rerollMul: 1, shopFilter: () => true, unlock: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'steady',
   },
   {
-    id: 'bulwark', label: '重壳', desc: '生命 +50%、伤害 -20%；商店不卖远程武器。',
+    id: 'bulwark', label: '重壳', desc: '生命 +50%、伤害 -20%；铁壁：护甲 +2；商店不卖远程武器。',
     hpMul: 1.5, dmgMul: 0.8, moveMul: 0.9, atkMul: 1,
     start: 'orbit', maxWeapons: 6, startMaterials: 0, luck: 0, harvest: 0,
-    rerollMul: 1, shopFilter: (g) => g.tag !== 'ranged', unlock: 0,
+    rerollMul: 1, shopFilter: (g) => g.tag !== 'ranged', unlock: 0, perk: 'iron',
   },
   {
-    id: 'gale', label: '疾风', desc: '生命 -30%、移速 +20%、攻速 +15%。',
+    id: 'gale', label: '疾风', desc: '生命 -30%、移速 +20%、攻速 +15%；疾锋：暴击率 +5%。',
     hpMul: 0.7, dmgMul: 1, moveMul: 1.2, atkMul: 1.15,
     start: 'projectile', maxWeapons: 6, startMaterials: 0, luck: 0, harvest: 0,
-    rerollMul: 1, shopFilter: () => true, unlock: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'swift',
   },
   {
-    id: 'gambler', label: '赌徒', desc: '幸运 +3、开局 20 材料、刷新半价。',
+    id: 'gambler', label: '赌徒', desc: '幸运 +3、开局 20 材料、刷新半价；手气：经验 +15%。',
     hpMul: 1, dmgMul: 1, moveMul: 1, atkMul: 1,
     start: 'sword', maxWeapons: 6, startMaterials: 20, luck: 3, harvest: 0,
-    rerollMul: 0.5, shopFilter: () => true, unlock: 0,
+    rerollMul: 0.5, shopFilter: () => true, unlock: 0, perk: 'gamble',
   },
   {
-    id: 'harvester', label: '收割者', desc: '收获 +5、生命 -20%；起始毒雾。',
+    id: 'harvester', label: '收割者', desc: '收获 +5、生命 -20%；贪婪：经验 +20%、收获 +3；起始毒雾。',
     hpMul: 0.8, dmgMul: 1, moveMul: 1, atkMul: 1,
     start: 'mist', maxWeapons: 6, startMaterials: 0, luck: 0, harvest: 5,
-    rerollMul: 1, shopFilter: () => true, unlock: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'greed',
   },
   {
-    id: 'onearm', label: '独臂', desc: '只能带 1 把武器，但伤害 +60%、攻速 +20%。',
+    id: 'onearm', label: '独臂', desc: '只能带 1 把武器，伤害 +60%、攻速 +20%；专注：暴击 +10%、暴伤 +0.3x。',
     hpMul: 1, dmgMul: 1.6, moveMul: 1, atkMul: 1.2,
     start: 'laser', maxWeapons: 1, startMaterials: 10, luck: 0, harvest: 0,
-    rerollMul: 1, shopFilter: () => true, unlock: 0,
+    rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'focused',
   },
   // ★ 用户要求「角色/角色能力不足」：6→10，且每个新角色带一条真实的机制型被动
   //   （perk），不再只是数值倍率。perk 由 ArenaCore 在开局读一次，落到一个具名字段上。
@@ -342,7 +363,7 @@ export const WAVE_CHARS = [
     rerollMul: 1, shopFilter: () => true, unlock: 0, perk: 'thorn',
   },
   {
-    id: 'scavenger', label: '拾荒者', desc: '收获 +8、幸运 +2、开局 30 材料；生命 -15%。',
+    id: 'scavenger', label: '拾荒者', desc: '收获 +8、幸运 +2、开局 30 材料；拾荒：拾取范围 +40；生命 -15%。',
     hpMul: 0.85, dmgMul: 1, moveMul: 1, atkMul: 1,
     start: 'projectile', maxWeapons: 7, startMaterials: 30, luck: 2, harvest: 8,
     rerollMul: 0.8, shopFilter: () => true, unlock: 0, perk: 'harvest',

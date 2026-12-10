@@ -21,6 +21,8 @@ import {
   WAVE_STATS,
   WAVE_ITEMS,
   WAVE_CHARS,
+  WAVE_PERKS,
+  perkById,
   WAVE_MUTATORS,
   rollWaveMutator,
   waveMutatorById,
@@ -28,6 +30,7 @@ import {
   waveWeights,
 } from './wave-config.js';
 import { ArenaCore, WAVE_ENEMY_TYPES, typeOf } from './arena.js';
+import { WaveDirector } from './wave-director.js';
 import { Rng } from './rng.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -441,4 +444,51 @@ test('爆囊虫：近身击杀波及玩家，远处击杀不伤（给预判射�
   assert.equal(wave.hp, hp1, '远处击杀不应伤玩家 —— 提前点掉要有正反馈');
   assert.ok(arenaSrc.includes('WAVE_BOMBER_R') && arenaSrc.includes("e.kind === 'bomber'"),
     '自爆行为没有接入击杀结算');
+});
+
+test('角色机制被动：10 个角色全有真实生效的 perk，不再只是数值换皮', () => {
+  assert.ok(WAVE_PERKS.steady && WAVE_PERKS.iron && WAVE_PERKS.swift, '三种基础被动必须在表中');
+  assert.equal(WAVE_CHARS.length, 10);
+  for (const ch of WAVE_CHARS) {
+    assert.ok(ch.perk, `${ch.label} 缺 perk —— 仍是纯数值换皮`);
+    assert.ok(perkById(ch.perk), `${ch.label} 的 perk ${ch.perk} 未在表中定义`);
+    assert.ok(ch.desc && ch.desc.length > 6, `${ch.label} 文案过短`);
+  }
+
+  // 行为级：每条被动真的落到 core 字段上（不是只写在表里）
+  const mk = (id) => {
+    const core = new ArenaCore({ rng: new Rng('perk-' + id), wave: { mode: '20' } });
+    const wd = new WaveDirector(core, { seed: 'perk-' + id, char: id });
+    return { core, wd };
+  };
+  // 基准：不带任何 perk 的纯 wave core（直接 new，不经 director），避免自比恒真
+  const bare = new ArenaCore({ rng: new Rng('perk-bare'), wave: { mode: '20' } });
+  const baseMagnet = WAVE_GEM_MAGNET;   // director 会把 magnet 统一压到这个值
+  // 稳健：生命回复
+  assert.ok(mk('wanderer').core.regenRate > bare.regenRate, '稳健应给生命回复');
+  // 铁壁：护甲
+  assert.ok(mk('bulwark').core.armor >= bare.armor + 2, '铁壁应给护甲 +2');
+  // 疾锋：暴击
+  assert.ok(mk('gale').core.critRate > bare.critRate, '疾锋应给暴击率');
+  // 手气：经验倍率
+  assert.ok(mk('gambler').core.xpMul > bare.xpMul, '手气应给经验加成');
+  // 贪婪：经验 + 收获
+  assert.ok(mk('harvester').core.xpMul > bare.xpMul, '贪婪应给经验加成');
+  // 专注：暴击 + 暴伤
+  assert.ok(mk('onearm').core.critRate > bare.critRate, '专注应给暴击率');
+  // 会心：暴击 + 暴伤
+  assert.ok(mk('duelist').core.critMul > bare.critMul, '会心应给暴击伤害');
+  // 荆棘：护甲 + 反伤
+  assert.ok(mk('warden').core.thorn > bare.thorn, '荆棘应给反伤');
+  // 拾荒：拾取范围
+  assert.ok(mk('scavenger').core.magnet > baseMagnet, '拾荒应给拾取范围');
+  // ★ 关键回归：炼金师 magnet+50 曾被 WAVE_GEM_MAGNET 覆盖（说了没生效）
+  const alc = mk('alchemist');
+  assert.ok(alc.core.magnet > baseMagnet + 40, '炼金师拾取范围被动被覆盖了');
+  assert.ok(alc.core.killHeal > bare.killHeal, '炼金师应带回血被动');
+
+  // 旧连续局不吃任何波次角色 perk
+  const legacy = new ArenaCore({ rng: new Rng('perk-legacy'), wave: null });
+  assert.equal(legacy.killHeal, 0);
+  assert.equal(legacy.thorn, 0);
 });

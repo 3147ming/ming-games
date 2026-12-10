@@ -14,7 +14,7 @@ import {
   waveSpawnInterval, waveEnemyCap, waveHpScale, waveDmgScale,
   waveEndMaterials, WAVE_STATS, statById, RARITIES, rarityOf,
   rollRarity, WAVE_WEAPONS, weaponGoodById, weaponBaseOf, WAVE_ITEMS, itemGoodById,
-  charById, dangerOf, SHOP_SLOTS, SHOP_SELL_RATE, SHOP_WEAPON_CHANCE,
+  charById, perkById, dangerOf, SHOP_SLOTS, SHOP_SELL_RATE, SHOP_WEAPON_CHANCE,
   SHOP_GUARANTEED_WEAPONS, shopPrice, rerollPrice, eliteWavesOf, CARRY_KEEP,
   WAVE_GEM_MAGNET, killMaterialRate,
 } from './wave-config.js';
@@ -44,27 +44,6 @@ export class WaveDirector {
     this.luck = this.char.luck;
     this.harvest = this.char.harvest;
     this.freeRerolls = 0;
-
-    // ★ 角色机制型被动（用户要求「角色能力不足」）：开局一次性把 perk 落到 core 的
-    //   具名字段上，之后走既有伤害/回复口径，不新增伤害来源、不消耗 rng。
-    //   harvest 已在上面读进 director（波末材料与商店价格用），无需再写 core。
-    const c = core;
-    switch (this.char.perk) {
-      case 'killHeal':
-        c.killHeal = (c.killHeal || 0) + 0.5;
-        c.magnet += 50;
-        break;
-      case 'focus':
-        c.critRate = Math.min(1, (c.critRate || 0) + 0.08);
-        c.critMul = (c.critMul || 2) + 0.5;
-        break;
-      case 'thorn':
-        c.armor = (c.armor || 0) + 3;
-        c.thorn = (c.thorn || 0) + 4;
-        break;
-      default:
-        break;
-    }
 
     this.slots = [];              // [{ id, rarity }]，长度 ≤ char.maxWeapons
     this.statTaken = {};          // 属性升级次数（用于 max 过滤）
@@ -97,6 +76,12 @@ export class WaveDirector {
     //   走位捡材料这条核心玩法会直接消失。局外 magnet 加算在此被有意覆盖，
     //   后续成长走 WAVE_STATS.magnet / i_magnet / 磁暴事件。
     core.magnet = WAVE_GEM_MAGNET;
+    // ★ 2026-12-10：角色机制被动改为**表驱动**，10 个角色各有一条真实生效的被动。
+    //   ⚠ 必须在 core.magnet 覆盖**之后**应用 —— 旧版把炼金师的 magnet+50 写在覆盖之前，
+    //     结果被 WAVE_GEM_MAGNET 整个吞掉，desc 承诺的"拾取范围+50"从未生效。
+    //   apply 只改 core 已有字段（不新增伤害来源、不消耗 rng），harvest 类可加 director.harvest。
+    const perk = perkById(this.char.perk);
+    if (perk && typeof perk.apply === 'function') perk.apply(core, this);
     for (const k of Object.keys(core.weapons)) core.weapons[k] = false;
     core.weapons[this.char.start] = true;
     if (typeof core.initWeapon === 'function') core.initWeapon(this.char.start);
