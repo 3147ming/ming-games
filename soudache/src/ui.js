@@ -3711,15 +3711,17 @@ export function createUI(root, handlers, opts) {
       .sort((a, b) => (b.tw * b.th) - (a.tw * a.th))
       .slice(0, poiCap);
     const poiNames = POI_NAMES[map.id] || POI_NAMES.depot;
-    ctx.textAlign = 'center'; ctx.font = `600 8px ${MONO}`;
+    // POI 代号是小地图唯一的"这是哪"线索：8px / 0.72 白在深色底上偏糊，
+    // 提到 9px / 0.88 白（衬底仍在，不破坏暗场氛围）。几何、判定、取样全不动。
+    ctx.textAlign = 'center'; ctx.font = `600 9px ${MONO}`;
     poiRooms.forEach((r, i) => {
       const p = toMap(r.cx, r.cy);
       if (p.x < boxX + 18 || p.x > boxX + boxW - 18 || p.y < boxY + 10 || p.y > boxY + boxH - 4) return;
       const label = poiNames[i] || `R${i + 1}`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = dfAlpha(DF.bg, 0.82);
-      ctx.fillRect(p.x - tw / 2 - 2, p.y - 13, tw + 4, 10);
-      ctx.fillStyle = dfAlpha(DF.text, 0.72);
+      ctx.fillRect(p.x - tw / 2 - 2, p.y - 13, tw + 4, 11);
+      ctx.fillStyle = dfAlpha(DF.text, 0.88);
       ctx.fillText(label, p.x, p.y - 5);
     });
     const pp = toMap(world.player.x, world.player.y);

@@ -2838,6 +2838,16 @@ body.touch-mode .codex-grid {
 .btn.primary:hover:not(:disabled) { background: var(--df-accent); border-color: var(--df-accent); filter: brightness(1.1); }
 .btn.ghost { background: transparent; color: var(--df-dim-2); }
 .btn.danger { background: var(--df-danger-a14); color: var(--df-danger); }
+/* 统一按压反馈：hover 已用 filter brightness(1.08)，按下时再压暗一档做「陷下去」的
+   即时响应。只改 filter，不碰 transform —— 切角 clip-path 配 transform 缩放会抖边。 */
+.btn:active:not(:disabled) { filter: brightness(0.92); }
+.tool-chip:active:not(:disabled),
+.df-tab:active:not(:disabled),
+.loadout-tab:active:not(:disabled) { filter: brightness(0.9); }
+.tool-chip, .df-tab, .loadout-tab { transition: filter var(--df-t-fast) var(--df-ease-out),
+                                              color var(--df-t-fast) var(--df-ease-out),
+                                              border-color var(--df-t-fast) var(--df-ease-out),
+                                              background var(--df-t-fast) var(--df-ease-out); }
 
 /* 拉丁战术标签：大写 + 0.08em 字距；中文不受 text-transform 影响 */
 .tagline, .menu-sub, .panel-head, .btn, .map-card-tag, .tc-label, .step, .kv, .hint {
