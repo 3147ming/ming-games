@@ -9,8 +9,9 @@
  *   node tools/sync-cf-pages.mjs --check      # 预演：在临时目录跑完整同步+校验，不碰 CF worktree
  *   node tools/sync-cf-pages.mjs --no-push    # 同步并提交，但不推送（本地预演）
  *   node tools/sync-cf-pages.mjs --no-verify  # 推送后不轮询线上（省 1~2 分钟）
+ *   node tools/sync-cf-pages.mjs --verify-only # 只比对本地静态包与线上，不提交不推送
  *
- * 环境变量覆盖路径：NS_SRC / NS_HUB_REPO / NS_CF_WORKTREE / NS_GIT / NS_SITE
+ * 环境变量覆盖路径：NS_SRC / NS_HUB_REPO / NS_CF_WORKTREE / NS_GIT / NS_SITE / NS_CURL
  *
  * ─────────────────────────────────────────────────────────────────────
  * 为什么需要这个脚本（2026-12-05 建 CF 站时固化）：
@@ -33,7 +34,7 @@
 import { existsSync, readFileSync, writeFileSync, cpSync, rmSync, statSync, readdirSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 // ── 路径与常量 ──────────────────────────────────────────────────────
@@ -41,6 +42,7 @@ const SRC = resolve(process.env.NS_SRC || 'D:/Projects/NIGHT-SHIFT');
 const HUB = resolve(process.env.NS_HUB_REPO || 'D:/Projects/_github_pages/ming-games');
 const CF = resolve(process.env.NS_CF_WORKTREE || 'D:/Projects/_github_pages/_ns-cf');
 const GIT = process.env.NS_GIT || 'C:/Users/31474/.workbuddy/binaries/PortableGit/versions/1.3.0/mingw64/bin/git.exe';
+const CURL = process.env.NS_CURL || 'curl';
 const SITE = (process.env.NS_SITE || 'https://night-shift-1yx.pages.dev/').replace(/\/?$/, '/');
 const BRANCH = 'cf-pages-nightshift';
 
@@ -48,6 +50,7 @@ const argv = process.argv.slice(2);
 const CHECK_ONLY = argv.includes('--check');
 const NO_PUSH = argv.includes('--no-push');
 const NO_VERIFY = argv.includes('--no-verify');
+const VERIFY_ONLY = argv.includes('--verify-only');
 
 // --check 用临时目录做完整预演；真实模式直接写 CF worktree
 const WORK = CHECK_ONLY ? mkdtempSync(join(tmpdir(), 'ns-cf-check-')) : CF;
@@ -116,9 +119,52 @@ function countExt(dir, ext) {
   return n;
 }
 
-function sha256(buf) { return createHash('sha256').update(buf).digest('hex').slice(0, 16); }
+function sha256(buf) {
+  // 行尾归一化后再比：本地 worktree 被 normalizeEol() 转成 CRLF，线上 CF 部署的是
+  // git 里的 LF 原文。不归一化则哈希恒不相等 → 每次都误报「线上未生效」。
+  const text = Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf);
+  return createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * 抓线上文件原文。curl --noproxy '*' 直连是本机唯一稳定的路径：
+ * 环境注入了 HTTPS_PROXY=127.0.0.1:54553，node fetch 走它时快时挂（实测 5s 超时与 793ms 成功反复横跳）。
+ */
+function fetchOnline(url) {
+  // -L 跟随重定向：CF Pages 对 /index.html?cb=x 返回 308 → 站点根，不跟就拿 0 字节误判。
+  const r = spawnSync(CURL, ['-k', '-L', '--noproxy', '*', '-s', '--max-time', '12', url], {
+    maxBuffer: 8 * 1024 * 1024, encoding: 'buffer',
+  });
+  if (r.error || r.status !== 0) throw new Error(`curl 失败：${r.error?.message || `status ${r.status}`}`);
+  if (!r.stdout.length) throw new Error('curl 返回空 body（可能被重定向或 404）');
+  return r.stdout;
+}
 
 async function run() {
+  // --verify-only：只读比对本地静态包与线上，用于部署后随时确认是否生效
+  if (VERIFY_ONLY) {
+    head('线上生效核对（--verify-only，不提交不推送）');
+    assert(existsSync(CF), `CF worktree 不存在：${CF}`);
+    // 首页用站点根 '' 而非 index.html：CF 对 /index.html?cb=x 返回 308，根路径带 query 正常 200。
+    const targets = ['', 'src/main.mjs', 'src/hud.mjs', 'styles/tokens.css', 'sw.js'];
+    for (const rel of targets) {
+      const localRel = rel === '' ? 'index.html' : rel;
+      const local = join(CF, localRel);
+      if (!existsSync(local)) { fail(`本地包缺 ${localRel}`); continue; }
+      const localHash = sha256(readFileSync(local));
+      try {
+        const body = fetchOnline(`${SITE}${rel}?cb=${Date.now()}`);
+        const label = rel === '' ? '/' : rel;
+        if (sha256(body) === localHash) ok(`${label} 线上一致（${localHash}）`);
+        else fail(`${label} 线上不一致（本地 ${localHash}）`);
+      } catch (e) {
+        fail(`${rel || '/'} 抓取失败：${e.message}`);
+      }
+    }
+    console.log(`\n=== 核对完成（failures=${failures}）===`);
+    return;
+  }
+
   // ── 1/6 预检 ──────────────────────────────────────────────────────
   head(`1/6 预检${CHECK_ONLY ? '（预演模式）' : ''}`);
   assert(existsSync(SRC), `源目录不存在：${SRC}`);
@@ -296,12 +342,9 @@ async function run() {
         let landed = false;
         for (let i = 0; i < 24; i++) {
           try {
-            // 无超时的 fetch 在本机代理环境下会永久挂起，把整条命令拖到超时强杀。
-            const res = await fetch(`${SITE}${verifyRel}?cb=${Date.now()}`, {
-              cache: 'no-store', signal: AbortSignal.timeout(10000),
-            });
-            if (res.ok && sha256(Buffer.from(await res.arrayBuffer())) === localHash) { landed = true; break; }
-          } catch { /* 部署中 404 / 网络抖动 / 超时，继续轮询 */ }
+            const body = fetchOnline(`${SITE}${verifyRel}?cb=${Date.now()}`);
+            if (sha256(body) === localHash) { landed = true; break; }
+          } catch { /* 部署中 404 / 网络抖动 / 代理抖动，继续轮询 */ }
           if (i === 0) process.stdout.write('  等待部署生效');
           process.stdout.write('.');
           await sleep(5000);
@@ -352,6 +395,6 @@ try {
 }
 
 if (!fatal) {
-  console.log(`\n=== 同步完成（failures=${failures}）===`);
+  if (!VERIFY_ONLY) console.log(`\n=== 同步完成（failures=${failures}）===`);
   if (failures > 0) process.exitCode = 1;
 }
