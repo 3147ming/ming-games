@@ -119,11 +119,23 @@ function countExt(dir, ext) {
   return n;
 }
 
-function sha256(buf) {
-  // 行尾归一化后再比：本地 worktree 被 normalizeEol() 转成 CRLF，线上 CF 部署的是
-  // git 里的 LF 原文。不归一化则哈希恒不相等 → 每次都误报「线上未生效」。
-  const text = Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf);
-  return createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+/**
+ * 内容哈希：文本做行尾归一化后再算，二进制按原始字节算。
+ * - 文本：本地 worktree 被 normalizeEol() 转成 CRLF，线上 CF 部署 git 里的 LF，
+ *   不归一化则哈希恒不等 → 误报「线上未生效」。
+ * - 二进制：绝不能 toString('utf8')！PNG 13428 字节会被解码成 24154 字节（非法字节→U+FFFD），
+ *   语义被破坏；直接哈希原始 Buffer 即可（二进制无行尾概念）。
+ */
+function sha256(buf, isText = true) {
+  if (!Buffer.isBuffer(buf)) buf = Buffer.from(String(buf), 'utf8');
+  const data = isText ? Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'), 'utf8') : buf;
+  return createHash('sha256').update(data).digest('hex').slice(0, 16);
+}
+
+/** 按扩展名判断是否文本文件，与 normalizeEol 的 TEXT_EXT 保持一致。 */
+function isTextPath(rel) {
+  const ext = rel.slice(rel.lastIndexOf('.'));
+  return TEXT_EXT.has(ext) || rel === '' || rel.endsWith('/');
 }
 
 /**
@@ -132,7 +144,7 @@ function sha256(buf) {
  */
 function fetchOnline(url) {
   // -L 跟随重定向：CF Pages 对 /index.html?cb=x 返回 308 → 站点根，不跟就拿 0 字节误判。
-  const r = spawnSync(CURL, ['-k', '-L', '--noproxy', '*', '-s', '--max-time', '12', url], {
+  const r = spawnSync(CURL, ['-k', '-f', '-L', '--noproxy', '*', '-s', '--max-time', '12', url], {
     maxBuffer: 8 * 1024 * 1024, encoding: 'buffer',
   });
   if (r.error || r.status !== 0) throw new Error(`curl 失败：${r.error?.message || `status ${r.status}`}`);
@@ -151,11 +163,12 @@ async function run() {
       const localRel = rel === '' ? 'index.html' : rel;
       const local = join(CF, localRel);
       if (!existsSync(local)) { fail(`本地包缺 ${localRel}`); continue; }
-      const localHash = sha256(readFileSync(local));
+      const text = isTextPath(localRel);
+      const localHash = sha256(readFileSync(local), text);
       try {
         const body = fetchOnline(`${SITE}${rel}?cb=${Date.now()}`);
         const label = rel === '' ? '/' : rel;
-        if (sha256(body) === localHash) ok(`${label} 线上一致（${localHash}）`);
+        if (sha256(body, text) === localHash) ok(`${label} 线上一致（${localHash}）`);
         else fail(`${label} 线上不一致（本地 ${localHash}）`);
       } catch (e) {
         fail(`${rel || '/'} 抓取失败：${e.message}`);
@@ -337,13 +350,18 @@ async function run() {
         console.log(`\n站点：${SITE}`);
       } else {
         // 盯本次实际改动的文件；固定盯 main.mjs 会在「只改 hud.mjs」时秒过假绿。
-        const verifyRel = files.find((f) => !f.startsWith('.') && /\.(mjs|js|css|html|json|png|svg)$/.test(f)) || 'src/main.mjs';
-        const localHash = sha256(readFileSync(join(CF, verifyRel)));
+        // 首页走站点根（/index.html?cb 会 308），且优先选文本文件（二进制哈希另走原始字节）。
+        const candidates = files.filter((f) => !f.startsWith('.') && /\.(mjs|js|css|html|json|png|svg)$/.test(f));
+        const verifyRel = candidates.find((f) => isTextPath(f) && f !== 'index.html')
+          || candidates.find((f) => isTextPath(f)) || candidates[0] || 'src/main.mjs';
+        const verifyUrlRel = verifyRel === 'index.html' ? '' : verifyRel;
+        const text = isTextPath(verifyRel);
+        const localHash = sha256(readFileSync(join(CF, verifyRel)), text);
         let landed = false;
         for (let i = 0; i < 24; i++) {
           try {
-            const body = fetchOnline(`${SITE}${verifyRel}?cb=${Date.now()}`);
-            if (sha256(body) === localHash) { landed = true; break; }
+            const body = fetchOnline(`${SITE}${verifyUrlRel}?cb=${Date.now()}`);
+            if (sha256(body, text) === localHash) { landed = true; break; }
           } catch { /* 部署中 404 / 网络抖动 / 代理抖动，继续轮询 */ }
           if (i === 0) process.stdout.write('  等待部署生效');
           process.stdout.write('.');
