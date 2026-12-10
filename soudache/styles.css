@@ -1278,8 +1278,8 @@ body {
   width: calc(var(--cols) * var(--cell));
   height: calc(var(--rows) * var(--cell));
   background-image:
-    linear-gradient(to right, var(--line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+    linear-gradient(to right, var(--df-btn-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--df-btn-line) 1px, transparent 1px);
   background-size: var(--cell) var(--cell);
   border: 1px solid var(--line);
   border-radius: var(--mg-r-sm);
@@ -1406,6 +1406,9 @@ body {
   gap: 18px;
 }
 
+.shop-col {
+  min-width: 0;
+}
 .shop-col h3 {
   margin: 0 0 10px;
   font-size: 13px;
@@ -1422,6 +1425,15 @@ body {
   overflow: auto;
   padding-right: 4px;
 }
+/* 商店购买列表 37 行仅露约 20%：滚动条 thumb 提亮到 accent 一档，
+   让"下面还有"一眼可见；loot-list 保持原样（局内战利品，不动）。 */
+.shop-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--df-accent-a40) transparent;
+}
+.shop-list::-webkit-scrollbar { width: 7px; }
+.shop-list::-webkit-scrollbar-thumb { background: var(--df-accent-a40); }
+.shop-list::-webkit-scrollbar-thumb:hover { background: var(--df-accent-a55); }
 
 .item-row {
   display: flex;
@@ -1455,7 +1467,7 @@ body {
 .item-meta {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--dim);
+  color: var(--df-dim-2);
   margin-top: 2px;
 }
 .item-meta-primary { color: var(--text); }
@@ -3121,7 +3133,7 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 .tool-chip:hover:not(:disabled) { color: var(--df-text); border-color: var(--df-accent-a35); }
 .tool-chip:active:not(:disabled) { background: var(--df-accent-a14); }
 .tool-chip.active { color: var(--df-accent); border-color: var(--df-accent); background: var(--df-accent-a8); }
-.tool-hint { margin-left: auto; font-size: 10px; color: var(--df-dim); }
+.tool-hint { margin-left: auto; font-size: 11px; color: var(--df-dim-2); }
 .btn:focus-visible, .df-tab:focus-visible, .tool-chip:focus-visible,
 .equip-slot:focus-visible, .equip-chip:focus-visible, .map-card:focus-visible,
 .ctx-item:focus-visible { outline: 1px solid var(--df-accent); outline-offset: 1px; }
