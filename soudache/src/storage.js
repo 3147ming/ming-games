@@ -171,6 +171,7 @@ export function defaultSave() {
       touchLookSens: 1.0, // 触屏右摇杆视角灵敏度倍率，0.6~2.4 可调
       aimAssist: true, // 轻度辅助瞄准（仅触屏/手柄体验增益，桌面也可关）
       touchButtonScale: 1.0, // 触控按钮尺寸倍率，0.8~1.3 可调（位置/大小可调需求）
+      crosshairStyle: 'classic', // 准星样式：classic(十字)/dot(圆点)/crossdot(十字+中心点)。旧档缺字段回落 classic。
       // P3 调色：新增字段走「缺字段即默认」的迁移策略 —— 旧档 settings 里没有 grade，
       // loadSave 的 settings 浅合并会用这里的默认值补齐，不需要升 VERSION。
       // 运行时再经 resolveGrade(save) 逐项钳制，手改坏值也不会把画面调成全黑。
@@ -316,6 +317,11 @@ export function loadSave() {
     save.settings.touchLookSens = clampNum(save.settings.touchLookSens, 0.6, 2.4, base.settings.touchLookSens);
     save.settings.volume = clampNum(save.settings.volume, 0, 1, base.settings.volume);
     save.settings.touchButtonScale = clampNum(save.settings.touchButtonScale, 0.8, 1.3, base.settings.touchButtonScale);
+    // 准星样式：枚举白名单，手改坏档（字符串/数字/null）回落默认，不能让绘制层拿到未知样式。
+    const CROSSHAIR_STYLES = ['classic', 'dot', 'crossdot'];
+    if (!CROSSHAIR_STYLES.includes(save.settings.crosshairStyle)) {
+      save.settings.crosshairStyle = base.settings.crosshairStyle;
+    }
     // 资金：字符串会让 `+=` 变拼接、负数会让玩家永远买不起东西，非法值回落默认而不是 0。
     const cash = Number(save.currency);
     save.currency = Number.isFinite(cash) && cash >= 0

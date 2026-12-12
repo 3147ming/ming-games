@@ -2472,6 +2472,16 @@ const ui = createUI(uiRoot, {
     updateAimAssistLabel();
     ui.toast(save.settings.aimAssist ? '辅助瞄准：开' : '辅助瞄准：关');
   },
+  // 准星样式：三档循环切换，只改绘制形态，不动弹道/扩散真值
+  'cycle-crosshair': () => {
+    const order = ['classic', 'dot', 'crossdot'];
+    const i = order.indexOf(save.settings.crosshairStyle);
+    const next = order[(i + 1) % order.length];
+    save.settings.crosshairStyle = next;
+    Storage.saveGame(save);
+    if (ui.setCrosshairStyle) ui.setCrosshairStyle(next);
+    ui.toast(`准星样式：${next === 'classic' ? '十字' : next === 'dot' ? '圆点' : '十字+点'}`);
+  },
   // 触控按钮尺寸：0.8~1.3 倍率，实时应用到触屏控件
   'set-button-scale': (data) => {
     const v = Math.max(0.8, Math.min(1.3, Number(data.value) || 1));
@@ -2529,6 +2539,7 @@ const ui = createUI(uiRoot, {
     input.sensitivityMul = save.settings.mouseSens;
     input.touchLookSens = save.settings.touchLookSens || 1.0;
     COMBAT.aimAssist.enabled = save.settings.aimAssist;
+    if (ui.setCrosshairStyle) ui.setCrosshairStyle(save.settings.crosshairStyle);
     if (renderer && 'baseFov' in renderer) renderer.baseFov = save.settings.fov;
     audio.setVolume(save.settings.volume);
     if (audio.isMuted() !== save.settings.muted) audio.toggleMute();
@@ -2543,9 +2554,13 @@ const ui = createUI(uiRoot, {
 }, {
   // 无障碍（P1-7）：系统开了「减少动态效果」时，HUD 只保留信息、不保留闪烁/弹动
   reducedMotion: device.reducedMotion,
+  // 准星样式：从存档读初值（坏档已由 Storage 钳制成合法枚举）
+  crosshairStyle: save.settings.crosshairStyle,
   // UI 点击音：走音频总线（受音量/静音统一管理），采样没就绪时自动退回合成短音
   audio,
 });
+// 暂停面板准星按钮回显初值
+if (ui.setCrosshairStyle) ui.setCrosshairStyle(save.settings.crosshairStyle);
 
 // 手机端任务面板入口：命中区是 DOM（canvas 是 pointer-events:none，收不到触摸），
 // 矩形由 renderHud 每帧从 L.tasks 同步，这里只负责把点击接到已有的 toggleTasks。

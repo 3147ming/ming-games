@@ -218,6 +218,64 @@ function at(geo, x, y, z) {
 }
 
 /**
+ * D-性能：把 detailMeshes 里「同一父节点 + 同一材质」的小件合并成单 mesh。
+ *
+ * 背景：程序化敌人每个约 15 件 detail（护膝/绑带/弹匣袋/面罩/天线…），
+ * 因 P0-3 LOD 需要「逐帧整体 visible」而被 mergeRigidParts 全部跳过，
+ * 于是每个敌人保留 ~13 个 draw；touch 档 12 敌人 -> 209 draws（预算 120）。
+ *
+ * 关键：合并只在**同一父节点**内做 —— 跨关节（腿/躯干/头）合并会破坏骨骼动画跟随。
+ * 同父+同材质的 detail 合为一个 mesh 后加入 detailMeshes 替换原成员，
+ * LOD 的「整体 visible 开关」语义完全不变，动画跟随也不变，只是 draw 少了。
+ *
+ * @param {THREE.Group} root 角色根
+ * @param {THREE.Mesh[]} detailMeshes 需要参与合并的 detail 列表（原地更新）
+ * @returns {number} 减少的 mesh 数
+ */
+export function mergeDetailMeshes(root, detailMeshes) {
+  if (!detailMeshes || detailMeshes.length < 2) return 0;
+  // 按 (父节点, 材质) 分桶。用 Map<parent, Map<mat, mesh[]>>
+  const byParent = new Map();
+  for (const m of detailMeshes) {
+    if (!m || !m.parent || !m.isMesh || Array.isArray(m.material) || !m.material) continue;
+    let mats = byParent.get(m.parent);
+    if (!mats) { mats = new Map(); byParent.set(m.parent, mats); }
+    let arr = mats.get(m.material);
+    if (!arr) { arr = []; mats.set(m.material, arr); }
+    arr.push(m);
+  }
+  let removed = 0;
+  const replace = [];
+  for (const [parent, mats] of byParent) {
+    for (const [mat, meshes] of mats) {
+      if (meshes.length < 2) continue;
+      const geos = meshes.map((m) => {
+        m.updateMatrix();
+        const g = m.geometry.clone();
+        g.applyMatrix4(m.matrix);
+        return g;
+      });
+      const mergedGeo = mergeGeometries(geos);
+      for (const g of geos) g.dispose();
+      if (!mergedGeo) continue;
+      const out = new THREE.Mesh(mergedGeo, mat);
+      out.castShadow = meshes.some((m) => m.castShadow);
+      out.receiveShadow = meshes.some((m) => m.receiveShadow);
+      out.visible = meshes[0].visible;
+      parent.add(out);
+      for (const m of meshes) {
+        parent.remove(m);
+        const i = detailMeshes.indexOf(m);
+        if (i >= 0) detailMeshes.splice(i, 1);
+      }
+      detailMeshes.push(out);
+      removed += meshes.length - 1;
+    }
+  }
+  return removed;
+}
+
+/**
  * 生成一个带"逐面顶点色"的长方体（用于墙体 / 掩体箱这类需要区分顶面的体块）。
  * @param {number} sx x 尺寸（场景单位）
  * @param {number} sy y 尺寸
@@ -1407,6 +1465,11 @@ export function buildEnemyModel(typeId, opts = {}) {
   torso.add(flash);
 
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  // D-性能：同父+同材质的 detail 先合并，LOD 整体开关与动画跟随都不变，draw 大减。
+  // 必须在 mergeRigidParts 之前：合并后的 mesh 已经在新 detailMeshes 里，会被正确 keep。
+  const detailMerged = opts && opts.noMerge
+    ? 0
+    : mergeDetailMeshes(group, detailMeshes);
   // P1-2：关节组内的静态小件按材质合并（?glb=0 路径；GLB 接管后整组隐藏也省内存）。
   // keep 里必须含 detailMeshes（逐帧 visible）与 flash（枪口火光），否则 P0-3 LOD 会失效。
   // noMerge 只给单测 A/B 用，默认路径永远合并。
@@ -1421,6 +1484,7 @@ export function buildEnemyModel(typeId, opts = {}) {
     head,
     detailMeshes,
     mergedAway,
+    detailMerged, // D-性能：本次合并掉的 detail mesh 数（探针/护栏读真值）
     baseTint: new THREE.Color(tint),
     // 动画用的可动部件（渲染层按 walkPhase / wantsMove 驱动）
     parts: { torso, head, legs, arms, torsoBaseY: legH },
@@ -1970,6 +2034,10 @@ export const VM_GLB = {
   dmr: 'models/poly-pizza/weapon-dmr-sniper.glb',
   battle: 'models/poly-pizza/weapon-battle-ak47.glb',
   lmg: 'models/poly-pizza/weapon-battle-ak47.glb',
+  // 第八轮新增：复用语义最接近的枪壳（与 lmg 复用 ak47 同一做法），
+  // 视觉差异由各自 VM_PARAMS 的枪管/弹匣尺寸表达，不引入新素材。
+  marksman: 'models/poly-pizza/weapon-dmr-sniper.glb',
+  vector9: 'models/poly-pizza/weapon-smg.glb',
 };
 
 /**

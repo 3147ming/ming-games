@@ -613,6 +613,63 @@ export const WEAPONS = {
     icon: 'wpn_rifle',
     desc: '泵动霰弹枪：每发 9 枚弹丸，近距离一枪制敌，远距几乎失效。配独头弹可变身影子步枪。',
   },
+  /* —— 第八轮新增：两把原创定位枪，补齐「栓动远距狙击」与「超射速近战 SMG」两个空位 —— */
+  marksman: {
+    id: 'marksman',
+    wclass: 'sniper',
+    name: '哨兵 SR-7 精确步枪',
+    short: 'SR',
+    category: 'weapon',
+    rarity: 'epic',
+    auto: false, // 栓动：每发手动上膛，节奏由 rpm 表达
+    damage: 62, // 高单发伤害：两枪躯干/一枪爆头，远距压制
+    rpm: 48,
+    magSize: 5,
+    reloadTime: 3.0,
+    spread: 0.004, // 极高精度
+    spreadPerShot: 0.006,
+    spreadMax: 0.018,
+    spreadRecover: 3.2,
+    recoil: 0.040, // 单发后坐大，但射速慢、易重新瞄
+    range: 1200, // 全游戏最远
+    noiseRadius: 640, // 枪声大，开火即暴露
+    ammoItem: 'ammo762',
+    ammoType: '7.62mm',
+    caliber: '762',
+    value: 8800,
+    weight: 4.6,
+    size: { w: 5, h: 2 },
+    icon: 'wpn_rifle',
+    desc: '栓动精确步枪：5 发弹仓、单发高伤、散布极小。远距一枪定生死，近战与连射完全是另一把枪。',
+  },
+  vector9: {
+    id: 'vector9',
+    wclass: 'smg',
+    name: '蜂群 VX-9 冲锋枪',
+    short: 'VX',
+    category: 'weapon',
+    rarity: 'rare',
+    auto: true,
+    damage: 15, // 低单发，靠超高射速堆 DPS
+    rpm: 1080, // 全游戏最快，弹匣消耗极快
+    magSize: 40,
+    reloadTime: 2.4,
+    spread: 0.014,
+    spreadPerShot: 0.009,
+    spreadMax: 0.070,
+    spreadRecover: 3.0,
+    recoil: 0.013,
+    range: 340, // 近战专用，远距散布大
+    noiseRadius: 480,
+    ammoItem: 'ammo9mm',
+    ammoType: '9mm',
+    caliber: '9mm',
+    value: 5600,
+    weight: 2.9,
+    size: { w: 3, h: 2 },
+    icon: 'wpn_smg',
+    desc: '超射速紧凑冲锋枪：40 发弹匣、每秒 18 发，室内清场极快；弹药消耗与散布同样惊人。',
+  },
 };
 
 export const WEAPON_IDS = ['rifle', 'smg', 'pistol', 'carbine', 'pdw', 'lmg', 'dmr', 'battle', 'shotgun'];
@@ -1116,6 +1173,33 @@ export const ITEMS = {
     desc: '火漆还在。里面的内容不该被你看见。',
   },
 
+  /* --- 第八轮新增：5 件原创战术物资（图标复用已入库 CC BY SVG） --- */
+  nvg: {
+    id: 'nvg', name: '战术夜视仪', category: 'valuable', rarity: 'rare',
+    value: 1850, weight: 0.6, size: { w: 2, h: 1 }, icon: 'nightVision',
+    desc: '三代微光管，夜战也能看清轮廓。军械商从不问它从哪来。',
+  },
+  radio: {
+    id: 'radio', name: '军用通讯电台', category: 'valuable', rarity: 'rare',
+    value: 1600, weight: 1.1, size: { w: 2, h: 1 }, icon: 'radio',
+    desc: '跳频加密手写频率本还在，值钱的是本子不是机器。',
+  },
+  intel: {
+    id: 'intel', name: '加密情报碟', category: 'valuable', rarity: 'epic',
+    value: 3100, weight: 0.1, size: { w: 1, h: 1 }, icon: 'doc',
+    desc: '指甲盖大小的固态盘，谁读到谁倒霉。',
+  },
+  stim: {
+    id: 'stim', name: '战斗刺激剂', category: 'valuable', rarity: 'rare',
+    value: 1250, weight: 0.2, size: { w: 1, h: 1 }, icon: 'surgery',
+    desc: '军用急救针剂，黑市上一针难求。',
+  },
+  plates: {
+    id: 'plates', name: '备用陶瓷插板', category: 'valuable', rarity: 'rare',
+    value: 1450, weight: 2.4, size: { w: 2, h: 1 }, icon: 'kevlar',
+    desc: '防弹衣的命根子，沉，但换上就能再挨一发。',
+  },
+
   /* --- 武器（由 WEAPONS 展开） --- */
   rifle: { ...WEAPONS.rifle },
   smg: { ...WEAPONS.smg },
@@ -1126,6 +1210,8 @@ export const ITEMS = {
   dmr: { ...WEAPONS.dmr },
   battle: { ...WEAPONS.battle },
   shotgun: { ...WEAPONS.shotgun },
+  marksman: { ...WEAPONS.marksman },
+  vector9: { ...WEAPONS.vector9 },
 
   /* --- 护甲 / 头盔 --- */
   lv2: { ...ARMORS.lv2 },
@@ -2018,7 +2104,7 @@ export const KILLFEED = {
 export const SHOP = {
   sellRatio: 0.6, // 出售价 = 价值 * 0.6
   items: [
-    'rifle', 'smg', 'pistol', 'carbine', 'pdw', 'lmg', 'dmr', 'battle', 'shotgun', 'lv2', 'lv3', 'helmet_lv2', 'helmet_lv3',
+    'rifle', 'smg', 'pistol', 'carbine', 'pdw', 'lmg', 'dmr', 'battle', 'shotgun', 'marksman', 'vector9', 'lv2', 'lv3', 'helmet_lv2', 'helmet_lv3',
     // W2：近战 / 背包 / 胸挂。匕首是最便宜的"保命不花弹"手段，放 Lv.1 就能买。
     'knife', 'knife_heavy', 'bp_lv1', 'bp_lv2', 'bp_lv3', 'rig_lv1', 'rig_lv2',
     'ammo556', 'ammo556ap', 'ammo556sub', 'ammo9mm', 'ammo9mmap', 'ammo9mmhp',
@@ -2029,7 +2115,7 @@ export const SHOP = {
   // P10：限购额度由局外生涯层按本地日期重置，未列出的货品默认不限购。
   // 数值保持温和：一天买空全部额度约需 ¥1.2 万，远高于单局正常收益。
   restock: {
-    rifle: 1, smg: 1, pistol: 2, carbine: 1, pdw: 1, lmg: 1, dmr: 1, battle: 1, shotgun: 1,
+    rifle: 1, smg: 1, pistol: 2, carbine: 1, pdw: 1, lmg: 1, dmr: 1, battle: 1, shotgun: 1, marksman: 1, vector9: 1,
     lv2: 2, lv3: 1, helmet_lv2: 2, helmet_lv3: 1,
     knife: 2, knife_heavy: 1, bp_lv1: 2, bp_lv2: 1, bp_lv3: 1, rig_lv1: 2, rig_lv2: 1,
     ammo556: 10, ammo556ap: 6, ammo556sub: 6,
@@ -2055,7 +2141,7 @@ export const REP = {
   deathXp: 0.3, // 阵亡也留 30% 经验，避免一次失败清零挫败
 };
 export const SHOP_TIER = {
-  rifle: 2, smg: 2, carbine: 2, pdw: 2, lmg: 3, dmr: 2, battle: 2, shotgun: 2, lv3: 3,
+  rifle: 2, smg: 2, carbine: 2, pdw: 2, lmg: 3, dmr: 2, battle: 2, shotgun: 2, marksman: 3, vector9: 2, lv3: 3,
   // W2：匕首入门即得，砍刀与好包/胸挂需要军械商声望到 Lv.2，顶级背囊 Lv.3。
   knife_heavy: 2, bp_lv2: 2, bp_lv3: 3, rig_lv2: 2,
 }; // 未写进表里的默认 Lv.1

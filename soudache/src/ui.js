@@ -118,6 +118,8 @@ import { suppressionVignette } from './suppression.js';
 export function createUI(root, handlers, opts) {
   // 无障碍（P1-7）：系统开启「减少动态效果」时，HUD 关掉闪烁、抖动类动态，只保留信息
   let reducedMotion = !!(opts && opts.reducedMotion);
+  // 准星样式（个性化设置）：由 main 经 setCrosshairStyle 注入，只影响绘制形态，不改弹道/扩散真值。
+  let crosshairStyle = (opts && opts.crosshairStyle) || 'classic';
   // UI 点击音：由 main.js 注入音频总线。没有时静默（单测/无音频环境不报错）。
   const sfx = (opts && opts.audio) || null;
   /** 播一声 UI 点击。减少动态效果时仍然给声音（声音不是"动态效果"），静音由 audio 自己处理。 */
@@ -645,6 +647,7 @@ export function createUI(root, handlers, opts) {
           <button class="btn toggle" data-action="toggle-invert" data-role="invert-toggle">鼠标水平轴：反转</button>
           <button class="btn toggle" data-action="toggle-invert-y" data-role="invert-y-toggle">视角Y轴：正常</button>
           <button class="btn toggle" data-action="toggle-aim-assist" data-role="aim-toggle">辅助瞄准：开</button>
+          <button class="btn toggle" data-action="cycle-crosshair" data-role="crosshair-toggle">准星样式：十字</button>
           <div class="setting-row">
             <label>视野 FOV</label>
             <input type="range" min="60" max="100" step="1" value="75" data-role="fov-slider">
@@ -4606,19 +4609,37 @@ export function createUI(root, handlers, opts) {
     // 准星（P1-11）：先铺一层深色描边再画前景。
     // 夜战整体提亮后（hemi 26 / ambient 17），纯白准星在亮雾、天空、头灯亮区会"融"进背景，
     // 而瞄准极度依赖准星，所以必须保证任意背景都可读。
-    ctx.beginPath();
-    ctx.moveTo(cx - spread - 8, cy); ctx.lineTo(cx - spread, cy);
-    ctx.moveTo(cx + spread, cy); ctx.lineTo(cx + spread + 8, cy);
-    ctx.moveTo(cx, cy - spread - 8); ctx.lineTo(cx, cy - spread);
-    ctx.moveTo(cx, cy + spread); ctx.lineTo(cx, cy + spread + 8);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 4.5;
-    ctx.stroke();
-    // 命中瞬间准星由白转红（与红 X 叠加），强化"这一枪进了"
+    // 个性化：三档只换"形态"，扩散spread / 后坐cx / 命中染色三套真值完全共用。
     const cg = Math.round(255 - 178 * hitA);
-    ctx.strokeStyle = hitA > 0 ? `rgba(255,${cg},${cg},0.95)` : 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    const fgColor = hitA > 0 ? `rgba(255,${cg},${cg},0.95)` : 'rgba(255,255,255,0.85)';
+    const strokeCrosshair = () => {
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.strokeStyle = fgColor; ctx.lineWidth = 2; ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    if (crosshairStyle === 'dot') {
+      // 圆点档：中心实心点，半径随扩散微增（保留"开火张开"的反馈，只是不再四散）。
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(1.5, spread * 0.28), 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.fillStyle = fgColor; ctx.fill();
+    } else {
+      // classic 十字 / crossdot 十字+中心点：四段线的几何与旧版逐像素一致。
+      ctx.beginPath();
+      ctx.moveTo(cx - spread - 8, cy); ctx.lineTo(cx - spread, cy);
+      ctx.moveTo(cx + spread, cy); ctx.lineTo(cx + spread + 8, cy);
+      ctx.moveTo(cx, cy - spread - 8); ctx.lineTo(cx, cy - spread);
+      ctx.moveTo(cx, cy + spread); ctx.lineTo(cx, cy + spread + 8);
+      strokeCrosshair();
+      if (crosshairStyle === 'crossdot') {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 0.9, 0, Math.PI * 2);
+        ctx.fillStyle = fgColor; ctx.fill();
+      }
+    }
     ctx.lineCap = 'butt';
 
     // 命中标记（P1 分级 + P4-C3 形态分级 + V-02 穿透分级）：先描黑边，再按档位上色 + 短码标签。
@@ -4871,6 +4892,12 @@ export function createUI(root, handlers, opts) {
     toggleTasks,
     // 无障碍：系统「减少动态效果」运行中切换时，main 调这里同步 HUD 闪烁/淡入。
     setReducedMotion(v) { reducedMotion = !!v; },
+    // 准星样式注入 + 暂停面板按钮回显
+    setCrosshairStyle(v) {
+      crosshairStyle = ['classic', 'dot', 'crossdot'].includes(v) ? v : 'classic';
+      const btn = q('crosshair-toggle');
+      if (btn) btn.textContent = `准星样式：${crosshairStyle === 'classic' ? '十字' : crosshairStyle === 'dot' ? '圆点' : '十字+点'}`;
+    },
     isTasksOpen,
     // W3 层叠化：探针/调试口读取与切换当前战前面板层
     setLoadoutTab,
