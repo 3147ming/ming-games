@@ -1,7 +1,7 @@
 /* ===== 知识问答 · 学习中心 UI 层（从零到掌握 · 独立系统） =====
    依赖全局（均由 build.js 在之前装配）：
    - LearnCore：纯逻辑（技能树/掌握度/SRS/今日任务/薄弱）
-   - COURSE_DATA：{circuit:{...lessons}, code:{...lessons}} 课程 JSON
+   - COURSE_DATA：{circuit:{...lessons}, code:{...lessons}, de:{...lessons}} 课程 JSON
    - h/ht/esc/clearNode/shuffle/later/toast/safeSet/S：框架与引擎公共函数
    - QA_TYPES / genPool / POOLS：题库与抽题（过关测验）
    - showView/renderShelf：视图切换（本文件只管 #learn 的 hidden，三视图互斥在此自持）
@@ -26,7 +26,7 @@
     function courses() { return window.COURSE_DATA || {}; }
     function allLessons() {
         var out = [], d = courses();
-        ['circuit', 'code'].forEach(function (subj) {
+        ['circuit', 'code', 'de'].forEach(function (subj) {
             var c = d[subj];
             if (c && c.lessons) { c.lessons.forEach(function (l) { l._subj = subj; out.push(l); }); }
         });
@@ -94,7 +94,8 @@
         var subjGrid = h('div', 'ln-subj');
         [
             { k: 'circuit', ic: '🔌', n: '电路与模拟电子', d: '从电流电压到运放射频，46 节系统课' },
-            { k: 'code', ic: '💻', n: '编程从零到实战', d: '通识→Python/C/Web/SQL→综合项目，25 节' }
+            { k: 'code', ic: '💻', n: '编程从零到实战', d: '通识→Python/C/Web/SQL→综合项目，25 节' },
+            { k: 'de', ic: '🔣', n: '数字电子技术', d: '数制→逻辑代数→门电路→时序→555/ADC·DAC，12 节' }
         ].forEach(function (sj) {
             var cs = courseBySubj(sj.k), ss = LC.progressSummary(cs, progData);
             var card = h('div', 'ln-subjcard');
@@ -133,7 +134,7 @@
                 var nm = l ? l.name : t.lessonId;
                 row.innerHTML =
                     '<div class="ln-ti">' + icon + '</div>' +
-                    '<div class="ln-tt"><b>' + esc(nm) + '</b><span>' + esc(t.reason) + (l ? ' · ' + esc(l._subj === 'circuit' ? '电路' : '编程') : '') + '</span></div>' +
+                    '<div class="ln-tt"><b>' + esc(nm) + '</b><span>' + esc(t.reason) + (l ? ' · ' + esc(l._subj === 'circuit' ? '电路' : (l._subj === 'de' ? '数电' : '编程')) : '') + '</span></div>' +
                     '<div class="ln-go">开始 ›</div>';
                 row.onclick = function () { openLesson(t.lessonId); };
                 box.appendChild(row);
@@ -192,7 +193,7 @@
         var back = h('button', 'ln-back', '← 返回');
         back.onclick = gotoHome;
         top.appendChild(back);
-        var h3 = h('h3'); h3.textContent = cs.name || (subj === 'circuit' ? '电路与模拟电子' : '编程从零到实战');
+        var h3 = h('h3'); h3.textContent = cs.name || (subj === 'circuit' ? '电路与模拟电子' : (subj === 'de' ? '数字电子技术' : '编程从零到实战'));
         top.appendChild(h3);
         learnEl.appendChild(top);
 
@@ -527,7 +528,7 @@
         getState: function () { return { view: 'learn', prog: prog(), daily: daily(), quiz: quizState, tutor: tutorState }; },
         getCourse: function () {
             var all = allLessons();
-            return { count: all.length, circuit: courseBySubj('circuit').lessons.length, code: courseBySubj('code').lessons.length };
+            return { count: all.length, circuit: courseBySubj('circuit').lessons.length, code: courseBySubj('code').lessons.length, de: courseBySubj('de').lessons.length };
         },
         reset: function () { [K_PROG, K_DAILY, K_TUTOR].forEach(function (k) { try { S.removeItem(k); } catch (e) {} }); }
     };

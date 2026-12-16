@@ -26,7 +26,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     ck('COURSE_DATA 已装配', await s.eval("typeof COURSE_DATA==='object' && COURSE_DATA.circuit && COURSE_DATA.code"));
     ck('LearnUI API 已装配', await s.eval("typeof LearnUI==='object' && typeof LearnUI.openSubject==='function'"));
     const courseN = JSON.parse(await s.eval("JSON.stringify(LearnUI.getCourse())"));
-    ck('课程 71 节（电路46+编程25）', courseN.count === 71 && courseN.circuit === 46 && courseN.code === 25, JSON.stringify(courseN));
+    ck('课程 83 节（电路46+编程25+数电12）', courseN.count === 83 && courseN.circuit === 46 && courseN.code === 25 && courseN.de === 12, JSON.stringify(courseN));
 
     // A2. P4 存储注册 / schema 迁移 / AI 桥接
     ck('存储 schema = 3', await s.eval("localStorage.getItem('bt_qa_schema')==='3'"));
@@ -48,7 +48,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     ck('三场景卡', await s.eval("document.querySelectorAll('.ln-scene').length===3"));
     const scenes = await s.eval("Array.prototype.map.call(document.querySelectorAll('.ln-scene .ln-t'),function(e){return e.textContent;}).join('|')");
     ck('三场景含预习/复习/冲刺', /课前预习/.test(scenes) && /课后复习/.test(scenes) && /考前冲刺/.test(scenes), scenes);
-    ck('两门学科卡', await s.eval("document.querySelectorAll('.ln-subjcard').length===2"));
+    ck('三门学科卡', await s.eval("document.querySelectorAll('.ln-subjcard').length===3"));
 
     // C. 技能树（电路）
     await s.eval("LearnUI.openSubject('circuit');1");

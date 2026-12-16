@@ -46,19 +46,19 @@ ok(dupErr.length === 0, 'circuit 无重复题干', dupErr.slice(0, 6).join('; ')
 const core = read('src/engine_core.js');
 ok(/var QA_DIFFS_CIRCUIT\s*=\s*\[/.test(core), 'QA_DIFFS_CIRCUIT 已定义');
 ok(/circuit:\s*\{name:'电路与模拟电子'/.test(core), 'circuit 已注册进 QA_TYPES');
-ok(/sub:\['code','circuit'\]/.test(core), 'SUBJECT_GROUPS tech 组含 circuit');
+ok(/sub:\['code','circuit'(,'de')?\]/.test(core), 'SUBJECT_GROUPS tech 组含 circuit');
 ok(core.indexOf('genStdPool(\'circuit\')') >= 0, 'circuit 用 genStdPool 生成器');
 
 // ---------- 3. UI 六处 ----------
 const ui = read('src/quiz-ui.js');
 const uiChecks = [
-  ["if(!bk||bk==='math'||bk==='code'||bk==='circuit')return Infinity;", 'stdAvail 含 circuit'],
-  ["function diffMatters(bk){return bk==='math'||bk==='code'||bk==='circuit';}", 'diffMatters 含 circuit'],
+  [/if\(!bk\|\|bk==='math'\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?\)return Infinity;/, 'stdAvail 含 circuit'],
+  [/function diffMatters\(bk\)\{return bk==='math'\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?;\}/, 'diffMatters 含 circuit'],
   ["if(bk==='circuit')return circuitCount()", 'shelfCount 有 circuit 分支'],
   ["'🔌 按学习进度出题", 'pickDiffPanel hint 含 circuit'],
-  ["if(!bk||bk==='code'||bk==='circuit'||bk==='online')return;", 'autoRefill guard 含 circuit'],
+  [/if\(!bk\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?\|\|bk==='online'\)return;/, 'autoRefill guard 含 circuit'],
 ];
-uiChecks.forEach(([needle, name]) => ok(ui.indexOf(needle) >= 0, name));
+uiChecks.forEach(([needle, name]) => ok(needle instanceof RegExp ? needle.test(ui) : ui.indexOf(needle) >= 0, name));
 // shelfCount circuit 分支：题量由 circuitCount() 封装累加 POOLS.circuit 各档（远端真题提交后的实现）
 ok(/function circuitCount\(\)/.test(ui) && /POOLS\.circuit\[d\]\.length/.test(ui), 'circuitCount 累加 POOLS.circuit 各档题量');
 
@@ -66,8 +66,8 @@ ok(/function circuitCount\(\)/.test(ui) && /POOLS\.circuit\[d\]\.length/.test(ui
 const poolTool = read('.build/_pools.cjs');
 ok(/k === 'circuit'/.test(poolTool) || /k==='circuit'/.test(poolTool), '_pools.cjs 校验器给 circuit 开标签白名单');
 const probePools = read('.build/_probe_pools.cjs');
-ok(/subjects === 12/.test(probePools), '_probe_pools 分类数更新为 12');
-ok(/questions === 1470/.test(probePools), '_probe_pools 题量更新为 1470');
+ok(/subjects === 13/.test(probePools), '_probe_pools 分类数更新为 13');
+ok(/questions === 1574/.test(probePools), '_probe_pools 题量更新为 1574');
 
 // ---------- 5. 构建注入 ----------
 const html = read('index.html');

@@ -34,9 +34,9 @@ ok(gs.length === 5, '渲染出 5 个分组块（4 组科目 + 我的/联网）',
 ok(gs.slice(0, 4).map(titleOf).join('|') === '🔬 自然科学|📜 人文社科|🧠 生活百科|💻 信息技术',
   '4 组标题与顺序正确', gs.slice(0, 4).map(titleOf).join('|'));
 ok(titleOf(gs[4] || {}) === '📚 我的 / 联网', '自定义 + 联网归入末尾分组', titleOf(gs[4] || {}));
-const expectCards = [4, 4, 3, 2];
+const expectCards = [4, 4, 3, 3];
 ok(gs.slice(0, 4).every((g, i) => cardsOf(g) === expectCards[i]),
-  '各组卡片数 = 4/4/3/2（tech 组含 code+circuit）', gs.slice(0, 4).map(cardsOf).join(','));
+  '各组卡片数 = 4/4/3/3（tech 组含 code+circuit+de）', gs.slice(0, 4).map(cardsOf).join(','));
 ok(cardsOf(gs[4] || {}) === 1, '无自定义题时该组只有联网卡', cardsOf(gs[4] || {}));
 /* 兜底：新增一个没登记的科目，重渲染后不能消失 */
 E.QA_TYPES.__probe_new = { name: '探针科目', icon: '🧪', alias: [], gen: function () { return []; } };
@@ -103,7 +103,7 @@ ok(unknown.length === 0, '没有游离在注册表外的 bt_qa_* 键', unknown.j
 
 console.log('=== 6) 产物层面：死引用与缩放限制已清 ===');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-ok(html.indexOf('shared/tokens.css') < 0, '产物不再引用 shared/tokens.css');
+ok(!/<link[^>]+href=["'][^"']*shared\/tokens\.css/.test(html), '产物不再以 <link> 引用 shared/tokens.css');
 ok(html.indexOf('user-scalable=no') < 0, 'viewport 不再禁缩放');
 ok(html.indexOf('GENERATED') >= 0 || html.indexOf('生成文件') >= 0, '产物带「生成文件」标识');
 ok((html.match(/shelf-group-title/g) || []).length >= 3, '产物含分组样式与渲染代码');

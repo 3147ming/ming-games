@@ -1,6 +1,6 @@
 /* P2 验收探针：学习系统纯逻辑层直接 require 跑单测（秒级，不启浏览器）。
    覆盖：基础工具、技能树解锁/拓扑、过关判定、掌握度升降、SRS 巩固、今日任务与打卡、
-        薄弱专项组卷、统计汇总，以及 71 节真实课程的集成解锁链。 */
+        薄弱专项组卷、统计汇总，以及 83 节真实课程的集成解锁链。 */
 const fs = require('fs');
 const path = require('path');
 const L = require('../src/learn_core.js');
@@ -198,11 +198,12 @@ eq(sum.avgMastery, 90, 'progressSummary 平均掌握度');
 sum = L.progressSummary({ lessons: [] }, {});
 eq(sum.pct, 0, 'progressSummary 空课程安全');
 
-/* ---------- 11. 真实课程集成：71 节点解锁链 ---------- */
+/* ---------- 11. 真实课程集成：83 节点解锁链 ---------- */
 const cc = require('../data/course_circuit.json');
 const cd = require('../data/course_code.json');
-const all = { lessons: cc.lessons.concat(cd.lessons) };
-ok(all.lessons.length === 71, '真实课程 71 节');
+const cde = require('../data/course_de.json');
+const all = { lessons: cc.lessons.concat(cd.lessons, cde.lessons) };
+ok(all.lessons.length === 83, '真实课程 83 节');
 const realTree = L.computeTree(all, {});
 const roots = Object.keys(realTree).filter(id => realTree[id].state === 'available');
 ok(roots.length > 0, '真实课程有可学起点');
@@ -213,7 +214,7 @@ L.topoLevels(all).forEach(level => level.forEach(id => {
   sim = L.applyLessonResult(sim, id, { correct: 5, total: 5 }, T);
 }));
 const simSum = L.progressSummary(all, sim);
-eq(simSum.passed, 71, '按拓扑序可通关全部71节');
+eq(simSum.passed, 83, '按拓扑序可通关全部83节');
 eq(simSum.pct, 100, '通关后进度100');
 ok(Object.keys(sim).every(id => sim[id].srs && sim[id].srs.lv === 0), '通关后每节都有SRS记录');
 // 每日任务在真实课程上能产出

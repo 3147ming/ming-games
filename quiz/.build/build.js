@@ -47,7 +47,8 @@ const learnUI = fs.readFileSync(path.join(SRC, 'learn-ui.js'), 'utf8');
 /* P3：课程 JSON 作为全局 COURSE_DATA 内联（离线可读，不新增网络请求） */
 const courseCircuit = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_circuit.json'), 'utf8'));
 const courseCode = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_code.json'), 'utf8'));
-const COURSE_GLOBAL = 'var COURSE_DATA=' + JSON.stringify({circuit:courseCircuit,code:courseCode}) + ';';
+const courseDe = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_de.json'), 'utf8'));
+const COURSE_GLOBAL = 'var COURSE_DATA=' + JSON.stringify({circuit:courseCircuit,code:courseCode,de:courseDe}) + ';';
 const net = fs.readFileSync(path.join(SRC, 'net.js'), 'utf8');
 const state = fs.readFileSync(path.join(SRC, 'state.js'), 'utf8');
 const wb = fs.readFileSync(path.join(SRC, 'wrongbook.js'), 'utf8');
