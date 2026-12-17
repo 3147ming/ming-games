@@ -42,9 +42,10 @@
 
     /* ---------- 三视图互斥：学习中心 / 书架 / 答题台 ---------- */
     function showLearn() {
-        var sh = $('shelf'), st = $('stage'), ln = $('learn');
+        var sh = $('shelf'), st = $('stage'), ln = $('learn'), ex = $('exam');
         if (sh) { sh.hidden = true; }
         if (st) { st.hidden = true; }
+        if (ex) { ex.hidden = true; }
         if (ln) { ln.hidden = false; }
         learnEl = ln;
     }
@@ -79,7 +80,7 @@
         var sceneData = [
             { c: 's1', ic: '🌱', t: '课前预习', d: '零基础开始，跟着微课一步步建立概念', act: function () { openSubject('circuit'); } },
             { c: 's2', ic: '🔁', t: '课后复习', d: '今日任务 + 到期记忆，把学过的变成记住的', act: function () { openDaily(); } },
-            { c: 's3', ic: '🎯', t: '考前冲刺', d: '薄弱知识点定向突破，集中攻克不会的', act: function () { openWeak(); } }
+            { c: 's3', ic: '🎯', t: '考前冲刺', d: '模拟考试 · 冲刺计划 · 错题重练，集中攻克不会的', act: function () { if (window.ExamUI) { window.ExamUI.goto('sprint'); } else { openWeak(); } } }
         ];
         sceneData.forEach(function (sd) {
             var el = h('div', 'ln-scene ' + sd.c);

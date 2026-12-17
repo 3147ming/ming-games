@@ -523,6 +523,45 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:rgba(128,128,128,.32);border-radius:999px}
 ::-webkit-scrollbar-corner{background:transparent}
+
+/* ===== 考试模式 ===== */
+.ex-wrap{padding:2px 0 40px}
+.ex-head{display:flex;align-items:center;gap:8px;margin:4px 0 12px;font-weight:900}
+.ex-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px}
+.ex-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media(max-width:520px){.ex-grid{grid-template-columns:1fr}}
+.ex-tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;cursor:pointer}
+.ex-tile b{display:block;font-size:15px;margin-bottom:4px}.ex-tile span{font-size:12px;color:var(--sub)}
+.ex-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:9px 14px;font-weight:800;font-size:13px;cursor:pointer;margin:4px 6px 4px 0}
+.ex-btn.gold{background:var(--purple-d);color:#fff;border-color:transparent}
+.ex-btn.ghost{background:transparent}
+.ex-btn[disabled]{opacity:.45;cursor:not-allowed}
+.ex-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;margin:0 6px 6px 0;cursor:pointer;color:var(--ink)}
+.ex-chip.on{background:var(--purple-d);color:#fff;border-color:transparent}
+.ex-chip i{font-style:normal;font-size:10px;opacity:.8}
+.ex-bar{position:sticky;top:0;z-index:30;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.ex-timer{font-weight:900;font-variant-numeric:tabular-nums;font-size:17px}
+.ex-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.ex-nav b{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12px;cursor:pointer}
+.ex-nav b.done{background:#e6f7ee;border-color:#9fd8b7}.ex-nav b.cur{outline:2px solid var(--purple-d)}
+.ex-q{font-size:16px;font-weight:800;line-height:1.7;margin:4px 0 12px;white-space:pre-wrap}
+.ex-opt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:11px 13px;font-size:14px;font-weight:700;margin-bottom:8px;cursor:pointer}
+.ex-opt.sel{border-color:var(--purple-d);background:#f1ecff}
+.ex-opt.ok{border-color:#2f9e63;background:#e6f7ee}.ex-opt.bad{border-color:#d9534f;background:#fdeaea}
+.ex-textarea,.ex-input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;background:var(--card);color:var(--ink)}
+.ex-textarea{min-height:120px;resize:vertical;font-family:inherit;line-height:1.6}
+.ex-tag{display:inline-block;font-size:11px;font-weight:800;color:var(--sub);background:#f3f1fa;border-radius:6px;padding:2px 7px;margin-right:6px}
+.ex-big{font-size:34px;font-weight:900;letter-spacing:1px;margin:8px 0 14px}
+.ex-grade-row{border-top:1px solid var(--line);padding:9px 0}.ex-grade-row.ok{border-left:3px solid #2f9e63;padding-left:8px}.ex-grade-row.bad{border-left:3px solid #d9534f;padding-left:8px}
+.ex-score-row{display:flex;align-items:center;gap:12px;margin-top:8px}.ex-ai-suggest{margin:8px 0;padding:9px;border-radius:10px;background:#f3f1fa}
+.ex-flash{min-height:160px}.ex-card-back{line-height:1.75;white-space:pre-wrap}.ex-chapter{display:block;padding:7px 0;cursor:pointer}
+.ex-video{display:none;max-width:100%;border-radius:12px}.ex-video[src-object]{display:block}
+.ex-print-only{display:none}
+@media print{#topbar,.ex-noprint,#shelf,#stage,#learn,#overlayRoot{display:none!important}
+  #exam[hidden]{display:block!important}#exam .ex-noprint{display:none!important}
+  #exam .ex-print-only{display:block!important;color:#000;background:#fff;padding:0}
+  .ex-print-only{page-break-after:always}}
+
 /* mg-detail:end */
 
 </style>
@@ -534,6 +573,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <div class="spacer"></div>
   <button class="icobtn" id="learnBtn" title="学习中心" aria-label="学习中心">📖</button>
   <button class="icobtn" id="statsBtn" title="统计" aria-label="统计">📊</button>
+  <button class="icobtn" id="examBtn" title="考试模式" aria-label="考试模式">📝</button>
   <button class="icobtn" id="musicBtn" title="背景音乐" aria-label="背景音乐">🎵</button>
   <button class="icobtn" id="settingsBtn" title="设置" aria-label="设置">⚙️</button>
 </header>
@@ -541,6 +581,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <section id="shelf" class="view"></section>
   <section id="stage" class="view" hidden></section>
   <section id="learn" class="view" hidden></section>
+  <section id="exam" class="view" hidden></section>
 </main>
 <div id="overlayRoot"></div>
 <script>

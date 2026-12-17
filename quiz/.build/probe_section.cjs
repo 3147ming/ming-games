@@ -316,11 +316,14 @@ function layerA() {
     const fbW = await s.eval("(document.querySelector('#stage .fb')||{}).textContent||''");
     ck('程序编写题本地判分：答错给出正确答案', hitW >= 1 && /正确答案/.test(fbW), 'hit=' + hitW + ' ans=' + cA2 + ' fb=' + fbW.slice(0, 36));
 
-    /* 手写开关：未配 AI 时点了只提示，不切换 */
+    /* 默认免费 AI：先点「下一题」解锁，再把手写开关切换为开 */
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#stage button')).filter(function(x){return /下一题/.test(x.textContent)})[0];if(b)b.click();return 1})()");
+    await s.waitFor("!!document.querySelector('#stage .toggle')", 5000);
+    await sleep(250);
     await s.eval("(function(){var t=document.querySelector('#stage .toggle');if(t)t.click();return 1})()");
     await sleep(350);
     const tg = JSON.parse(await s.eval("JSON.stringify({txt:(document.querySelector('#stage .toggle')||{}).textContent||'',toast:(document.querySelector('#toast')||{}).textContent||'',cls:(document.querySelector('#stage .toggle')||{}).className||''})"));
-    ck('未配置 AI 时手写开关保持关闭并给出提示', /关/.test(tg.txt) && !/on/.test(tg.cls) && /AI/.test(tg.toast), JSON.stringify(tg).slice(0, 90));
+    ck('默认免费 AI 时手写开关可切换为开', /开/.test(tg.txt) && /on/.test(tg.cls), JSON.stringify(tg).slice(0, 90));
 
     /* 溢出 / 异常 */
     const ov = await s.eval("document.documentElement.scrollWidth<=window.innerWidth+1");

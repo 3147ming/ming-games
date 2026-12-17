@@ -149,7 +149,7 @@ function trendDays(n){
 }
 
 /* ---------- 书架 ---------- */
-function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}}
+function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;}
 
 function stdCount(key){return (POOLS[key]&&POOLS[key].length)?POOLS[key].length:0;}
 /* C4：本分类「真能出多少题」= 人工题 + 过校验的 AI 补充题（按题干去重）。
@@ -3610,7 +3610,8 @@ function wikiSummaryFallback(title,cb){
   var u2='https://zh.wikipedia.org/w/api.php?action=query&prop=extracts&exintro&explaintext&titles='+encodeURIComponent(title)+'&format=json&origin=*';
   fetch(u2).then(function(r){return r.json();}).then(function(d){try{var pages=d.query.pages;for(var k in pages){if(pages[k].extract){cb(pages[k].extract);return;}}cb('');}catch(e){cb('');}}).catch(function(){cb('');});
 }
-function loadAICfg(){try{return JSON.parse(S.getItem('bt_qa_ai')||'null');}catch(e){return null;}}
+var FREE_AI_CFG={url:'https://text.pollinations.ai/openai',key:'',model:'openai-fast',proxy:''};
+function loadAICfg(){try{var c=JSON.parse(S.getItem('bt_qa_ai')||'null');if(c&&c.url)return c;if(c&&c.proxy)return {url:FREE_AI_CFG.url,key:'',model:FREE_AI_CFG.model,proxy:c.proxy};}catch(e){}return {url:FREE_AI_CFG.url,key:'',model:FREE_AI_CFG.model,proxy:''};}
 // 模型撞上输出上限时，JSON 数组会断在半空中。这里按字符串/转义状态往前找最后一个
 // 完整闭合的顶层对象，把已生成的题目打捞回来（原来只能整包扔掉、一题不剩）。
 function salvageArray(text){
@@ -3634,44 +3635,50 @@ function salvageArray(text){
   if(lastEnd<0)return null;
   try{return JSON.parse(text.slice(0,lastEnd+1)+']');}catch(e){return null;}
 }
+function isTransientFree(r){var s=r&&r.status;return s===402||s===429||s===500||s===502||s===503||s===504;}
+function freeDelay(tryN){return tryN===1?6000:(tryN===2?15000:0);}
 function callAI(cfg,prompt,cb){
   var free=isFreeAI(cfg.url);
-  var body={model:cfg.model||(free?'openai':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0.7};
-  if(free)body.reasoning_effort='low';   // 否则 1500 token 全烧在 reasoning 上，content 缺失、永远解析不出题
+  var body={model:cfg.model||(free?'openai-fast':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0.7};
+  if(free)body.reasoning_effort='low';
   var url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^https?:\/\//.test(url)){cb(null);return;}
   var hd={'Content-Type':'application/json'};
   if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
-  /* A4：30s 超时 + 中断 + 错误分类统一走 QANet.timedFetch */
-  QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},30000)
-    .then(function(r){return r.json();}).then(function(d){
-      try{var content=d.choices[0].message.content;if(!content){cb(null);return;}var arr=null;
-        var m=content.match(/\[[\s\S]*\]/);
-        if(m){try{arr=JSON.parse(m[0]);}catch(e0){}}
-        // 注意：正则只到「最后一个 ]」，会把最后一个完整对象的 } 关在匹配区外，
-        // 所以打捞必须拿全文跑，不能拿 m[0] 跑（否则每局都少捞一题）。
-        if(!arr)arr=salvageArray(content);
-        if(!arr){cb(null);return;}
-        /* 英文题（题干或选项成句英文）直接挡在题库外：解析固定用中文写，英文题进来必然错配。
-           单个词 / 代码标识符放行，否则「Python 哪个关键字定义函数」这类正常题会被连坐。 */
-        /* P0-5 安全闸：统一走 validItem —— 必须恰好 4 个互不相同的选项、且包含答案。
-           以前只要求 opts.length>=2，2~3 个选项的坏题会一路进库。
-           4.0.1-1：题型分流 —— 非选择题不校验选项，但题干/答案仍要非空。 */
-        var out=arr.filter(function(x){
-          if(!x||!x.q||!x.a)return false;
-          if(isEnglishQ(x))return false;
-          if(isNonChoiceQ(x))return !!(String(x.q).trim()&&String(x.a).trim());
-          var os=(x.opts||[]).map(function(o){return String(o==null?'':o).trim();}).filter(function(o){return o!=='';});
-          return validItem({a:String(x.a).trim(),opts:os});
-        }).map(function(x){
-          var _ty=qTypeOf(x);
-          var os=(x.opts||[]).map(function(o){return String(o==null?'':o).trim();}).filter(function(o){return o!=='';});
-          /* 非选择题强制清空 opts：否则会被当成四选一渲染出来 */
-          return {q:x.q,a:String(x.a).trim(),opts:(_ty==='choice'?shuffle(os):null),exp:String(x.exp||'').trim(),src:String(x.src||'').trim(),type:_ty};
-        });cb(out);}
-      catch(e){cb(null);}
-    }).catch(function(){cb(null);});
+  var maxTry=free?3:1,tried=0;
+  function once(){
+    tried++;
+    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},30000)
+      .then(function(r){
+        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}cb(null);return null;}
+        return r.json();
+      }).then(function(d){
+        if(d===null||d===undefined)return;
+        try{var content=d.choices[0].message.content;if(!content){cb(null);return;}var arr=null;
+          var m=content.match(/\[[\s\S]*\]/);
+          if(m){try{arr=JSON.parse(m[0]);}catch(e0){}}
+          if(!arr)arr=salvageArray(content);
+          if(!arr){cb(null);return;}
+          var out=arr.filter(function(x){
+            if(!x||!x.q||!x.a)return false;
+            if(isEnglishQ(x))return false;
+            if(isNonChoiceQ(x))return !!(String(x.q).trim()&&String(x.a).trim());
+            var os=(x.opts||[]).map(function(o){return String(o==null?'':o).trim();}).filter(function(o){return o!=='';});
+            return validItem({a:String(x.a).trim(),opts:os});
+          }).map(function(x){
+            var _ty=qTypeOf(x);
+            var os=(x.opts||[]).map(function(o){return String(o==null?'':o).trim();}).filter(function(o){return o!=='';});
+            return {q:x.q,a:String(x.a).trim(),opts:(_ty==='choice'?shuffle(os):null),exp:String(x.exp||'').trim(),src:String(x.src||'').trim(),type:_ty};
+          });cb(out);}
+        catch(e){cb(null);}
+      }).catch(function(e){
+        if(free&&tried<maxTry&&e&&e.name!=='AbortError'){setTimeout(once,freeDelay(tried));return;}
+        cb(null);
+      });
+  }
+  once();
 }
+
 /* 测试连接：只验证「地址 / Key / 模型」通不通，不要求 AI 返回题目 JSON。
    判定标准 = HTTP 2xx；失败时把状态码（如 401 / 403）或「网络错误 / 超时」回给调用方，
    便于区分是 Key 无效还是网络问题。callAI（题目生成）保持原样，不受影响。 */
@@ -3679,20 +3686,26 @@ function testAI(cfg,cb){
   var free=isFreeAI(cfg.url);
   var url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^https?:\/\//.test(url)){cb(false,'地址无效');return;}
-  var body={model:cfg.model||(free?'openai':'deepseek-chat'),messages:[{role:'user',content:'请只回复两个字：连接成功'}],temperature:0};
+  var body={model:cfg.model||(free?'openai-fast':'deepseek-chat'),messages:[{role:'user',content:'请只回复两个字：连接成功'}],temperature:0};
   if(free)body.reasoning_effort='low';
   var hd={'Content-Type':'application/json'};
   if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
-  /* A4：连接测试 10s，超时错误仍是 AbortError，下面的分支不用改 */
-  QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},10000)
-    .then(function(r){
-      if(r&&r.ok){cb(true);return;}
-      cb(false,String((r&&r.status)||'未知'));
-    })
-    .catch(function(e){
-      if(e&&e.name==='AbortError'){cb(false,'超时');return;}
-      cb(false,'网络错误');
-    });
+  var maxTry=free?2:1,tried=0;
+  function once(){
+    tried++;
+    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},10000)
+      .then(function(r){
+        if(r&&r.ok){cb(true);return;}
+        if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(1));return;}
+        cb(false,String((r&&r.status)||'未知'));
+      })
+      .catch(function(e){
+        if(e&&e.name==='AbortError'){cb(false,'超时');return;}
+        if(free&&tried<maxTry){setTimeout(once,freeDelay(1));return;}
+        cb(false,'网络错误');
+      });
+  }
+  once();
 }
 
 /* ---------- 填空判分容错 / 手写代码 AI 评判 ---------- */
@@ -3730,25 +3743,31 @@ function fillEqual(given,ans){
 }
 function canJudge(){var c=loadAICfg();return !!(c&&c.url&&(c.key||isFreeAI(c.url)));}
 function callAIRaw(cfg,prompt,cb,ms){
-  var free=isFreeAI(cfg.url);
-  var url=cfg.proxy?cfg.proxy:cfg.url;
+  var free=isFreeAI(cfg.url),url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^https?:\/\//.test(url)){cb(null,'地址无效');return;}
-  var body={model:cfg.model||(free?'openai':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0};
+  var body={model:cfg.model||(free?'openai-fast':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0};
   if(free)body.reasoning_effort='low';
-  var hd={'Content-Type':'application/json'};
-  if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
-  /* A4：手写代码 AI 评判统一走 timedFetch，超时文案沿用原分支 */
-  QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},ms||30000)
-    .then(function(r){if(!r||!r.ok)throw new Error('HTTP '+((r&&r.status)||'?'));return r.json();})
-    .then(function(d){
-      var t='';
-      try{t=d.choices[0].message.content||'';}catch(e){}
-      if(!t){cb(null,'AI 返回空内容');return;}
-      cb(String(t),null);
-    })
-    .catch(function(e){
-      cb(null,(e&&e.name==='AbortError')?'AI 评判超时':((e&&e.message)||'AI 请求失败'));
-    });
+  var hd={'Content-Type':'application/json'};if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
+  var maxTry=free?3:1,tried=0;
+  function once(){
+    tried++;
+    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},ms||30000)
+      .then(function(r){
+        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}throw new Error('HTTP '+((r&&r.status)||'?'));}
+        return r.json();
+      })
+      .then(function(d){
+        if(d===null||d===undefined)return;
+        var t='';try{t=d.choices[0].message.content||'';}catch(e){}
+        if(!t){cb(null,'AI 返回空内容');return;}
+        cb(String(t),null);
+      })
+      .catch(function(e){
+        if(free&&tried<maxTry&&e&&e.name!=='AbortError'){setTimeout(once,freeDelay(tried));return;}
+        cb(null,(e&&e.name==='AbortError')?'AI 评判超时':((e&&e.message)||'AI 请求失败'));
+      });
+  }
+  once();
 }
 function parseJudge(t){
   t=String(t||'');
@@ -4300,7 +4319,7 @@ var AI_PRESETS=[
   {id:'openai',name:'OpenAI',url:'https://api.openai.com/v1/chat/completions',
    models:['gpt-4o-mini','gpt-4o']},
   {id:'free',name:'免费 AI（Pollinations·无需Key）',url:'https://text.pollinations.ai/openai',
-   models:['openai']}
+   models:['openai-fast']}
 ];
 function aiPreset(id){for(var i=0;i<AI_PRESETS.length;i++){if(AI_PRESETS[i].id===id)return AI_PRESETS[i];}return AI_PRESETS[0];}
 function aiPresetByUrl(u){u=(u||'').trim();for(var i=1;i<AI_PRESETS.length;i++){if(AI_PRESETS[i].url===u)return AI_PRESETS[i];}return null;}
@@ -4439,7 +4458,15 @@ var STORE_REG={
   online:     {k:'bt_qa_online',      t:'any', d:null,b:0},  /* 联网题库缓存：可重新拉取，不进备份 */
   learnProg:  {k:'bt_qa_learn_prog',  t:'obj', d:{},  b:1},  /* 学习系统：每节掌握度/SRS/尝试次数 */
   learnDaily: {k:'bt_qa_learn_daily', t:'obj', d:{},  b:1},  /* 学习系统：每日任务与打卡 */
-  learnTutor: {k:'bt_qa_learn_tutor', t:'obj', d:{},  b:1}   /* 学习系统：AI 导师对话缓存 */
+  learnTutor: {k:'bt_qa_learn_tutor', t:'obj', d:{},  b:1},  /* 学习系统：AI 导师对话缓存 */
+  examCfg:    {k:'bt_qa_exam_cfg',    t:'obj', d:{}, b:1},
+  examLearned:{k:'bt_qa_exam_learned',t:'obj', d:{}, b:1},
+  examHist:   {k:'bt_qa_exam_hist',   t:'arr', d:[], b:1},
+  examWrong:  {k:'bt_qa_exam_wrong',  t:'arr', d:[], b:1},
+  examSrs:    {k:'bt_qa_exam_srs',    t:'obj', d:{}, b:1},
+  examSprint: {k:'bt_qa_exam_sprint', t:'obj', d:{}, b:1},
+  examCards:  {k:'bt_qa_exam_cards',  t:'obj', d:{}, b:1},
+  examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0}
 };
 /* 带前缀的动态键（每个科目 / 自定义分类各一条），备份时整族收进去 */
 var STORE_PREFIX_BACKUP=['bt_qa_rank_','bt_qa_recent_','bt_qa_recent_auto_','bt_qa_recent_code_'];
@@ -4650,6 +4677,7 @@ function init(){
   $('statsBtn').onclick=function(){openStats();};
   $('musicBtn').onclick=function(){openMusic();};
   $('settingsBtn').onclick=function(){openSettings();};
+  var _exBtn=$('examBtn');if(_exBtn)_exBtn.onclick=function(){if(window.ExamUI)window.ExamUI.goto('home');};
   /* P2-A4：键盘 1-4 选选项、输入框 Enter 提交。
      只在答题界面生效：书架/浮层/结算页按数字键无副作用；手写题（textarea）里 Enter 是换行，不提交。 */
   document.addEventListener('keydown',function(e){
@@ -4735,6 +4763,8 @@ function registerSW(){
 }
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
+window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge};
+window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView};
 window.QAAskAI=function(prompt,cb){
   var cfg=loadAICfg();
   if(!cfg||!cfg.url||(!cfg.key&&!isFreeAI(cfg.url))){cb(null);return;}

@@ -36,15 +36,17 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
       await sleep(150);
     };
 
-    // ---------- A. 新用户默认「自定义」，模型下拉隐藏 ----------
+    // ---------- A. 新用户默认免费 AI，模型 openai-fast ----------
     await openSettings();
     const provCount = await s.eval(`document.querySelectorAll('#aiProvider option').length`);
     const defPid = await s.eval(`document.getElementById('aiProvider').value`);
     const selHidden = await s.eval(`getComputedStyle(document.getElementById('aiModel')).display==='none'`);
     const inpShown = await s.eval(`getComputedStyle(document.getElementById('aiModelInput')).display!=='none'`);
+    const defOpts = await s.eval(`JSON.stringify([].slice.call(document.querySelectorAll('#aiModel option')).map(function(o){return o.value;}))`);
     ck('服务商下拉有 8 项（7 家 + 自定义）', provCount === 8, 'n=' + provCount);
-    ck('默认选「自定义」', defPid === 'custom', defPid);
-    ck('自定义时模型下拉隐藏、手填框可见', selHidden && inpShown, 'sel=' + selHidden + ' input=' + inpShown);
+    ck('新用户默认选「免费 AI」', defPid === 'free', defPid);
+    ck('默认免费模型下拉可见、手填框隐藏', !selHidden && !inpShown, 'selHidden=' + selHidden + ' inputShown=' + inpShown);
+    ck('默认免费模型唯一项 openai-fast', defOpts === '["openai-fast"]', defOpts);
 
     // ---------- B. 切 DeepSeek：地址自动填 + 模型列表刷新 ----------
     await switchProv('deepseek');
@@ -170,7 +172,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const freeUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const freeOpts = await s.eval(`JSON.stringify([].slice.call(document.querySelectorAll('#aiModel option')).map(function(o){return o.value;}))`);
     ck('选「免费 AI」自动填 Pollinations 地址', freeUrl === 'https://text.pollinations.ai/openai', freeUrl);
-    ck('免费通道模型下拉为 openai', freeOpts === '["openai"]', freeOpts);
+    ck('免费通道模型下拉为 openai-fast', freeOpts === '["openai-fast"]', freeOpts);
     await s.eval(clickText('#curOverlay .btn', '保存配置'));
     await sleep(200);
     await s.eval(`(function(){var o=document.querySelector('#curOverlay .close');if(o)o.click();return 1;})()`);
@@ -204,7 +206,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const legacyUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const legacyModel = await s.eval(`document.getElementById('aiModelInput').value`);
     ck('有旧自定义配置时选免费通道也自动填地址', legacyUrl === 'https://text.pollinations.ai/openai', legacyUrl);
-    ck('有旧自定义配置时选免费通道模型归位 openai', legacyModel === 'openai', legacyModel);
+    ck('有旧自定义配置时选免费通道模型归位 openai-fast', legacyModel === 'openai-fast', legacyModel);
 
     // ---------- I. AI 生成题库入口不受影响 ----------
     await s.eval(`(function(){var c=document.querySelector('#curOverlay .close');if(c)c.click();return 1;})()`);

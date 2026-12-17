@@ -70,9 +70,10 @@ ok(store.bt_qa_stats === before && store.bt_qa_schema === '3', '再跑一次不�
 console.log('=== 4) 备份清单由注册表派生 ===');
 const bk = E.BACKUP_KEYS;
 ok(bk.indexOf('bt_qa_schema') >= 0, '备份包含 schema 版本键');
-['bt_qa_stats', 'bt_qa_best', 'bt_qa_weak', 'bt_qa_custom', 'bt_qa_ai', 'bt_qa_extra', 'bt_qa_daily', 'bt_qa_profile_code', 'bt_qa_learn_prog', 'bt_qa_learn_daily', 'bt_qa_learn_tutor']
+['bt_qa_stats', 'bt_qa_best', 'bt_qa_weak', 'bt_qa_custom', 'bt_qa_ai', 'bt_qa_extra', 'bt_qa_daily', 'bt_qa_profile_code', 'bt_qa_learn_prog', 'bt_qa_learn_daily', 'bt_qa_learn_tutor', 'bt_qa_exam_cfg', 'bt_qa_exam_learned', 'bt_qa_exam_hist', 'bt_qa_exam_wrong', 'bt_qa_exam_srs', 'bt_qa_exam_sprint', 'bt_qa_exam_cards']
   .forEach((k) => ok(bk.indexOf(k) >= 0, '备份包含 ' + k));
 ok(bk.indexOf('bt_qa_music') < 0, '不备份音乐索引（b:0）');
+ok(bk.indexOf('bt_qa_exam_live') < 0, '不备份进行中的考试快照（b:0）');
 store.bt_qa_rank_math = '100';
 store.bt_qa_recent_code_x = '[]';
 const keys = E.backupKeys();
@@ -92,7 +93,7 @@ const regKeys = Object.keys(E.STORE_REG).map((n) => E.STORE_REG[n].k);
 const prefixes = ['bt_qa_rank_', 'bt_qa_recent_'];
 const known = regKeys.concat(['bt_qa_schema', 'bt_qa_']);
 const unknown = [];
-['../src/logic.js', '../src/wrongbook.js', '../src/engine_core.js', '../src/quiz-ui.js', '../src/learn-ui.js'].forEach((f) => {
+['../src/logic.js', '../src/wrongbook.js', '../src/engine_core.js', '../src/quiz-ui.js', '../src/learn-ui.js', '../src/exam-ui.js'].forEach((f) => {
   literals(f).forEach((k) => {
     if (known.indexOf(k) >= 0) return;
     if (prefixes.some((p) => k.indexOf(p) === 0)) return;

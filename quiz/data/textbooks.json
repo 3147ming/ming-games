@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "books": [
+    {
+      "isbn": "9787040444933",
+      "title": "数字电子技术基础（第六版）",
+      "author": "阎石",
+      "publisher": "高等教育出版社",
+      "subj": "de",
+      "chapters": [
+        { "no": 1, "title": "数制和码制", "lessons": ["d01"] },
+        { "no": 2, "title": "逻辑代数基础", "lessons": ["d02", "d03"] },
+        { "no": 3, "title": "门电路", "lessons": ["d04"] },
+        { "no": 4, "title": "组合逻辑电路", "lessons": ["d05", "d06"] },
+        { "no": 5, "title": "半导体存储电路", "lessons": ["d12"] },
+        { "no": 6, "title": "时序逻辑电路", "lessons": ["d07", "d08", "d09", "d10"] },
+        { "no": 7, "title": "脉冲波形的产生和整形电路", "lessons": ["d11"] },
+        { "no": 8, "title": "数-模和模-数转换", "lessons": ["d12"] }
+      ]
+    },
+    {
+      "isbn": "9787040380040",
+      "title": "电子技术基础 数字部分（第六版）",
+      "author": "康华光",
+      "publisher": "高等教育出版社",
+      "subj": "de",
+      "chapters": [
+        { "no": 1, "title": "数字逻辑概论", "lessons": ["d01"] },
+        { "no": 2, "title": "逻辑代数与硬件描述语言基础", "lessons": ["d02", "d03"] },
+        { "no": 3, "title": "逻辑门电路", "lessons": ["d04"] },
+        { "no": 4, "title": "组合逻辑电路", "lessons": ["d05", "d06"] },
+        { "no": 5, "title": "锁存器和触发器", "lessons": ["d07"] },
+        { "no": 6, "title": "时序逻辑电路", "lessons": ["d08", "d09", "d10"] },
+        { "no": 7, "title": "半导体存储器", "lessons": ["d12"] },
+        { "no": 8, "title": "CPLD 和 FPGA", "lessons": ["d06"] },
+        { "no": 9, "title": "脉冲波形的变换与产生", "lessons": ["d11"] },
+        { "no": 10, "title": "数模与模数转换器", "lessons": ["d12"] },
+        { "no": 11, "title": "数字系统设计基础", "lessons": ["d05", "d08"] }
+      ]
+    },
+    {
+      "isbn": "9787040425055",
+      "title": "模拟电子技术基础（第五版）",
+      "author": "童诗白、华成英",
+      "publisher": "高等教育出版社",
+      "subj": "circuit",
+      "chapters": [
+        { "no": 1, "title": "导言", "lessons": ["c01", "c02", "c03", "c04"] },
+        { "no": 2, "title": "常用半导体器件", "lessons": ["c08", "c09", "c10", "c11", "c14"] },
+        { "no": 3, "title": "基本放大电路", "lessons": ["c12", "c13", "c15"] },
+        { "no": 4, "title": "集成运算放大电路", "lessons": ["c16", "c17", "c18", "c19", "c20"] },
+        { "no": 5, "title": "放大电路的频率响应", "lessons": ["c26", "c27", "c28"] },
+        { "no": 6, "title": "放大电路中的反馈", "lessons": ["c21", "c22", "c23"] },
+        { "no": 7, "title": "信号的运算和处理", "lessons": ["c17", "c18", "c25", "c29", "c30"] },
+        { "no": 8, "title": "波形的发生和信号的变换", "lessons": ["c22", "c23", "c35", "c36"] },
+        { "no": 9, "title": "功率放大电路", "lessons": ["c24"] },
+        { "no": 10, "title": "直流电源", "lessons": ["c04", "c07"] },
+        { "no": 11, "title": "模拟电子电路读图", "lessons": ["c12", "c17", "c38"] }
+      ]
+    },
+    {
+      "isbn": "9787040196719",
+      "title": "电路（第五版）",
+      "author": "邱关源、罗先觉",
+      "publisher": "高等教育出版社",
+      "subj": "circuit",
+      "chapters": [
+        { "no": 1, "title": "电路模型和电路定律", "lessons": ["c01"] },
+        { "no": 2, "title": "电阻电路的等效变换", "lessons": ["c01", "c02"] },
+        { "no": 3, "title": "电阻电路的一般分析", "lessons": ["c01"] },
+        { "no": 4, "title": "电路定理", "lessons": ["c01"] },
+        { "no": 5, "title": "含运算放大器的电阻电路", "lessons": ["c17"] },
+        { "no": 6, "title": "储能元件", "lessons": ["c02", "c03"] },
+        { "no": 7, "title": "一阶电路和二阶电路的时域分析", "lessons": ["c03", "c05"] },
+        { "no": 8, "title": "相量法", "lessons": ["c05"] },
+        { "no": 9, "title": "正弦稳态电路的分析", "lessons": ["c05"] },
+        { "no": 10, "title": "含耦合电感的电路", "lessons": ["c07", "c42"] },
+        { "no": 11, "title": "电路频率响应", "lessons": ["c06", "c25", "c26"] },
+        { "no": 12, "title": "三相电路", "lessons": ["c05"] },
+        { "no": 13, "title": "非正弦周期电流电路和信号频谱", "lessons": ["c05"] },
+        { "no": 14, "title": "线性动态电路复频域分析", "lessons": ["c03", "c05"] },
+        { "no": 15, "title": "电路方程的矩阵形式", "lessons": ["c01"] },
+        { "no": 16, "title": "二端口网络", "lessons": ["c01"] },
+        { "no": 17, "title": "非线性电路", "lessons": ["c08", "c11"] },
+        { "no": 18, "title": "均匀传输线", "lessons": ["c43"] }
+      ]
+    },
+    {
+      "isbn": "9787302481447",
+      "title": "C程序设计（第五版）",
+      "author": "谭浩强",
+      "publisher": "清华大学出版社",
+      "subj": "code",
+      "chapters": [
+        { "no": 1, "title": "程序设计和C语言", "lessons": ["t01", "c1"] },
+        { "no": 2, "title": "算法——程序的灵魂", "lessons": ["t07"] },
+        { "no": 3, "title": "最简单的C程序设计——顺序程序设计", "lessons": ["c1"] },
+        { "no": 4, "title": "选择结构程序设计", "lessons": ["t03", "c1"] },
+        { "no": 5, "title": "循环结构程序设计", "lessons": ["t03", "c1"] },
+        { "no": 6, "title": "利用数组处理批量数据", "lessons": ["c2", "t05"] },
+        { "no": 7, "title": "用函数实现模块化程序设计", "lessons": ["c4", "t04"] },
+        { "no": 8, "title": "善于利用指针", "lessons": ["c3", "c4"] },
+        { "no": 9, "title": "用户自己建立数据类型", "lessons": ["c4"] },
+        { "no": 10, "title": "对文件的输入输出", "lessons": ["t09"] }
+      ]
+    },
+    {
+      "isbn": "9787040471700",
+      "title": "Python语言程序设计基础（第2版）",
+      "author": "嵩天、礼欣、黄天羽",
+      "publisher": "高等教育出版社",
+      "subj": "code",
+      "chapters": [
+        { "no": 1, "title": "程序设计基本方法", "lessons": ["t01"] },
+        { "no": 2, "title": "Python程序实例解析", "lessons": ["py1", "t01"] },
+        { "no": 3, "title": "基本数据类型", "lessons": ["t02", "py1"] },
+        { "no": 4, "title": "程序的控制结构", "lessons": ["t03", "py1"] },
+        { "no": 5, "title": "函数和代码复用", "lessons": ["t04", "py3"] },
+        { "no": 6, "title": "组合数据类型", "lessons": ["t05", "py2"] },
+        { "no": 7, "title": "文件和数据格式化", "lessons": ["t09"] },
+        { "no": 8, "title": "程序设计方法论", "lessons": ["t07"] }
+      ]
+    }
+  ]
+}

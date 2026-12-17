@@ -18,7 +18,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
     // 只配免费通道：Key 留空
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://text.pollinations.ai/openai',key:'',model:'openai',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://text.pollinations.ai/openai',key:'',model:'openai-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
 
@@ -43,7 +43,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     ck('设置回显免费 AI 服务商', pid === 'free', 'pid=' + pid);
     await s.eval(`(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('测试连接')>=0;})[0];b.click();return 1;})()`);
     let testMsg = '';
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 40; i++) {
       await sleep(1000);
       testMsg = await s.eval(`(function(){var hs=[].slice.call(document.querySelectorAll('#curOverlay .hint'));return hs.length?hs[hs.length-1].textContent:'';})()`);
       if (/连接成功|失败/.test(testMsg)) break;
