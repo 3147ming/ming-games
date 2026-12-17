@@ -149,7 +149,7 @@ function trendDays(n){
 }
 
 /* ---------- 书架 ---------- */
-function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;}
+function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;var _ac=document.getElementById('acct');if(_ac)_ac.hidden=true;}
 
 function stdCount(key){return (POOLS[key]&&POOLS[key].length)?POOLS[key].length:0;}
 /* C4：本分类「真能出多少题」= 人工题 + 过校验的 AI 补充题（按题干去重）。
@@ -4466,7 +4466,8 @@ var STORE_REG={
   examSrs:    {k:'bt_qa_exam_srs',    t:'obj', d:{}, b:1},
   examSprint: {k:'bt_qa_exam_sprint', t:'obj', d:{}, b:1},
   examCards:  {k:'bt_qa_exam_cards',  t:'obj', d:{}, b:1},
-  examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0}
+  examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0},
+  acct:       {k:'bt_qa_acct',        t:'any', d:null,b:0}  /* 账号登录态（token 不进备份） */
 };
 /* 带前缀的动态键（每个科目 / 自定义分类各一条），备份时整族收进去 */
 var STORE_PREFIX_BACKUP=['bt_qa_rank_','bt_qa_recent_','bt_qa_recent_auto_','bt_qa_recent_code_'];
@@ -4678,6 +4679,7 @@ function init(){
   $('musicBtn').onclick=function(){openMusic();};
   $('settingsBtn').onclick=function(){openSettings();};
   var _exBtn=$('examBtn');if(_exBtn)_exBtn.onclick=function(){if(window.ExamUI)window.ExamUI.goto('home');};
+  var _acBtn=$('acctBtn');if(_acBtn)_acBtn.onclick=function(){if(window.AccountUI)window.AccountUI.open();};
   /* P2-A4：键盘 1-4 选选项、输入框 Enter 提交。
      只在答题界面生效：书架/浮层/结算页按数字键无副作用；手写题（textarea）里 Enter 是换行，不提交。 */
   document.addEventListener('keydown',function(e){
@@ -4764,7 +4766,9 @@ function registerSW(){
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge};
-window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView};
+window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
+  snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
+  writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
 window.QAAskAI=function(prompt,cb){
   var cfg=loadAICfg();
   if(!cfg||!cfg.url||(!cfg.key&&!isFreeAI(cfg.url))){cb(null);return;}

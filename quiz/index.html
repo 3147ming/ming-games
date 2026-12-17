@@ -42,7 +42,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 @supports ((backdrop-filter:blur(12px)) or (-webkit-backdrop-filter:blur(12px))){
   #topbar{background:rgba(255,255,255,.82);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 }
-#topbar .title{font-weight:800;font-size:17px;letter-spacing:.3px}
+#topbar .title{font-weight:800;font-size:17px;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}
 #topbar .title small{display:block;font-weight:600;color:var(--sub);font-size:10.5px;letter-spacing:.6px;margin-top:1px}
 #topbar .spacer{flex:1}
 #topbar .icobtn{width:38px;height:38px;border:none;border-radius:12px;background:#f2edff;
@@ -562,6 +562,22 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   #exam .ex-print-only{display:block!important;color:#000;background:#fff;padding:0}
   .ex-print-only{page-break-after:always}}
 
+
+/* ===== 账号与同步 ===== */
+.ac-wrap{max-width:520px;margin:0 auto;padding:18px 14px 40px}
+.ac-title{font-size:20px;font-weight:700;margin:2px 0 12px}
+.ac-wrap input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:11px 12px;border:1px solid #d8d2ea;border-radius:10px;font-size:15px;background:#fff;color:#2a2540}
+.ac-btn{display:block;width:100%;box-sizing:border-box;padding:12px 14px;border:0;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;background:#6c4bd8;color:#fff;margin-top:8px}
+.ac-btn.gold{background:#f5b301;color:#3a2a00}
+.ac-btn.ghost{background:#fff;color:#4a4168;border:1px solid #d8d2ea}
+.ac-rcode{font-size:26px;letter-spacing:2px;font-weight:800;text-align:center;padding:14px 8px;background:#f3eefe;border-radius:12px;font-family:ui-monospace,Consolas,monospace;color:#4b2fb0}
+.ac-info{font-size:13px;color:#6b6382;line-height:1.6;margin:10px 0}
+.ac-hint{font-size:12px;color:#8a83a0;line-height:1.6;margin-top:14px}
+.ac-user{font-size:18px;font-weight:800;margin:4px 0 6px}
+.ac-cloud{font-size:13px;color:#4a4168;margin-bottom:10px}
+#acctBtn.on{position:relative}
+#acctBtn.on::after{content:'';position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:#2fb36d}
+
 /* mg-detail:end */
 
 </style>
@@ -574,6 +590,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <button class="icobtn" id="learnBtn" title="学习中心" aria-label="学习中心">📖</button>
   <button class="icobtn" id="statsBtn" title="统计" aria-label="统计">📊</button>
   <button class="icobtn" id="examBtn" title="考试模式" aria-label="考试模式">📝</button>
+  <button class="icobtn" id="acctBtn" title="账号" aria-label="账号">👤</button>
   <button class="icobtn" id="musicBtn" title="背景音乐" aria-label="背景音乐">🎵</button>
   <button class="icobtn" id="settingsBtn" title="设置" aria-label="设置">⚙️</button>
 </header>
@@ -582,6 +599,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <section id="stage" class="view" hidden></section>
   <section id="learn" class="view" hidden></section>
   <section id="exam" class="view" hidden></section>
+  <section id="acct" class="view" hidden></section>
 </main>
 <div id="overlayRoot"></div>
 <script>
@@ -2175,7 +2193,7 @@ function trendDays(n){
 }
 
 /* ---------- 书架 ---------- */
-function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;}
+function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;var _ac=document.getElementById('acct');if(_ac)_ac.hidden=true;}
 
 function stdCount(key){return (POOLS[key]&&POOLS[key].length)?POOLS[key].length:0;}
 /* C4：本分类「真能出多少题」= 人工题 + 过校验的 AI 补充题（按题干去重）。
@@ -6492,7 +6510,8 @@ var STORE_REG={
   examSrs:    {k:'bt_qa_exam_srs',    t:'obj', d:{}, b:1},
   examSprint: {k:'bt_qa_exam_sprint', t:'obj', d:{}, b:1},
   examCards:  {k:'bt_qa_exam_cards',  t:'obj', d:{}, b:1},
-  examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0}
+  examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0},
+  acct:       {k:'bt_qa_acct',        t:'any', d:null,b:0}  /* 账号登录态（token 不进备份） */
 };
 /* 带前缀的动态键（每个科目 / 自定义分类各一条），备份时整族收进去 */
 var STORE_PREFIX_BACKUP=['bt_qa_rank_','bt_qa_recent_','bt_qa_recent_auto_','bt_qa_recent_code_'];
@@ -6704,6 +6723,7 @@ function init(){
   $('musicBtn').onclick=function(){openMusic();};
   $('settingsBtn').onclick=function(){openSettings();};
   var _exBtn=$('examBtn');if(_exBtn)_exBtn.onclick=function(){if(window.ExamUI)window.ExamUI.goto('home');};
+  var _acBtn=$('acctBtn');if(_acBtn)_acBtn.onclick=function(){if(window.AccountUI)window.AccountUI.open();};
   /* P2-A4：键盘 1-4 选选项、输入框 Enter 提交。
      只在答题界面生效：书架/浮层/结算页按数字键无副作用；手写题（textarea）里 Enter 是换行，不提交。 */
   document.addEventListener('keydown',function(e){
@@ -6790,7 +6810,9 @@ function registerSW(){
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge};
-window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView};
+window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
+  snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
+  writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
 window.QAAskAI=function(prompt,cb){
   var cfg=loadAICfg();
   if(!cfg||!cfg.url||(!cfg.key&&!isFreeAI(cfg.url))){cb(null);return;}
@@ -6850,10 +6872,11 @@ var COURSE_DATA={"circuit":{"id":"circuit","name":"电路与模拟电子技术",
 
     /* ---------- 三视图互斥：学习中心 / 书架 / 答题台 ---------- */
     function showLearn() {
-        var sh = $('shelf'), st = $('stage'), ln = $('learn'), ex = $('exam');
+        var sh = $('shelf'), st = $('stage'), ln = $('learn'), ex = $('exam'), ac = $('acct');
         if (sh) { sh.hidden = true; }
         if (st) { st.hidden = true; }
         if (ex) { ex.hidden = true; }
+        if (ac) { ac.hidden = true; }
         if (ln) { ln.hidden = false; }
         learnEl = ln;
     }
@@ -7753,6 +7776,7 @@ var EXAM_TEXTBOOKS={"version":1,"books":[{"isbn":"9787040444933","title":"数字
         if (!examEl) { return false; }
         var sh = $('shelf'), st = $('stage'), ln = $('learn');
         if (sh) { sh.hidden = true; } if (st) { st.hidden = true; } if (ln) { ln.hidden = true; }
+        var ac = $('acct'); if (ac) { ac.hidden = true; }
         examEl.hidden = false; return true;
     }
     function backShelf() {
@@ -8548,6 +8572,286 @@ var EXAM_TEXTBOOKS={"version":1,"books":[{"isbn":"9787040444933","title":"数字
         buildPaper: buildPaper, wrongReset: wrongReset, reset: reset, todayTasks: todayTasks,
         ocrImage: ocrImage, exportPaper: exportPaper, getState: getState
     };
+})();
+
+;
+/* ===== 知识问答 · 账号系统纯逻辑（UMD：浏览器挂 AccountCore，Node 可 require 单测） ===== */
+(function (root, factory) {
+    var api = factory();
+    if (typeof module === 'object' && module && module.exports) { module.exports = api; }
+    if (root) { root.AccountCore = api; }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+    'use strict';
+    var ERR = {
+        BAD_USER: '用户名需为 3-20 位字母、数字或下划线',
+        BAD_PWD: '密码需为 6-64 位',
+        USER_TAKEN: '该用户名已被注册',
+        BAD_CRED: '用户名或密码错误',
+        BAD_CODE: '找回码不正确',
+        UNAUTH: '登录已过期，请重新登录',
+        NO_DATA: '云端还没有备份',
+        CONFLICT: '云端已被其他设备更新，请先选择覆盖方向',
+        TOO_BIG: '数据超过 2MB 上限',
+        NO_DB: '云同步暂未开通（服务端未配置数据库）',
+        NO_API: '云同步暂未开通（接口不可达）',
+        NET: '网络错误，请稍后重试',
+        BAD_REQ: '请求无效',
+        SERVER: '服务端开小差了，请稍后重试'
+    };
+    function validUser(u) { return /^[A-Za-z0-9_]{3,20}$/.test(String(u == null ? '' : u)); }
+    function validPwd(p) { return typeof p === 'string' && p.length >= 6 && p.length <= 64; }
+    function normRecovery(s) { return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+    function fmtRecovery(code) {
+        var c = normRecovery(code);
+        return c.length <= 4 ? c : (c.slice(0, 4) + '-' + c.slice(4, 8) + (c.length > 8 ? '-' + c.slice(8, 12) : ''));
+    }
+    function fmtTime(ts) {
+        if (ts == null || ts === '') { return '—'; }
+        var n = Number(ts);
+        if (!isFinite(n)) { return '—'; }
+        var d = new Date(n);
+        function z(x) { return (x < 10 ? '0' : '') + x; }
+        return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+    }
+    function errText(code) { return ERR[code] || ('出错：' + code); }
+    return { validUser: validUser, validPwd: validPwd, normRecovery: normRecovery, fmtRecovery: fmtRecovery, fmtTime: fmtTime, errText: errText };
+});
+
+;
+/* ===== 知识问答 · 账号系统 UI（注册/登录/找回/云同步面板） ===== */
+(function () {
+    'use strict';
+    if (!window.AccountCore) { return; }
+    var AC = window.AccountCore;
+    var ACCT_API = window.ACCT_API_BASE || '/quiz/api';
+    var CK = 'bt_qa_acct';
+    var pendingRecovery = null;
+    var $ = function (id) { return document.getElementById(id); };
+    function toast(msg) { if (window.QAUI && window.QAUI.toast) { window.QAUI.toast(msg); } else { try { console.log(msg); } catch (e) {} } }
+    function load() {
+        try { var v = JSON.parse(S.getItem(CK) || 'null'); return (v && typeof v === 'object') ? v : null; }
+        catch (e) { return null; }
+    }
+    function save(obj) { try { S.setItem(CK, JSON.stringify(obj)); } catch (e) {} }
+    function clear() {
+        try { S.removeItem(CK); } catch (e) {}
+        var b = $('acctBtn'); if (b) { b.classList.remove('on'); b.title = '账号'; }
+    }
+    function isLoggedIn() { var v = load(); return !!(v && v.u && v.token); }
+    function updateAcctBtn() {
+        var b = $('acctBtn'); if (!b) { return; }
+        var v = load();
+        if (v && v.u && v.token) { if (b.className.indexOf('on') < 0) { b.className += ' on'; } b.title = '账号：' + v.u; }
+        else { b.classList.remove('on'); b.title = '账号'; }
+    }
+    function api(method, path, body, opts) {
+        opts = opts || {};
+        var token = null; var v = load(); if (v) { token = v.token; }
+        var headers = { 'content-type': 'application/json' };
+        if (token) { headers.Authorization = 'Bearer ' + token; }
+        var controller = new AbortController();
+        var timer = setTimeout(function () { try { controller.abort(); } catch (e) {} }, opts.timeout || 10000);
+        var init = { method: method, headers: headers, signal: controller.signal };
+        if (body !== undefined) { init.body = JSON.stringify(body); }
+        return fetch(ACCT_API + path, init).then(function (res) {
+            clearTimeout(timer);
+            var ct = res.headers.get('content-type') || '';
+            if (ct.indexOf('json') < 0) { return { ok: false, err: 'NO_API' }; }
+            return res.json().then(function (j) {
+                if (res.status === 401 && j && j.err === 'UNAUTH') { clear(); if (viewRoot) { render(); } }
+                return j;
+            }).catch(function () { return { ok: false, err: 'NO_API' }; });
+        }).catch(function () { clearTimeout(timer); return { ok: false, err: 'NET' }; });
+    }
+    function register(u, p) {
+        return api('POST', '/reg', { u: u, p: p }).then(function (res) {
+            if (res && res.ok) { save({ u: res.u, token: res.token, rev: null }); updateAcctBtn(); }
+            return res;
+        });
+    }
+    function login(u, p) {
+        return api('POST', '/login', { u: u, p: p }).then(function (res) {
+            if (res && res.ok) { save({ u: res.u, token: res.token, rev: null }); updateAcctBtn(); }
+            return res;
+        });
+    }
+    function logout() {
+        return api('POST', '/logout').then(function () { clear(); updateAcctBtn(); return { ok: true }; })
+            .catch(function () { clear(); updateAcctBtn(); return { ok: true }; });
+    }
+    function me() {
+        return api('GET', '/me').then(function (res) { if (res && res.err === 'UNAUTH') { clear(); } return res; });
+    }
+    function recover(u, code, p) {
+        return api('POST', '/recover', { u: u, code: code, p: p }).then(function (res) {
+            if (res && res.ok) { save({ u: res.u, token: res.token, rev: null }); updateAcctBtn(); }
+            return res;
+        });
+    }
+    function syncInfo() {
+        return api('GET', '/sync').then(function (res) {
+            if (res && res.ok) { return { ok: true, exists: true, rev: res.rev, updatedAt: res.updatedAt }; }
+            if (res && res.err === 'NO_DATA') { return { ok: true, exists: false, rev: 0, updatedAt: 0 }; }
+            return { ok: false, err: res && res.err };
+        });
+    }
+    function push(baseRev, force) {
+        var snap = (window.QAUI && window.QAUI.snapshot) ? window.QAUI.snapshot() : { app: 'ming-quiz', v: 1, values: {} };
+        return api('PUT', '/sync', { baseRev: baseRev, force: !!force, data: snap }).then(function (res) {
+            if (res && res.ok) { var v = load(); if (v) { v.rev = res.rev; save(v); } }
+            return res;
+        });
+    }
+    function pull(apply) {
+        if (apply === undefined) { apply = true; }
+        return api('GET', '/sync').then(function (res) {
+            if (!res || !res.ok) { return { ok: false, err: res && res.err }; }
+            if (!res.data || typeof res.data !== 'object' || !res.data.values || typeof res.data.values !== 'object') {
+                return { ok: false, err: 'BAD_REQ' };
+            }
+            var written = (window.QAUI && window.QAUI.writeValues) ? window.QAUI.writeValues(res.data.values) : { n: 0, bad: 0 };
+            var v = load(); if (v) { v.rev = res.rev; save(v); }
+            if (apply) { setTimeout(function () { try { location.reload(); } catch (e) {} }, 100); }
+            return { ok: true, n: written.n, rev: res.rev, updatedAt: res.updatedAt };
+        });
+    }
+
+    var viewRoot = null;
+    function render(view) {
+        var logged = isLoggedIn();
+        if (!view) { view = logged ? 'panel' : 'home'; }
+        var acct = $('acct'); if (!acct) { return; }
+        clearNode(acct);
+        viewRoot = h('div', 'ac-wrap ac-' + view);
+        acct.appendChild(viewRoot);
+        var title = h('div', 'ac-title');
+        function field(id, placeholder, type) {
+            var input = h('input'); input.id = id; input.placeholder = placeholder || '';
+            if (type) { input.type = type; } return input;
+        }
+        function button(label, cls, fn) {
+            var b = h('button', 'ac-btn ' + (cls || '')); b.textContent = label; b.type = 'button'; b.onclick = fn; return b;
+        }
+        function go(next) { return function () { render(next); }; }
+        function backHome() { render(isLoggedIn() ? 'panel' : 'home'); }
+
+        if (view === 'home') {
+            title.textContent = '👤 账号与同步'; viewRoot.appendChild(title);
+            viewRoot.appendChild(h('div', 'ac-info', '登录后可在多台设备同步学习进度、考试记录、错题与卡片。账号只保存用户名与密码哈希，不收集邮箱、手机号。'));
+            viewRoot.appendChild(button('登录', 'ac-go-login', go('login')));
+            viewRoot.appendChild(button('注册新账号', 'gold ac-go-reg', go('reg')));
+            viewRoot.appendChild(button('忘记密码 / 用找回码重置', 'ghost ac-go-recover', go('recover')));
+            viewRoot.appendChild(button('◀ 返回书架', 'ghost ac-back', close));
+        } else if (view === 'login') {
+            title.textContent = '登录'; viewRoot.appendChild(title);
+            viewRoot.appendChild(field('acU', '用户名', 'text')).setAttribute('autocomplete', 'username');
+            viewRoot.appendChild(field('acP', '密码', 'password')).setAttribute('autocomplete', 'current-password');
+            viewRoot.appendChild(button('登录', 'ac-do-login', function () {
+                var u = ($('acU') || {}).value, p = ($('acP') || {}).value;
+                login(u, p).then(function (res) { if (res.ok) { toast('✅ 已登录 ' + res.u); render(); } else { toast(AC.errText(res.err)); } });
+            }));
+            viewRoot.appendChild(button('返回', 'ghost ac-go-home', go('home')));
+        } else if (view === 'reg') {
+            title.textContent = '注册新账号'; viewRoot.appendChild(title);
+            viewRoot.appendChild(field('acU', '用户名', 'text'));
+            viewRoot.appendChild(field('acP', '密码', 'password'));
+            viewRoot.appendChild(field('acP2', '确认密码', 'password'));
+            viewRoot.appendChild(button('注册', 'gold ac-do-reg', function () {
+                var u = ($('acU') || {}).value, p = ($('acP') || {}).value, p2 = ($('acP2') || {}).value;
+                if (!AC.validUser(u)) { toast(AC.errText('BAD_USER')); return; }
+                if (!AC.validPwd(p)) { toast(AC.errText('BAD_PWD')); return; }
+                if (p !== p2) { toast('两次输入的密码不一致'); return; }
+                register(u, p).then(function (res) { if (res.ok) { pendingRecovery = res.recoveryCode; render('recovery'); } else { toast(AC.errText(res.err)); } });
+            }));
+            viewRoot.appendChild(button('返回', 'ghost ac-go-home', go('home')));
+        } else if (view === 'recovery') {
+            title.textContent = '🔑 请保存找回码'; viewRoot.appendChild(title);
+            viewRoot.appendChild(h('div', 'ac-rcode', AC.fmtRecovery(pendingRecovery || ''))).id = 'acRCode';
+            viewRoot.appendChild(h('div', 'ac-info', '找回码只显示这一次。忘记密码时凭它重置，请立即抄下或截图保存。'));
+            viewRoot.appendChild(button('📋 复制找回码', 'ac-copy', function () {
+                var code = pendingRecovery || '';
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(code).then(function () { toast('已复制'); }).catch(function () { toast('复制失败，请手动抄写'); });
+                } else { toast('复制失败，请手动抄写'); }
+            }));
+            viewRoot.appendChild(button('✅ 我已保存，上传本机数据', 'gold ac-after-reg', function () {
+                push(0, true).then(function (res) { if (res.ok) { toast('☁ 已上传本机数据'); } render(); });
+            }));
+            viewRoot.appendChild(button('稍后再说', 'ghost ac-after-reg2', function () { render(); }));
+        } else if (view === 'recover') {
+            title.textContent = '找回密码'; viewRoot.appendChild(title);
+            viewRoot.appendChild(field('acU', '用户名', 'text'));
+            viewRoot.appendChild(field('acCode', '找回码 XXXX-XXXX-XXXX', 'text'));
+            viewRoot.appendChild(field('acP', '新密码', 'password'));
+            viewRoot.appendChild(button('重置密码', 'gold ac-do-recover', function () {
+                var u = ($('acU') || {}).value, code = AC.normRecovery(($('acCode') || {}).value), p = ($('acP') || {}).value;
+                if (!AC.validPwd(p)) { toast(AC.errText('BAD_PWD')); return; }
+                recover(u, code, p).then(function (res) { if (res.ok) { pendingRecovery = res.recoveryCode; render('recovery'); } else { toast(AC.errText(res.err)); } });
+            }));
+            viewRoot.appendChild(button('返回', 'ghost ac-go-home', go('home')));
+        } else {
+            var v = load();
+            title.textContent = '账号与同步'; viewRoot.appendChild(title);
+            viewRoot.appendChild(h('div', 'ac-user', '👤 ' + (v && v.u)));
+            viewRoot.appendChild(h('div', 'ac-cloud', '云端：…')).id = 'acCloud';
+            viewRoot.appendChild(button('🔄 刷新云端状态', 'ac-refresh', function () { fillCloud(); }));
+            viewRoot.appendChild(button('⬆ 上传本机覆盖云端', 'ac-push', function () {
+                if (!window.confirm('将用本机数据覆盖云端备份，继续？')) { return; }
+                var cur = load(); push(cur && cur.rev ? cur.rev : 0, true).then(function (res) {
+                    if (res.ok) { toast('☁ 已上传（第 ' + res.rev + ' 版）'); fillCloud(); } else { toast(AC.errText(res.err)); }
+                });
+            }));
+            viewRoot.appendChild(button('⬇ 下载云端覆盖本机', 'ac-pull', function () {
+                syncInfo().then(function (info) {
+                    if (!info.ok) { toast(AC.errText(info.err)); return; }
+                    if (!info.exists) { toast(AC.errText('NO_DATA')); return; }
+                    if (!window.confirm('将用云端备份覆盖本机全部学习数据并刷新页面，继续？')) { return; }
+                    pull(true);
+                });
+            }));
+            viewRoot.appendChild(button('🚪 退出登录', 'ghost ac-logout', function () {
+                logout().then(function () { toast('已退出登录'); render(); });
+            }));
+            viewRoot.appendChild(button('◀ 返回书架', 'ghost ac-back', close));
+            viewRoot.appendChild(h('div', 'ac-hint', '同步内容 = 备份清单里的全部学习数据（成绩、薄弱题、学习进度、考试记录、错题、卡片等）；不包含 AI Key、本机音乐、登录凭据本身，也不包含进行中的考试快照。'));
+            fillCloud();
+        }
+        updateAcctBtn();
+        return viewRoot;
+    }
+    function fillCloud() {
+        var el = $('acCloud'); if (!el) { return; }
+        el.textContent = '云端：…';
+        syncInfo().then(function (info) {
+            var el2 = $('acCloud'); if (!el2) { return; }
+            if (info.ok && info.exists) { el2.textContent = '云端：' + AC.fmtTime(info.updatedAt) + ' · 第 ' + info.rev + ' 版'; }
+            else if (info.ok) { el2.textContent = '云端：尚无备份'; }
+            else { el2.textContent = '云端：' + AC.errText(info.err); }
+        });
+    }
+    function open() {
+        ['shelf', 'stage', 'learn', 'exam'].forEach(function (id) { var e = $(id); if (e) { e.hidden = true; } });
+        var acct = $('acct'); if (!acct) { return; }
+        acct.hidden = false; render();
+    }
+    function close() {
+        if (window.QAUI && window.QAUI.showView) { window.QAUI.showView('shelf'); }
+        else {
+            var acct = $('acct'); if (acct) { acct.hidden = true; }
+            var shelf = $('shelf'); if (shelf) { shelf.hidden = false; }
+        }
+    }
+    function state() {
+        var v = load();
+        return { u: v ? v.u : null, loggedIn: isLoggedIn(), rev: v ? v.rev : null, api: ACCT_API };
+    }
+
+    window.AccountUI = {
+        open: open, close: close, state: state, isLoggedIn: isLoggedIn,
+        register: register, login: login, logout: logout, me: me, recover: recover,
+        syncInfo: syncInfo, push: push, pull: pull
+    };
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', updateAcctBtn); } else { updateAcctBtn(); }
 })();
 
 </script>

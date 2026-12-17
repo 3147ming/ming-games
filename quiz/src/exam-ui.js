@@ -61,6 +61,7 @@
         if (!examEl) { return false; }
         var sh = $('shelf'), st = $('stage'), ln = $('learn');
         if (sh) { sh.hidden = true; } if (st) { st.hidden = true; } if (ln) { ln.hidden = true; }
+        var ac = $('acct'); if (ac) { ac.hidden = true; }
         examEl.hidden = false; return true;
     }
     function backShelf() {

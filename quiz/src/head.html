@@ -42,7 +42,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 @supports ((backdrop-filter:blur(12px)) or (-webkit-backdrop-filter:blur(12px))){
   #topbar{background:rgba(255,255,255,.82);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 }
-#topbar .title{font-weight:800;font-size:17px;letter-spacing:.3px}
+#topbar .title{font-weight:800;font-size:17px;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}
 #topbar .title small{display:block;font-weight:600;color:var(--sub);font-size:10.5px;letter-spacing:.6px;margin-top:1px}
 #topbar .spacer{flex:1}
 #topbar .icobtn{width:38px;height:38px;border:none;border-radius:12px;background:#f2edff;
@@ -562,6 +562,22 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   #exam .ex-print-only{display:block!important;color:#000;background:#fff;padding:0}
   .ex-print-only{page-break-after:always}}
 
+
+/* ===== 账号与同步 ===== */
+.ac-wrap{max-width:520px;margin:0 auto;padding:18px 14px 40px}
+.ac-title{font-size:20px;font-weight:700;margin:2px 0 12px}
+.ac-wrap input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:11px 12px;border:1px solid #d8d2ea;border-radius:10px;font-size:15px;background:#fff;color:#2a2540}
+.ac-btn{display:block;width:100%;box-sizing:border-box;padding:12px 14px;border:0;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;background:#6c4bd8;color:#fff;margin-top:8px}
+.ac-btn.gold{background:#f5b301;color:#3a2a00}
+.ac-btn.ghost{background:#fff;color:#4a4168;border:1px solid #d8d2ea}
+.ac-rcode{font-size:26px;letter-spacing:2px;font-weight:800;text-align:center;padding:14px 8px;background:#f3eefe;border-radius:12px;font-family:ui-monospace,Consolas,monospace;color:#4b2fb0}
+.ac-info{font-size:13px;color:#6b6382;line-height:1.6;margin:10px 0}
+.ac-hint{font-size:12px;color:#8a83a0;line-height:1.6;margin-top:14px}
+.ac-user{font-size:18px;font-weight:800;margin:4px 0 6px}
+.ac-cloud{font-size:13px;color:#4a4168;margin-bottom:10px}
+#acctBtn.on{position:relative}
+#acctBtn.on::after{content:'';position:absolute;right:5px;top:5px;width:8px;height:8px;border-radius:50%;background:#2fb36d}
+
 /* mg-detail:end */
 
 </style>
@@ -574,6 +590,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <button class="icobtn" id="learnBtn" title="学习中心" aria-label="学习中心">📖</button>
   <button class="icobtn" id="statsBtn" title="统计" aria-label="统计">📊</button>
   <button class="icobtn" id="examBtn" title="考试模式" aria-label="考试模式">📝</button>
+  <button class="icobtn" id="acctBtn" title="账号" aria-label="账号">👤</button>
   <button class="icobtn" id="musicBtn" title="背景音乐" aria-label="背景音乐">🎵</button>
   <button class="icobtn" id="settingsBtn" title="设置" aria-label="设置">⚙️</button>
 </header>
@@ -582,6 +599,7 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
   <section id="stage" class="view" hidden></section>
   <section id="learn" class="view" hidden></section>
   <section id="exam" class="view" hidden></section>
+  <section id="acct" class="view" hidden></section>
 </main>
 <div id="overlayRoot"></div>
 <script>

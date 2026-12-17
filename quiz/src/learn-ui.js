@@ -42,10 +42,11 @@
 
     /* ---------- 三视图互斥：学习中心 / 书架 / 答题台 ---------- */
     function showLearn() {
-        var sh = $('shelf'), st = $('stage'), ln = $('learn'), ex = $('exam');
+        var sh = $('shelf'), st = $('stage'), ln = $('learn'), ex = $('exam'), ac = $('acct');
         if (sh) { sh.hidden = true; }
         if (st) { st.hidden = true; }
         if (ex) { ex.hidden = true; }
+        if (ac) { ac.hidden = true; }
         if (ln) { ln.hidden = false; }
         learnEl = ln;
     }

@@ -74,6 +74,7 @@ ok(bk.indexOf('bt_qa_schema') >= 0, '备份包含 schema 版本键');
   .forEach((k) => ok(bk.indexOf(k) >= 0, '备份包含 ' + k));
 ok(bk.indexOf('bt_qa_music') < 0, '不备份音乐索引（b:0）');
 ok(bk.indexOf('bt_qa_exam_live') < 0, '不备份进行中的考试快照（b:0）');
+ok(bk.indexOf('bt_qa_acct') < 0, '不备份账号登录态（b:0）');
 store.bt_qa_rank_math = '100';
 store.bt_qa_recent_code_x = '[]';
 const keys = E.backupKeys();
@@ -93,7 +94,7 @@ const regKeys = Object.keys(E.STORE_REG).map((n) => E.STORE_REG[n].k);
 const prefixes = ['bt_qa_rank_', 'bt_qa_recent_'];
 const known = regKeys.concat(['bt_qa_schema', 'bt_qa_']);
 const unknown = [];
-['../src/logic.js', '../src/wrongbook.js', '../src/engine_core.js', '../src/quiz-ui.js', '../src/learn-ui.js', '../src/exam-ui.js'].forEach((f) => {
+['../src/logic.js', '../src/wrongbook.js', '../src/engine_core.js', '../src/quiz-ui.js', '../src/learn-ui.js', '../src/exam-ui.js', '../src/account-ui.js'].forEach((f) => {
   literals(f).forEach((k) => {
     if (known.indexOf(k) >= 0) return;
     if (prefixes.some((p) => k.indexOf(p) === 0)) return;
