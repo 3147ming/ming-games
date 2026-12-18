@@ -1,4 +1,4 @@
-/* 一次性探针：免费 AI 通道端到端打真实 Pollinations（无桩） */
+/* 一次性探针：免费 AI 通道端到端走本地 mock（/quiz/api/ai + fakeAI） */
 const { spawn } = require('child_process');
 const path = require('path');
 const { Session, sleep } = require('./cdp.cjs');
@@ -10,7 +10,7 @@ const pass = [], fail = [];
 function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
 
 (async () => {
-  const srv = USE_LOCAL ? spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' }) : null;
+  const srv = USE_LOCAL ? spawn(process.execPath, [path.join(__dirname, 'mock_api.cjs'), String(PORT)], { stdio: 'ignore' }) : null;
   if (USE_LOCAL) await sleep(700);
   const s = new Session({ width: 414, height: 896, port: 9359 });
   try {
@@ -18,7 +18,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
     // 只配免费通道：Key 留空
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://text.pollinations.ai/openai',key:'',model:'openai-fast',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
 

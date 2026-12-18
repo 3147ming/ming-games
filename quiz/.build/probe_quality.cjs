@@ -123,7 +123,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     ck('AI 通道返回题目可预览入库', aiRows === 10, 'rows=' + aiRows);
 
     // ---------- D. 免费通道（Pollinations）：15 道 + reasoning_effort=low ----------
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://text.pollinations.ai/openai',key:'',model:'openai',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
     await s.eval(`(function(){
@@ -156,7 +156,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     ck('免费 AI 通道返回题目可预览入库', freeRows === 10, 'rows=' + freeRows);
 
     // ---------- E. 模型输出被截断时，打捞出已完整的题目 ----------
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://text.pollinations.ai/openai',key:'',model:'openai',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
     await s.eval(`(function(){

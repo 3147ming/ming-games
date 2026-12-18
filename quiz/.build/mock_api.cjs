@@ -65,6 +65,21 @@ function fakeD1Create() {
   return db;
 }
 
+function fakeAICreate() {
+  return {
+    async run(model, input) {
+      const msgs = (input && input.messages) || [];
+      const last = String((msgs[msgs.length - 1] || {}).content || '');
+      if (/连接成功/.test(last)) return { response: '连接成功', usage: { total_tokens: 8 } };
+      const rows = [];
+      for (let i = 1; i <= 12; i++) {
+        rows.push({ q: '【模拟】第 ' + i + ' 道测试题？', a: 'A', opts: ['A', 'B', 'C', 'D'], exp: '模拟解析', src: '模拟' });
+      }
+      return { response: JSON.stringify(rows), usage: { total_tokens: 320 } };
+    }
+  };
+}
+
 let backendPromise = null;
 function loadBackend() {
   if (backendPromise) return backendPromise;
@@ -88,6 +103,7 @@ function contentTypeOf(file) {
 function start(port) {
   return new Promise((resolve) => {
     const fakeD1 = fakeD1Create();
+    const fakeAI = fakeAICreate();
     const server = http.createServer(async (req, res) => {
       try {
         const url = new URL(req.url, 'http://127.0.0.1:' + port);
@@ -105,7 +121,7 @@ function start(port) {
               headers: headers,
               body: (req.method === 'GET' || req.method === 'HEAD') ? undefined : raw
             });
-            const out = await mod.onRequest({ request: proxyReq, env: { DB: fakeD1 } });
+            const out = await mod.onRequest({ request: proxyReq, env: { DB: fakeD1, AI: fakeAI } });
             const body = Buffer.from(await out.arrayBuffer());
             res.writeHead(out.status, { 'content-type': out.headers.get('content-type') || 'application/json', 'cache-control': 'no-store', 'content-length': body.length });
             res.end(body);

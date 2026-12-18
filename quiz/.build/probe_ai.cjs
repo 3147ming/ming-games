@@ -36,7 +36,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
       await sleep(150);
     };
 
-    // ---------- A. 新用户默认免费 AI，模型 openai-fast ----------
+    // ---------- A. 新用户默认免费 AI，模型 glm-4.7-flash ----------
     await openSettings();
     const provCount = await s.eval(`document.querySelectorAll('#aiProvider option').length`);
     const defPid = await s.eval(`document.getElementById('aiProvider').value`);
@@ -46,7 +46,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     ck('服务商下拉有 8 项（7 家 + 自定义）', provCount === 8, 'n=' + provCount);
     ck('新用户默认选「免费 AI」', defPid === 'free', defPid);
     ck('默认免费模型下拉可见、手填框隐藏', !selHidden && !inpShown, 'selHidden=' + selHidden + ' inputShown=' + inpShown);
-    ck('默认免费模型唯一项 openai-fast', defOpts === '["openai-fast"]', defOpts);
+    ck('默认免费模型唯一项 glm-4.7-flash', defOpts === '["glm-4.7-flash"]', defOpts);
 
     // ---------- B. 切 DeepSeek：地址自动填 + 模型列表刷新 ----------
     await switchProv('deepseek');
@@ -161,7 +161,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
 
     await s.eval(`(function(){if(window.__realFetch)window.fetch=window.__realFetch;return 1;})()`);
 
-    // ---------- J. 免费 AI 通道（Pollinations·无需 Key） ----------
+    // ---------- J. 免费 AI 通道（内置·无需 Key） ----------
     await s.eval(`(function(){var o=document.querySelector('#curOverlay .close');if(o)o.click();return 1;})()`);
     await sleep(200);
     await s.eval(`localStorage.removeItem('bt_qa_ai');1`);
@@ -171,8 +171,8 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     await switchProv('free');
     const freeUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const freeOpts = await s.eval(`JSON.stringify([].slice.call(document.querySelectorAll('#aiModel option')).map(function(o){return o.value;}))`);
-    ck('选「免费 AI」自动填 Pollinations 地址', freeUrl === 'https://text.pollinations.ai/openai', freeUrl);
-    ck('免费通道模型下拉为 openai-fast', freeOpts === '["openai-fast"]', freeOpts);
+    ck('选「免费 AI」自动填内置代理地址', freeUrl === '/quiz/api/ai', freeUrl);
+    ck('免费通道模型下拉为 glm-4.7-flash', freeOpts === '["glm-4.7-flash"]', freeOpts);
     await s.eval(clickText('#curOverlay .btn', '保存配置'));
     await sleep(200);
     await s.eval(`(function(){var o=document.querySelector('#curOverlay .close');if(o)o.click();return 1;})()`);
@@ -205,8 +205,8 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     await switchProv('free');
     const legacyUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const legacyModel = await s.eval(`document.getElementById('aiModelInput').value`);
-    ck('有旧自定义配置时选免费通道也自动填地址', legacyUrl === 'https://text.pollinations.ai/openai', legacyUrl);
-    ck('有旧自定义配置时选免费通道模型归位 openai-fast', legacyModel === 'openai-fast', legacyModel);
+    ck('有旧自定义配置时选免费通道也自动填地址', legacyUrl === '/quiz/api/ai', legacyUrl);
+    ck('有旧自定义配置时选免费通道模型归位 glm-4.7-flash', legacyModel === 'glm-4.7-flash', legacyModel);
 
     // ---------- I. AI 生成题库入口不受影响 ----------
     await s.eval(`(function(){var c=document.querySelector('#curOverlay .close');if(c)c.click();return 1;})()`);

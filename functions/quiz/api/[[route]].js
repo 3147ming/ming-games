@@ -70,6 +70,42 @@ export async function onRequest(context) {
       if (!env.DB) return json({ ok: false, err: 'NO_DB' }, 503);
       return json({ ok: true, db: true, ts: Date.now() });
     }
+
+    /* ---------- /ai：免费 AI 代理（Workers AI 绑定，无需第三方 Key） ---------- */
+    if (path === '/ai') {
+      if (method !== 'POST') return json({ ok: false, err: 'BAD_REQ' }, 405);
+      if (!env.AI) return json({ ok: false, err: 'NO_AI' }, 503);
+      const body = await readBody(request);
+      if (!body || !Array.isArray(body.messages) || !body.messages.length) {
+        return json({ ok: false, err: 'BAD_REQ' }, 400);
+      }
+      const msgs = body.messages.slice(-8).map(function (m) {
+        return { role: String((m && m.role) || 'user'), content: String((m && m.content) || '') };
+      });
+      let maxTok = Number(body.max_tokens) || 4096;
+      if (!(maxTok > 0)) maxTok = 4096;
+      maxTok = Math.min(Math.max(maxTok, 256), 8192);
+      const temp = (typeof body.temperature === 'number' && body.temperature >= 0 && body.temperature <= 2) ? body.temperature : 0.7;
+      let out;
+      try {
+        out = await env.AI.run('@cf/zai-org/glm-4.7-flash', { messages: msgs, max_tokens: maxTok, temperature: temp });
+      } catch (e) {
+        return json({ ok: false, err: 'AI_FAIL', message: String((e && e.message) || e).slice(0, 200) }, 502);
+      }
+      let text = '';
+      if (out && typeof out.response === 'string') text = out.response;
+      else if (out && out.choices && out.choices[0] && out.choices[0].message) text = String(out.choices[0].message.content || '');
+      if (!text) return json({ ok: false, err: 'AI_EMPTY' }, 502);
+      return json({
+        id: 'chatcmpl-' + Date.now(),
+        object: 'chat.completion',
+        created: Math.floor(Date.now() / 1000),
+        model: 'glm-4.7-flash',
+        choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+        usage: (out && out.usage) || {}
+      });
+    }
+
     if (!env.DB) return json({ ok: false, err: 'NO_DB' }, 503);
 
     const routes = ['/reg', '/login', '/logout', '/me', '/recover', '/sync'];
