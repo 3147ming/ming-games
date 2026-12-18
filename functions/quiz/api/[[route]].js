@@ -61,7 +61,8 @@ async function readBody(request) {
    前端只传「任务类型 + 逻辑模型名」，物理模型、参数、配额、缓存都在这里。
    换模型 / 加 provider 只改这张表，前端不用动。 */
 const AI_TASKS = {
-  ping:    { model: 'quiz-fast', max: 512,  temp: 0 },
+  // ping 只做探活，用非思考小模型，避免 max_tokens 被内部推理吃光导致 EMPTY
+  ping:    { model: 'quiz-mini', max: 256,  temp: 0 },
   gen:     { model: 'quiz-fast', max: 4096, temp: 0.85 },
   judge:   { model: 'quiz-fast', max: 512,  temp: 0 },
   grade:   { model: 'quiz-fast', max: 768,  temp: 0 },
@@ -123,7 +124,8 @@ async function aiServe(env, request) {
 
   const task = AI_TASKS[body.task] ? body.task : 'chat';
   const spec = AI_TASKS[task];
-  const mkey = AI_MODELS[body.model] ? body.model : spec.model;
+  // ping 只做探活，模型由后端固定、忽略前端显式 model，避免思考模型吃光 max_tokens 导致 EMPTY
+  const mkey = (task === 'ping') ? spec.model : (AI_MODELS[body.model] ? body.model : spec.model);
   const m = AI_MODELS[mkey];
 
   const msgs = body.messages.slice(-8).map(function (x) {
@@ -171,7 +173,7 @@ async function aiServe(env, request) {
   await aiUsageAdd(env, cost, 1);
 
   if (!text) {
-    return json({ ok: false, err: 'AI_FAIL', message: errMsg || 'EMPTY', provider: m.provider, ms: ms }, 502);
+    return json({ ok: false, err: 'AI_FAIL', message: errMsg || ('EMPTY(ctok=' + outTok + ')'), provider: m.provider, ms: ms }, 502);
   }
 
   const payload = {

@@ -31,13 +31,17 @@ function ok(cond, name, extra) { total++; if (cond) { pass++; console.log('  ✓
   ok(r2.status === 200 && r2.j && r2.j.gw && r2.j.gw.cached === true, 'task=gen 第二次缓存命中', JSON.stringify(r2.j && r2.j.gw));
   ok(typeof c1 === 'string' && c1 === c2, '缓存命中两次内容一致', 'c1=' + String(c1).slice(0, 30) + ' c2=' + String(c2).slice(0, 30));
 
-  // 3. model=quiz-pro → gw.model 含 llama-3.3-70b
-  r = await post('/quiz/api/ai', { model: 'quiz-pro', task: 'ping', messages: [{ role: 'user', content: 'hi' }] });
+  // 3. task=chat + model=quiz-pro → gw.model 含 llama-3.3-70b（显式 model 覆盖对非 ping 任务生效）
+  r = await post('/quiz/api/ai', { model: 'quiz-pro', task: 'chat', messages: [{ role: 'user', content: 'hi' }] });
   ok(r.status === 200 && r.j && r.j.gw && /llama-3\.3-70b/.test(r.j.gw.model), 'quiz-pro → llama-3.3-70b', JSON.stringify(r.j && r.j.gw));
 
-  // 4. 非法 model → 回落 glm-4.7-flash，不报错
+  // 3b. task=ping + model=quiz-pro → 忽略显式 model，仍用 ping 固定模型 quiz-mini（llama-3.1-8b）
+  r = await post('/quiz/api/ai', { model: 'quiz-pro', task: 'ping', messages: [{ role: 'user', content: 'hi' }] });
+  ok(r.status === 200 && r.j && r.j.gw && /llama-3\.1-8b/.test(r.j.gw.model), 'ping 忽略显式 model → quiz-mini(llama-3.1-8b)', JSON.stringify(r.j && r.j.gw));
+
+  // 4. 非法 model → 回落 ping 默认模型 quiz-mini（llama-3.1-8b），不报错
   r = await post('/quiz/api/ai', { model: 'xxx', task: 'ping', messages: [{ role: 'user', content: 'hi' }] });
-  ok(r.status === 200 && r.j && r.j.gw && /glm-4\.7-flash/.test(r.j.gw.model), '非法 model → 回落 glm-4.7-flash', JSON.stringify(r.j && r.j.gw));
+  ok(r.status === 200 && r.j && r.j.gw && /llama-3\.1-8b/.test(r.j.gw.model), '非法 model → 回落 quiz-mini(llama-3.1-8b)', JSON.stringify(r.j && r.j.gw));
 
   // 5. task=judge + max_tokens=99999 → 200（被夹到 8192，不崩）
   r = await post('/quiz/api/ai', { task: 'judge', max_tokens: 99999, messages: [{ role: 'user', content: 'hi' }] });
