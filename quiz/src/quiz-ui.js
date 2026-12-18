@@ -3207,12 +3207,8 @@ function aiJobRun(){
       return;
     }
     var seen={};cur.got.forEach(function(x){seen[x.q]=1;});
-    /* 每批最多收 need 道、且不越过 want：AI 偶发超量返回时裁剪，避免 got 越过 want（如 17 题） */
-    var cap=Math.min(need,cur.want-cur.got.length),added=0;
-    res.forEach(function(x){
-      if(added>=cap)return;
-      if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);added++;}
-    });
+    res.forEach(function(x){if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);}});
+    if(cur.got.length>cur.want)cur.got=cur.got.slice(0,cur.want);
     cur.ts=Date.now();
     if(cur.got.length>=cur.want||cur.batch>=AIJOB_MAX_BATCH){
       cur.state='done';aiJobSave(cur);aiJobBar();
@@ -3368,7 +3364,7 @@ function makeQuizPrompt(name,count,items){
   var fmt='每题返回对象：{"type":"choice|fill|calc|experiment","q":"题干","a":"正确答案","opts":["选项1","选项2","选项3","选项4"],"exp":"解析（写步骤/方程式/易错点，计算题写算式）","src":"来源（如：人教版九年级化学第X单元 / 中考真题改编）"}。\n'+
     'type 取值：choice=四选一（opts 必须恰好 4 个互不相同的选项、且包含正确答案）；fill=填空、calc=计算、experiment=实验探究（这三种 opts 留空数组 []，由学生自己输入答案）。\n'+
     '严格只返回 JSON 数组，不要解释文字、不要 Markdown 代码块。';
-  return '你是一位严谨的中学命题老师，不是百科助手。请围绕主题「'+name+'」生成 '+count+' 道中文题（不少于 '+Math.min(count, Math.max(8, count - 3))+' 道）。\n'+
+  return '你是一位严谨的中学命题老师，不是百科助手。请围绕主题「'+name+'」生成 '+count+' 道中文题（正好 '+count+' 道，不要多出、不要少于 '+(count-1)+' 道）。\n'+
     chemHint+typeHint+material+ban+
     '要求：\n0. 题干、选项、答案全部简体中文；仅代码/函数名/专有名词（如 Python、JSON）可保留英文；主题本身是英文词（如 Python）时题干必须用中文问。\n'+
     '1. 答案事实正确，拿不准宁可不出，绝不编造；同一考点不重复。\n'+
