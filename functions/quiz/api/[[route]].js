@@ -61,7 +61,7 @@ async function readBody(request) {
    前端只传「任务类型 + 逻辑模型名」，物理模型、参数、配额、缓存都在这里。
    换模型 / 加 provider 只改这张表，前端不用动。 */
 const AI_TASKS = {
-  ping:    { model: 'quiz-fast', max: 32,   temp: 0 },
+  ping:    { model: 'quiz-fast', max: 512,  temp: 0 },
   gen:     { model: 'quiz-fast', max: 4096, temp: 0.85 },
   judge:   { model: 'quiz-fast', max: 512,  temp: 0 },
   grade:   { model: 'quiz-fast', max: 768,  temp: 0 },
