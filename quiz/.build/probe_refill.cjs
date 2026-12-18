@@ -59,7 +59,7 @@ ck('refillOk：题干或答案为空仍被拒',
   P.refillOk({ q: '', a: '甲', opts: ['甲', '乙', '丙', '丁'] }) === false && P.refillOk(CH({ a: '' })) === false);
 
 const BANK = '补题测试';
-const FREE_CFG = "localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1";
+const FREE_CFG = "localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1";
 
 function makeBank(n, prefix) {
   const a = [];

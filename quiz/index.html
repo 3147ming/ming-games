@@ -2877,7 +2877,7 @@ function aiExplain(Q,cb){
     var plain=t.replace(/[{}"]/g,'').replace(/^\s*exp\s*:\s*/,'').trim();
     if(plain&&plain.length<=70&&/[\u4e00-\u9fa5]/.test(plain)){cb(plain);return;}
     cb('');
-  },20000);
+  },20000,'explain');
 }
 /* 把解析挂到反馈条：有 exp 直接显示，没有就给一个「💡 AI 解析」按钮（手写题判错也走这里） */
 function appendExp(fb,Q){
@@ -5654,7 +5654,7 @@ function wikiSummaryFallback(title,cb){
   var u2='https://zh.wikipedia.org/w/api.php?action=query&prop=extracts&exintro&explaintext&titles='+encodeURIComponent(title)+'&format=json&origin=*';
   fetch(u2).then(function(r){return r.json();}).then(function(d){try{var pages=d.query.pages;for(var k in pages){if(pages[k].extract){cb(pages[k].extract);return;}}cb('');}catch(e){cb('');}}).catch(function(){cb('');});
 }
-var FREE_AI_CFG={url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''};
+var FREE_AI_CFG={url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''};
 function loadAICfg(){
   var dft={url:FREE_AI_CFG.url,key:'',model:FREE_AI_CFG.model,proxy:''};
   try{
@@ -5662,6 +5662,11 @@ function loadAICfg(){
     /* 迁移：旧版免费通道指向 text.pollinations.ai，该端点已失效，就地改写成本地代理 */
     if(c&&c.url&&/pollinations\.ai/i.test(c.url)){
       c={url:FREE_AI_CFG.url,key:'',model:FREE_AI_CFG.model,proxy:c.proxy||''};
+      try{S.setItem('bt_qa_ai',JSON.stringify(c));}catch(e){}
+    }
+    /* 迁移：免费通道若仍带旧物理模型名（glm-4.7-flash / openai-fast / openai），就地改成逻辑名 quiz-fast */
+    if(c&&c.url&&isFreeAI(c.url)&&/^(glm-4\.7-flash|openai-fast|openai)$/.test(String(c.model||''))){
+      c.model='quiz-fast';
       try{S.setItem('bt_qa_ai',JSON.stringify(c));}catch(e){}
     }
     if(c&&c.url)return c;
@@ -5692,12 +5697,25 @@ function salvageArray(text){
   if(lastEnd<0)return null;
   try{return JSON.parse(text.slice(0,lastEnd+1)+']');}catch(e){return null;}
 }
-function isTransientFree(r){var s=r&&r.status;return s===402||s===429||s===500||s===502||s===503||s===504;}
+/* 429 现在是「今日额度用完」，重试只会白等，不再算可重试；402 是 Pollinations 遗留码 */
+function isTransientFree(r){var s=r&&r.status;return s===500||s===502||s===503||s===504;}
 function freeDelay(tryN){return tryN===1?6000:(tryN===2?15000:0);}
+/* 网关错误码 → 人话。429 是额度，503 是后端没绑 AI，502 是模型侧报错 */
+function aiWhy(r){
+  var s=(r&&r.status)||0;
+  if(s===429)return '今日免费额度已用完（北京时间早 8 点恢复）';
+  if(s===503)return '云端 AI 未启用（后端未绑定 AI）';
+  if(s===504)return '云端 AI 超时，请重试';
+  if(s===502)return '云端 AI 出错，请重试';
+  if(s===401||s===403)return 'Key 无效或无权访问';
+  if(s===400)return '请求被拒绝（模型名或参数不被接受）';
+  if(!s)return '网络错误';
+  return 'HTTP '+s;
+}
 function callAI(cfg,prompt,cb){
   var free=isFreeAI(cfg.url);
-  var body={model:cfg.model||(free?'glm-4.7-flash':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0.7};
-  if(free)body.reasoning_effort='low';
+  var body={model:cfg.model||(free?'quiz-fast':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:(free?0.85:0.7)};
+  if(free)body.task='gen';
   var url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^(https?:\/\/|\/)/.test(url)){cb(null);return;}
   var hd={'Content-Type':'application/json'};
@@ -5707,15 +5725,15 @@ function callAI(cfg,prompt,cb){
     tried++;
     QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},free?60000:30000)
       .then(function(r){
-        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}cb(null);return null;}
+        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}cb(null,aiWhy(r));return null;}
         return r.json();
       }).then(function(d){
         if(d===null||d===undefined)return;
-        try{var content=d.choices[0].message.content;if(!content){cb(null);return;}var arr=null;
+        try{var content=d.choices[0].message.content;if(!content){cb(null,'AI 返回空内容');return;}var arr=null;
           var m=content.match(/\[[\s\S]*\]/);
           if(m){try{arr=JSON.parse(m[0]);}catch(e0){}}
           if(!arr)arr=salvageArray(content);
-          if(!arr){cb(null);return;}
+          if(!arr){cb(null,'AI 返回的不是题目 JSON');return;}
           var out=arr.filter(function(x){
             if(!x||!x.q||!x.a)return false;
             if(isEnglishQ(x))return false;
@@ -5727,10 +5745,10 @@ function callAI(cfg,prompt,cb){
             var os=(x.opts||[]).map(function(o){return String(o==null?'':o).trim();}).filter(function(o){return o!=='';});
             return {q:x.q,a:String(x.a).trim(),opts:(_ty==='choice'?shuffle(os):null),exp:String(x.exp||'').trim(),src:String(x.src||'').trim(),type:_ty};
           });cb(out);}
-        catch(e){cb(null);}
+        catch(e){cb(null,'AI 返回的不是题目 JSON');}
       }).catch(function(e){
         if(free&&tried<maxTry&&e&&e.name!=='AbortError'){setTimeout(once,freeDelay(tried));return;}
-        cb(null);
+        cb(null,(e&&e.name==='AbortError')?'AI 超时':'网络错误');
       });
   }
   once();
@@ -5743,18 +5761,20 @@ function testAI(cfg,cb){
   var free=isFreeAI(cfg.url);
   var url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^(https?:\/\/|\/)/.test(url)){cb(false,'地址无效');return;}
-  var body={model:cfg.model||(free?'glm-4.7-flash':'deepseek-chat'),messages:[{role:'user',content:'请只回复两个字：连接成功'}],temperature:0};
-  if(free)body.reasoning_effort='low';
+  var body={model:cfg.model||(free?'quiz-fast':'deepseek-chat'),messages:[{role:'user',content:'请只回复两个字：连接成功'}],temperature:0};
+  if(free)body.task='ping';
   var hd={'Content-Type':'application/json'};
   if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
   var maxTry=free?2:1,tried=0;
   function once(){
     tried++;
-    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},free?25000:10000)
+    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},free?45000:10000)
       .then(function(r){
-        if(r&&r.ok){cb(true);return;}
+        if(r&&r.ok){
+          return r.json().then(function(d){var g=(d&&d.gw)||{};cb(true,(g.cached?'本地缓存命中':'')+(g.model?(' · '+g.model):'')+(g.ms?(' · '+g.ms+'ms'):''));});
+        }
         if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(1));return;}
-        cb(false,String((r&&r.status)||'未知'));
+        cb(false,aiWhy(r));
       })
       .catch(function(e){
         if(e&&e.name==='AbortError'){cb(false,'超时');return;}
@@ -5799,18 +5819,18 @@ function fillEqual(given,ans){
   return false;
 }
 function canJudge(){var c=loadAICfg();return !!(c&&c.url&&(c.key||isFreeAI(c.url)));}
-function callAIRaw(cfg,prompt,cb,ms){
+function callAIRaw(cfg,prompt,cb,ms,task){
   var free=isFreeAI(cfg.url),url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^(https?:\/\/|\/)/.test(url)){cb(null,'地址无效');return;}
-  var body={model:cfg.model||(free?'glm-4.7-flash':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0};
-  if(free)body.reasoning_effort='low';
+  var body={model:cfg.model||(free?'quiz-fast':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:0};
+  if(free)body.task=task||'judge';
   var hd={'Content-Type':'application/json'};if(cfg.key)hd['Authorization']='Bearer '+cfg.key;
   var maxTry=free?3:1,tried=0;
   function once(){
     tried++;
-    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},ms||30000)
+    QANet.timedFetch(url,{method:'POST',headers:hd,body:JSON.stringify(body)},ms||(free?60000:30000))
       .then(function(r){
-        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}throw new Error('HTTP '+((r&&r.status)||'?'));}
+        if(!r||!r.ok){if(free&&tried<maxTry&&isTransientFree(r)){setTimeout(once,freeDelay(tried));return null;}throw new Error(aiWhy(r));}
         return r.json();
       })
       .then(function(d){
@@ -6053,7 +6073,7 @@ function submitHand(Q,code,btn,msgEl){
     }
     msgEl.textContent='';
     answer(r.ok,code,'（AI 评判）',null,{wait:2200,note:r.why?('🤖 '+r.why):''});
-  },30000);
+  },30000,'judge');
 }
 
 /* ---------- 任务4：背景音乐 ---------- */
@@ -6375,13 +6395,15 @@ var AI_PRESETS=[
    models:['qwen-turbo','qwen-plus','qwen-max']},
   {id:'openai',name:'OpenAI',url:'https://api.openai.com/v1/chat/completions',
    models:['gpt-4o-mini','gpt-4o']},
-  {id:'free',name:'免费 AI（内置·无需Key）',url:'/quiz/api/ai',
-   models:['glm-4.7-flash']}
+  {id:'free',name:'云端 AI（本站代理·无需 Key）',url:'/quiz/api/ai',
+   models:[{v:'quiz-fast',n:'标准（快·够用）'},{v:'quiz-mini',n:'轻量（最省额度）'},{v:'quiz-pro',n:'强化（质量优先）'}]}
 ];
+/* 免费通道的逻辑模型名（三档），用于切预设时判断是否保留用户已选档位 */
+var FREE_QA_MODELS=['quiz-fast','quiz-mini','quiz-pro'];
 function aiPreset(id){for(var i=0;i<AI_PRESETS.length;i++){if(AI_PRESETS[i].id===id)return AI_PRESETS[i];}return AI_PRESETS[0];}
 function aiPresetByUrl(u){u=(u||'').trim();for(var i=1;i<AI_PRESETS.length;i++){if(AI_PRESETS[i].url===u)return AI_PRESETS[i];}return null;}
 // 是否属于任意一家的预置模型（用来区分「下拉选出来的」和「用户手打的」模型名）
-function isPresetModel(m){if(!m)return false;for(var i=1;i<AI_PRESETS.length;i++){if(AI_PRESETS[i].models.indexOf(m)>=0)return true;}return false;}
+function isPresetModel(m){if(!m)return false;for(var i=1;i<AI_PRESETS.length;i++){var ms=AI_PRESETS[i].models;for(var j=0;j<ms.length;j++){var mm=ms[j];if((mm&&typeof mm==='object')?(mm.v===m):(mm===m))return true;}}return false;}
 // 免费通道：走本站 /quiz/api/ai（Pages Functions + Workers AI 绑定），无需 Key、无跨域。
 // 旧版曾直连 Pollinations，该端点已失效（400），这里保留识别用于配置迁移与老用户回显。
 function isFreeAI(url){return /pollinations\.ai|\/quiz\/api\/ai/i.test(url||'');}
@@ -6443,9 +6465,11 @@ function openSettings(){
     clearNode(modSel);
     if(!list.length){modSel.style.display='none';modI.style.display='';modI.value=keep||'';return;}
     modSel.style.display='';modI.style.display='none';
-    if(keep&&list.indexOf(keep)<0)list.push(keep);
-    list.forEach(function(m){var o=h('option');o.value=m;o.textContent=m;modSel.appendChild(o);});
-    var v=(keep&&list.indexOf(keep)>=0)?keep:list[0];
+    var vals=list.map(function(m){return (m&&typeof m==='object')?m.v:m;});
+    if(keep&&vals.indexOf(keep)<0)list.push(keep);
+    list.forEach(function(m){var v=(m&&typeof m==='object')?m.v:m;var n=(m&&typeof m==='object')?m.n:v;var o=h('option');o.value=v;o.textContent=n;modSel.appendChild(o);});
+    var first=list[0];var dv=(first&&typeof first==='object')?first.v:first;
+    var v=(keep&&vals.indexOf(keep)>=0)?keep:dv;
     modSel.value=v;modI.value=v;
   }
   // 回显：地址命中某家预设就选中该家，否则「自定义」（旧配置一切原样）
@@ -6456,26 +6480,40 @@ function openSettings(){
   provI.onchange=function(){
     var pid=provI.value,oldP=aiPreset(curPid),newP=aiPreset(pid);
     var curUrl=urlI.value.trim(),curModel=modI.value.trim();
-    // 切到免费通道时无条件填地址：它无需 Key、模型只有一档，
+    // 切到免费通道时无条件填地址：它无需 Key、模型只有三档，
     // 若沿用旧自定义地址会让通道静默失效（请求打到别人的接口上）
     if(newP.url&&(!curUrl||curUrl===oldP.url||isFreeAI(newP.url)))urlI.value=newP.url;
     // 切到「自定义」保留手填内容，方便在现有地址上微调；
     // 切到预设服务商时：下拉选出来的模型换成新服务商默认档，用户手打的模型名才保留
     var keep=newP.models.length?(isPresetModel(curModel)?'':curModel):curModel;
-    if(isFreeAI(newP.url))keep='';   // 免费通道只有 openai 一档，别把手填模型名带进来
+    // 免费通道三档：当前已在 quiz-fast/mini/pro 里就保留档位；从第三方切回且不是这三档才重置为 quiz-fast
+    if(isFreeAI(newP.url))keep=(FREE_QA_MODELS.indexOf(curModel)>=0)?curModel:'';
     fillModels(pid,keep);
     curPid=pid;
   };
   modSel.onchange=function(){modI.value=modSel.value;};
 
   var testB=h('button','btn','🔌 测试连接');var testMsg=ht('div','hint','');ov.p.appendChild(testB);ov.p.appendChild(testMsg);
+  // 免费通道额度显示：进入设置页一次 + 测试连接成功后一次；拉不到就整行不显示，不打扰用户
+  var usageEl=ht('div','muted','');ov.p.appendChild(usageEl);
+  function fmtN(n){return String(n==null?0:n).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+  function refreshUsage(){
+    if(!isFreeAI(urlI.value.trim())){usageEl.textContent='';return;}
+    fetch('/quiz/api/ai/usage').then(function(r){return r.json();}).then(function(d){
+      if(d&&d.db===false){usageEl.textContent='额度统计未启用（数据库未连接）';return;}
+      if(d&&d.ok){usageEl.textContent='今日额度 已用 '+fmtN(d.used)+' / '+fmtN(d.limit)+' neurons · 调用 '+fmtN(d.calls)+' 次';}
+      else{usageEl.textContent='';}
+    }).catch(function(){usageEl.textContent='';});
+  }
+  refreshUsage();
   testB.onclick=function(){var c={url:urlI.value.trim(),key:keyI.value.trim(),model:modI.value.trim(),proxy:proxI.value.trim()};if(!c.url){testMsg.textContent='⚠️ 请先填 API 地址';return;}
     if(!c.key&&!isFreeAI(c.url)){testMsg.textContent='⚠️ 请先填 API 地址与 Key';return;}testMsg.textContent='测试中…';testAI(c,function(ok,why){
-      testMsg.textContent=ok?'✅ 连接成功':'❌ 失败：'+(why?(/^\d+$/.test(why)?'HTTP '+why:why):'未知错误');
+      if(ok){testMsg.textContent='✅ 连接成功'+(why||'');refreshUsage();}
+      else{testMsg.textContent='❌ 失败：'+(why?(/^\d+$/.test(why)?'HTTP '+why:why):'未知错误');}
     });};
   var saveB=h('button','btn gold','💾 保存配置');saveB.onclick=function(){var c={url:urlI.value.trim(),key:keyI.value.trim(),model:modI.value.trim(),proxy:proxI.value.trim()};try{safeSet('bt_qa_ai',JSON.stringify(c));}catch(e){}testMsg.textContent='✅ 已保存';};
   ov.p.appendChild(saveB);
-  ov.p.appendChild(ht('div','muted','提示：选服务商会自动填好接口地址，选模型会自动填模型名；接口需与 OpenAI 兼容（自定义可填中转地址）。无 Key 可直接用「免费 AI（内置·无需Key）」出题，额度按天计；也可到「🆓 免费搜索」生成百科检索题。'));
+  ov.p.appendChild(ht('div','muted','提示：选服务商会自动填好接口地址，选模型会自动填模型名；接口需与 OpenAI 兼容（自定义可填中转地址）。无 Key 可直接用「云端 AI（本站代理·无需 Key）」出题，额度按天计；也可到「🆓 免费搜索」生成百科检索题。'));
   /* ---- 离线 / 安装 ---- */
   ov.p.appendChild(ht('div','section-title','📴 离线使用'));
   var pstate=ht('div','muted','');ov.p.appendChild(pstate);
@@ -6822,7 +6860,7 @@ function registerSW(){
 }
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
-window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge};
+window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge,why:aiWhy};
 window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
   snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
   writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
@@ -6833,7 +6871,7 @@ window.QAAskAI=function(prompt,cb){
   callAIRaw(cfg,sys+'\n\n学习者的问题：'+prompt,function(text,err){
     if(err||!text){cb(null);return;}
     cb(String(text).replace(/\s+/g,' ').trim().slice(0,300));
-  },15000);
+  },15000,'chat');
 };
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 
@@ -8043,7 +8081,7 @@ var EXAM_TEXTBOOKS={"version":1,"books":[{"isbn":"9787040444933","title":"数字
             var parsed = err ? null : EC.parseEssayAI(text, item.pts);
             if (!parsed) { if (view === 'grade') { goto('grade'); } cb(false, err || 'AI 返回格式无法解析'); return; }
             aiSuggestions[idx] = parsed; if (view === 'grade') { goto('grade'); } cb(true, parsed);
-        }, 45000);
+        }, 45000, 'grade');
     }
     function renderGrade() {
         if (!paper) { goto('home'); return; }

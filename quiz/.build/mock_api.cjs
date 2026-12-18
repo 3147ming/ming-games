@@ -12,6 +12,7 @@ function fakeD1Create() {
   const users = new Map();
   const sessions = new Map();
   const syncData = new Map();
+  const aiCache = new Map();
   function norm(sql) { return String(sql || '').replace(/\s+/g, ' ').trim(); }
   function rowToResult(row) { return row ? Object.assign({}, row) : null; }
   const db = {
@@ -31,6 +32,11 @@ function fakeD1Create() {
       else if (n === 'SELECT payload, rev, updated_at FROM sync_data WHERE username = ?') mode = 'select_sync';
       else if (n === 'INSERT INTO sync_data (username, payload, rev, updated_at) VALUES (?, ?, ?, ?)') mode = 'insert_sync';
       else if (n === 'UPDATE sync_data SET payload = ?, rev = ?, updated_at = ? WHERE username = ?') mode = 'update_sync';
+      else if (n === 'SELECT neurons, calls FROM ai_usage WHERE day = ?') mode = 'select_ai_usage';
+      else if (n === 'INSERT INTO ai_usage (day, neurons, calls) VALUES (?, ?, ?) ON CONFLICT(day) DO UPDATE SET neurons = neurons + ?, calls = calls + ?') mode = 'insert_ai_usage';
+      else if (n === 'SELECT payload, created_at FROM ai_cache WHERE hash = ?') mode = 'select_ai_cache';
+      else if (n === 'INSERT INTO ai_cache (hash, payload, created_at) VALUES (?, ?, ?) ON CONFLICT(hash) DO UPDATE SET payload = ?, created_at = ?') mode = 'insert_ai_cache';
+      else if (n === 'INSERT INTO ai_logs (ts, task, provider, model, ms, ok, err, in_tok, out_tok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)') mode = 'insert_ai_logs';
       else throw new Error('D1_ERROR: unsupported SQL: ' + n);
       let bound = [];
       const handle = {
@@ -39,6 +45,8 @@ function fakeD1Create() {
           if (mode === 'select_user') return rowToResult(users.get(bound[0]));
           if (mode === 'select_session') return rowToResult(sessions.get(bound[0]));
           if (mode === 'select_sync') return rowToResult(syncData.get(bound[0]));
+          if (mode === 'select_ai_usage') return null;
+          if (mode === 'select_ai_cache') return rowToResult(aiCache.get(bound[0]));
           return null;
         },
         async run() {
@@ -54,6 +62,9 @@ function fakeD1Create() {
           if (mode === 'delete_session_user') { let n = 0; for (const [k, v] of sessions) { if (v.username === bound[0]) { sessions.delete(k); n++; } } return { success: true, meta: { changes: n } }; }
           if (mode === 'insert_sync') { syncData.set(bound[0], { username: bound[0], payload: bound[1], rev: bound[2], updated_at: bound[3] }); return { success: true, meta: { changes: 1 } }; }
           if (mode === 'update_sync') { const r = syncData.get(bound[3]); if (r) { r.payload = bound[0]; r.rev = bound[1]; r.updated_at = bound[2]; } return { success: true, meta: { changes: 1 } }; }
+          if (mode === 'insert_ai_usage') return { success: true, meta: { changes: 1 } };
+          if (mode === 'insert_ai_cache') { aiCache.set(bound[0], { hash: bound[0], payload: bound[1], created_at: bound[2] }); return { success: true, meta: { changes: 1 } }; }
+          if (mode === 'insert_ai_logs') return { success: true, meta: { changes: 1 } };
           return { success: true, meta: { changes: 0 } };
         },
         async all() { return { success: true, results: [] }; }

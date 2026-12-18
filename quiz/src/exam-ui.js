@@ -315,7 +315,7 @@
             var parsed = err ? null : EC.parseEssayAI(text, item.pts);
             if (!parsed) { if (view === 'grade') { goto('grade'); } cb(false, err || 'AI 返回格式无法解析'); return; }
             aiSuggestions[idx] = parsed; if (view === 'grade') { goto('grade'); } cb(true, parsed);
-        }, 45000);
+        }, 45000, 'grade');
     }
     function renderGrade() {
         if (!paper) { goto('home'); return; }

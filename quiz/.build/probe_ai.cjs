@@ -46,7 +46,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     ck('服务商下拉有 8 项（7 家 + 自定义）', provCount === 8, 'n=' + provCount);
     ck('新用户默认选「免费 AI」', defPid === 'free', defPid);
     ck('默认免费模型下拉可见、手填框隐藏', !selHidden && !inpShown, 'selHidden=' + selHidden + ' inputShown=' + inpShown);
-    ck('默认免费模型唯一项 glm-4.7-flash', defOpts === '["glm-4.7-flash"]', defOpts);
+    ck('默认免费模型为三档 quiz-fast/quiz-mini/quiz-pro', defOpts === '["quiz-fast","quiz-mini","quiz-pro"]', defOpts);
 
     // ---------- B. 切 DeepSeek：地址自动填 + 模型列表刷新 ----------
     await switchProv('deepseek');
@@ -119,7 +119,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
       if(!window.__realFetch)window.__realFetch=window.fetch;
       window.__cap=null;window.__stubMode=${JSON.stringify(mode)};
       window.fetch=function(u,o){
-        window.__cap={url:String(u),auth:(o&&o.headers&&o.headers.Authorization)||'',body:(o&&o.body)||''};
+        if(o)window.__cap={url:String(u),auth:(o&&o.headers&&o.headers.Authorization)||'',body:(o&&o.body)||''};
         if(window.__stubMode==='ok')return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:'连接成功'}}]});}});
         if(window.__stubMode==='401')return Promise.resolve({ok:false,status:401,json:function(){return Promise.resolve({error:{message:'invalid api key'}});}});
         return Promise.reject(new TypeError('Failed to fetch'));
@@ -151,7 +151,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     await clickTest();
     await sleep(400);
     tm = await hintText();
-    ck('HTTP 401 → 显示「❌ 失败：HTTP 401」', /❌ 失败：HTTP 401/.test(tm), tm);
+    ck('HTTP 401 → 显示「❌ 失败：Key 无效或无权访问」', /❌ 失败：Key 无效或无权访问/.test(tm), tm);
 
     await installStub('net');
     await clickTest();
@@ -172,7 +172,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const freeUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const freeOpts = await s.eval(`JSON.stringify([].slice.call(document.querySelectorAll('#aiModel option')).map(function(o){return o.value;}))`);
     ck('选「免费 AI」自动填内置代理地址', freeUrl === '/quiz/api/ai', freeUrl);
-    ck('免费通道模型下拉为 glm-4.7-flash', freeOpts === '["glm-4.7-flash"]', freeOpts);
+    ck('免费通道模型下拉为 quiz-fast/quiz-mini/quiz-pro', freeOpts === '["quiz-fast","quiz-mini","quiz-pro"]', freeOpts);
     await s.eval(clickText('#curOverlay .btn', '保存配置'));
     await sleep(200);
     await s.eval(`(function(){var o=document.querySelector('#curOverlay .close');if(o)o.click();return 1;})()`);
@@ -188,7 +188,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const freeTm = await hintText();
     ck('免费通道空 Key 可点测试连接 → ✅ 连接成功', /✅ 连接成功/.test(freeTm), freeTm);
     ck('免费通道空 Key 不发 Authorization 头', !/"auth":"Bearer/.test(freeCap), freeCap);
-    ck('免费通道请求带 reasoning_effort=low', /reasoning_effort/.test(freeCap), freeCap.slice(0, 160));
+    ck('免费通道请求带 task=ping + 模型 quiz-fast', /quiz-fast/.test(freeCap) && /task/.test(freeCap) && /ping/.test(freeCap), freeCap.slice(0, 160));
     // 付费服务商仍然拦空 Key
     await s.eval(`(function(){var p=document.getElementById('aiProvider');p.value='deepseek';p.dispatchEvent(new Event('change'));document.getElementById('aiKey').value='';return 1;})()`);
     await sleep(200);
@@ -206,7 +206,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const legacyUrl = await s.eval(`document.getElementById('aiUrl').value`);
     const legacyModel = await s.eval(`document.getElementById('aiModelInput').value`);
     ck('有旧自定义配置时选免费通道也自动填地址', legacyUrl === '/quiz/api/ai', legacyUrl);
-    ck('有旧自定义配置时选免费通道模型归位 glm-4.7-flash', legacyModel === 'glm-4.7-flash', legacyModel);
+    ck('有旧自定义配置时选免费通道模型归位 quiz-fast', legacyModel === 'quiz-fast', legacyModel);
 
     // ---------- I. AI 生成题库入口不受影响 ----------
     await s.eval(`(function(){var c=document.querySelector('#curOverlay .close');if(c)c.click();return 1;})()`);

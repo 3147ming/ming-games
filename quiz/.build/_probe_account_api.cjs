@@ -117,8 +117,8 @@ function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex');
   ok(r.status === 401 && r.j.err === 'UNAUTH' && !db._dump().sessions.has(expHash), '过期会话 401 且已删除', JSON.stringify(r.j));
 
   const schema = fs.readFileSync(path.join(ROOT, 'functions', 'quiz', 'api', 'schema.sql'), 'utf8');
-  ok((schema.match(/CREATE TABLE IF NOT EXISTS/g) || []).length === 3, 'schema.sql 3 条建表');
-  ['users', 'sessions', 'sync_data'].forEach((t) => ok(schema.indexOf('CREATE TABLE IF NOT EXISTS ' + t) >= 0, 'schema 含 ' + t));
+  ok((schema.match(/CREATE TABLE IF NOT EXISTS/g) || []).length === 6, 'schema.sql 6 条建表');
+  ['users', 'sessions', 'sync_data', 'ai_usage', 'ai_cache', 'ai_logs'].forEach((t) => ok(schema.indexOf('CREATE TABLE IF NOT EXISTS ' + t) >= 0, 'schema 含 ' + t));
   const routes = JSON.parse(fs.readFileSync(path.join(ROOT, '_routes.json'), 'utf8'));
   ok(Array.isArray(routes.include) && routes.include[0] === '/quiz/api/*', '_routes.json include 正确', JSON.stringify(routes.include));
 

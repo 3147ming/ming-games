@@ -18,7 +18,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
     // 只配免费通道：Key 留空
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
 

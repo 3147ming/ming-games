@@ -122,8 +122,8 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     ck('AI prompt 仍禁止政治/色情/暴力/违法', /政治敏感/.test(pr) && /色情/.test(pr) && /暴力/.test(pr) && /违法/.test(pr), '');
     ck('AI 通道返回题目可预览入库', aiRows === 10, 'rows=' + aiRows);
 
-    // ---------- D. 免费通道（Pollinations）：15 道 + reasoning_effort=low ----------
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
+    // ---------- D. 免费通道（本地代理）：15 道 + task=gen ----------
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
     await s.eval(`(function(){
@@ -152,11 +152,11 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     }
     const pr2 = await s.eval("window.__aiPrompt||''");
     ck('免费 AI prompt 要求 15 道（不少于 12 道）', /15 道/.test(pr2) && /12 道/.test(pr2), pr2.slice(0, 80));
-    ck('免费 AI 请求带 reasoning_effort=low', /reasoning_effort/.test(pr2), '');
+    ck('免费 AI 请求带 task=gen', /"task":"gen"/.test(pr2), pr2.slice(0, 80));
     ck('免费 AI 通道返回题目可预览入库', freeRows === 10, 'rows=' + freeRows);
 
     // ---------- E. 模型输出被截断时，打捞出已完整的题目 ----------
-    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'glm-4.7-flash',proxy:''}));1`);
+    await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
     await s.eval(`(function(){
