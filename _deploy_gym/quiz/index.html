@@ -5251,7 +5251,12 @@ function aiJobRun(){
       return;
     }
     var seen={};cur.got.forEach(function(x){seen[x.q]=1;});
-    res.forEach(function(x){if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);}});
+    /* 每批最多收 need 道、且不越过 want：AI 偶发超量返回时裁剪，避免 got 越过 want（如 17 题） */
+    var cap=Math.min(need,cur.want-cur.got.length),added=0;
+    res.forEach(function(x){
+      if(added>=cap)return;
+      if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);added++;}
+    });
     cur.ts=Date.now();
     if(cur.got.length>=cur.want||cur.batch>=AIJOB_MAX_BATCH){
       cur.state='done';aiJobSave(cur);aiJobBar();
