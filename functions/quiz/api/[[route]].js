@@ -60,10 +60,12 @@ async function readBody(request) {
 /* ================= 统一 AI 网关 =================
    前端只传「任务类型 + 逻辑模型名」，物理模型、参数、配额、缓存都在这里。
    换模型 / 加 provider 只改这张表，前端不用动。 */
+/* gen 用非思考小模型：glm-4.7-flash 出 12 题必超 CF 30s 边缘超时（实测 503），
+   llama-3.1-8b 出 12 题约 6.4s。quiz-fast 仍用于 judge/grade/chat 这类短输出。 */
 const AI_TASKS = {
   // ping 只做探活，用非思考小模型，避免 max_tokens 被内部推理吃光导致 EMPTY
   ping:    { model: 'quiz-mini', max: 256,  temp: 0 },
-  gen:     { model: 'quiz-fast', max: 4096, temp: 0.85 },
+  gen:     { model: 'quiz-mini', max: 4096, temp: 0.85 },
   judge:   { model: 'quiz-fast', max: 512,  temp: 0 },
   grade:   { model: 'quiz-fast', max: 768,  temp: 0 },
   explain: { model: 'quiz-fast', max: 1024, temp: 0.3 },
@@ -124,8 +126,17 @@ async function aiServe(env, request) {
 
   const task = AI_TASKS[body.task] ? body.task : 'chat';
   const spec = AI_TASKS[task];
-  // ping 只做探活，模型由后端固定、忽略前端显式 model，避免思考模型吃光 max_tokens 导致 EMPTY
-  const mkey = (task === 'ping') ? spec.model : (AI_MODELS[body.model] ? body.model : spec.model);
+  // ping 由后端固定、忽略前端 model（避免思考模型吃光 max_tokens 导致 EMPTY）；
+  // gen 只放行轻量/强化两档（quiz-mini=llama-3.1-8b、quiz-pro=llama-3.3-70b），
+  // 绝不放行 quiz-fast（glm-4.7-flash 思考模型实测 76s 且输出被截断到 5 题）。
+  let mkey = spec.model;
+  if (task === 'ping') {
+    mkey = spec.model;
+  } else if (task === 'gen') {
+    mkey = (body.model === 'quiz-mini' || body.model === 'quiz-pro') ? body.model : spec.model;
+  } else {
+    mkey = AI_MODELS[body.model] ? body.model : spec.model;
+  }
   const m = AI_MODELS[mkey];
 
   const msgs = body.messages.slice(-8).map(function (x) {

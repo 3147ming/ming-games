@@ -17,6 +17,14 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
   const s = new Session({ width: 414, height: 896, port: 9374 });
   try {
     await s.open(APP);
+    // 抓素材的外网请求（百度联想/百科 JSONP、维基/Wikidata）在协议层封死：
+    // JSONP 走 <script> 注入、维基走 fetch，单靠 window.fetch mock 拦不住百度 JSONP，
+    // 这里用 Network.setBlockedURLs 让它们立刻失败，gatherMaterial 才能在 45s 内交棒出题任务条。
+    await s.send('Network.enable');
+    await s.send('Network.setBlockedURLs', { urls: [
+      '*suggestion.baidu.com*', '*baike.baidu.com*',
+      '*wikipedia.org*', '*wikidata.org*'
+    ] });
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
     await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return caches.keys();}).then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return 1;})");
@@ -29,14 +37,10 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='三角洲';return 1;})()");
     await s.eval("(function(){window.__realFetch=window.fetch;window.fetch=function(u,o){if(o&&String(o.method||'').toUpperCase()==='POST'){var arr=[];for(var i=0;i<12;i++)arr.push({q:'三角洲作战题'+i,a:'特种部队'+i,opts:['特种部队'+i,'零号大坝'+(i+1),'长弓溪谷'+(i+2),'蜂医'+(i+3)],exp:'解析'+i,src:'测试来源'});return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});}return window.__realFetch.apply(window,arguments);};return 1;})()");
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
-    let rows = [];
-    for (let i = 0; i < 24; i++) {
-      await sleep(1000);
+    for (let i = 0; i < 20; i++) { await sleep(500); const _bt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成/.test(_bt)) break; }
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await s.waitFor("!!document.querySelector('#stage .list-row')", 8000);
       rows = JSON.parse(await s.eval("JSON.stringify([].slice.call(document.querySelectorAll('#stage .list-row')).map(function(r){return r.textContent.replace(/\\s+/g,' ');}))"));
-      if (rows.length) break;
-      const t = await s.eval("document.getElementById('stage').textContent||''");
-      if (/出题失败|未返回有效题目|都不合格/.test(t)) break;
-    }
     const hud = await s.eval("(document.querySelector('#stage .hud')||{}).textContent||''");
     ck('快速出题（三角洲）生成 ≥3 题', rows.length >= 3, 'rows=' + rows.length + ' | ' + hud);
     const junkHits = rows.filter(r => JUNK.test(r));
@@ -92,6 +96,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://api.deepseek.com/v1/chat/completions',key:'sk-test',model:'deepseek-chat',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval("localStorage.removeItem('bt_qa_aijob');1");
     await s.eval(`(function(){
       window.__aiPrompt=null;window.__realFetch=window.fetch;
       window.fetch=function(u,o){
@@ -99,7 +104,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
           window.__aiPrompt=(o&&o.body)||'';
           var arr=[];
           for(var i=0;i<10;i++)arr.push({q:'AI题'+i,a:'干员'+i,opts:['干员'+i,'干员'+(i+1),'干员'+(i+2),'干员'+(i+3)],exp:'解析：干员编号对应 '+i,src:'测试来源'});
-          return Promise.resolve({json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});
+          return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});
         }
         return window.__realFetch.apply(window,arguments);
       };
@@ -108,16 +113,12 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await sleep(300);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='三角洲';return 1;})()");
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('AI 生成')>=0;})[0];b.click();return 1;})()");
-    let aiRows = 0;
-    for (let i = 0; i < 20; i++) {
-      await sleep(1500);
-      aiRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
-      if (aiRows) break;
-      const t = await s.eval("document.getElementById('stage').textContent||''");
-      if (/未返回有效题目|抓不到/.test(t)) break;
-    }
+    for (let i = 0; i < 45; i++) { await sleep(1000); const _bt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成|失败/.test(_bt)) break; }
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await s.waitFor("!!document.querySelector('#stage .list-row')", 8000);
+    let aiRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
     const pr = await s.eval("window.__aiPrompt||''");
-    ck('付费 AI prompt 要求 30 道（不少于 27 道）', /30 道/.test(pr) && /27 道/.test(pr), pr.slice(0, 80));
+    ck('付费 AI 分批出题（每批 ≤6 道）', /生成 [1-6] 道中文题/.test(pr), pr.slice(0, 80));
     ck('AI prompt 是「命题老师」角色并要求全部简体中文', /命题老师/.test(pr) && /全部简体中文/.test(pr), '');
     ck('AI prompt 严禁百科词条/书目元信息题', /严禁出的题/.test(pr) && /补全词条/.test(pr) && /出版社/.test(pr), '');
     ck('AI prompt 仍禁止政治/色情/暴力/违法', /政治敏感/.test(pr) && /色情/.test(pr) && /暴力/.test(pr) && /违法/.test(pr), '');
@@ -127,6 +128,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval("localStorage.removeItem('bt_qa_aijob');1");
     await s.eval(`(function(){
       window.__aiPrompt=null;window.__realFetch=window.fetch;
       window.fetch=function(u,o){
@@ -134,7 +136,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
           window.__aiPrompt=(o&&o.body)||'';
           var arr=[];
           for(var i=0;i<10;i++)arr.push({q:'免费AI题'+i,a:'选项'+i,opts:['选项'+i,'选项'+(i+1),'选项'+(i+2),'选项'+(i+3)],exp:'解析'+i,src:'来源'});
-          return Promise.resolve({json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});
+          return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});
         }
         return window.__realFetch.apply(window,arguments);
       };
@@ -143,16 +145,12 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await sleep(300);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='中国地理';return 1;})()");
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('AI 生成')>=0;})[0];b.click();return 1;})()");
-    let freeRows = 0;
-    for (let i = 0; i < 20; i++) {
-      await sleep(1500);
-      freeRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
-      if (freeRows) break;
-      const t = await s.eval("document.getElementById('stage').textContent||''");
-      if (/未返回有效题目|抓不到/.test(t)) break;
-    }
+    for (let i = 0; i < 45; i++) { await sleep(1000); const _bt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成|失败/.test(_bt)) break; }
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await s.waitFor("!!document.querySelector('#stage .list-row')", 8000);
+    let freeRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
     const pr2 = await s.eval("window.__aiPrompt||''");
-    ck('免费 AI prompt 要求 15 道（不少于 12 道）', /15 道/.test(pr2) && /12 道/.test(pr2), pr2.slice(0, 80));
+    ck('免费 AI 分批出题（每批 ≤6 道）', /生成 [1-6] 道中文题/.test(pr2), pr2.slice(0, 80));
     ck('免费 AI 请求带 task=gen', /"task":"gen"/.test(pr2), pr2.slice(0, 80));
     ck('免费 AI 通道返回题目可预览入库', freeRows === 10, 'rows=' + freeRows);
 
@@ -160,6 +158,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await s.eval(`localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1`);
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval("localStorage.removeItem('bt_qa_aijob');1");
     await s.eval(`(function(){
       window.__realFetch=window.fetch;
       window.fetch=function(u,o){
@@ -168,7 +167,7 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
           for(var i=0;i<15;i++)arr.push({q:'截断题'+i,a:'答案'+i,opts:['答案'+i,'干扰'+(i+1),'干扰'+(i+2),'干扰'+(i+3)],exp:'解析'+i,src:'来源'});
           var full=JSON.stringify(arr);
           var cut=full.slice(0,full.indexOf('截断题10'));   // 断在第 11 题中间
-          return Promise.resolve({json:function(){return Promise.resolve({choices:[{message:{content:cut}}]});}});
+          return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:cut}}]});}});
         }
         return window.__realFetch.apply(window,arguments);
       };
@@ -177,14 +176,10 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await sleep(300);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='截断测试';return 1;})()");
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('AI 生成')>=0;})[0];b.click();return 1;})()");
-    let cutRows = 0;
-    for (let i = 0; i < 20; i++) {
-      await sleep(1500);
-      cutRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
-      if (cutRows) break;
-      const t = await s.eval("document.getElementById('stage').textContent||''");
-      if (/未返回有效题目|抓不到/.test(t)) break;
-    }
+    for (let i = 0; i < 45; i++) { await sleep(1000); const _bt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成|失败/.test(_bt)) break; }
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await s.waitFor("!!document.querySelector('#stage .list-row')", 8000);
+    let cutRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
     ck('输出被截断时打捞出已完整的 10 题', cutRows === 10, 'rows=' + cutRows);
 
     const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));

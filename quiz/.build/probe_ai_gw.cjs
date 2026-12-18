@@ -31,6 +31,14 @@ function ok(cond, name, extra) { total++; if (cond) { pass++; console.log('  ✓
   ok(r2.status === 200 && r2.j && r2.j.gw && r2.j.gw.cached === true, 'task=gen 第二次缓存命中', JSON.stringify(r2.j && r2.j.gw));
   ok(typeof c1 === 'string' && c1 === c2, '缓存命中两次内容一致', 'c1=' + String(c1).slice(0, 30) + ' c2=' + String(c2).slice(0, 30));
 
+  // 2b. task=gen + model=quiz-fast → 拒绝 quiz-fast，回落 gen 默认 quiz-mini（llama-3.1-8b）
+  r = await post('/quiz/api/ai', { model: 'quiz-fast', task: 'gen', messages: [{ role: 'user', content: '出 12 道题' }] });
+  ok(r.status === 200 && r.j && r.j.gw && /llama-3\.1-8b/.test(r.j.gw.model), 'gen 拒绝显式 quiz-fast → quiz-mini(llama-3.1-8b)', JSON.stringify(r.j && r.j.gw));
+
+  // 2c. task=gen + model=quiz-pro → 放行强化档 → llama-3.3-70b（gen 只走轻量/强化，拒绝 quiz-fast）
+  r = await post('/quiz/api/ai', { model: 'quiz-pro', task: 'gen', messages: [{ role: 'user', content: '出 12 道题' }] });
+  ok(r.status === 200 && r.j && r.j.gw && /llama-3\.3-70b/.test(r.j.gw.model), 'gen 放行强化档 quiz-pro → llama-3.3-70b', JSON.stringify(r.j && r.j.gw));
+
   // 3. task=chat + model=quiz-pro → gw.model 含 llama-3.3-70b（显式 model 覆盖对非 ping 任务生效）
   r = await post('/quiz/api/ai', { model: 'quiz-pro', task: 'chat', messages: [{ role: 'user', content: 'hi' }] });
   ok(r.status === 200 && r.j && r.j.gw && /llama-3\.3-70b/.test(r.j.gw.model), 'quiz-pro → llama-3.3-70b', JSON.stringify(r.j && r.j.gw));

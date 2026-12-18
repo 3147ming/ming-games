@@ -2235,6 +2235,7 @@ function renderShelf(){
   var bNew=ht('span','act','➕ 新建');bNew.onclick=function(){openNewCategory();};
   acts.appendChild(bWeak);acts.appendChild(bSrs);acts.appendChild(bNew);sec1.appendChild(acts);
   shelfEl.appendChild(sec1);
+  aiJobBar();
 
   // 内置分类：按 SUBJECT_GROUPS 分 4 组渲染（每组一个标题 + 自己的 grid）
   SUBJECT_GROUPS.forEach(function(grp){
@@ -5202,35 +5203,127 @@ function offlineBlock(card,sp,what){
   var back=h('button','btn ghost','← 返回书架');back.onclick=function(){renderShelf();};card.appendChild(back);
   return true;
 }
-function freeBuild(name){
-  showView('stage');clearNode(stageEl);
-  var card=h('div','qcard');
-  card.appendChild(ht('div','hud','🆓 快速出题：'+name));
-  var sp=ht('div','hint','正在用云端 AI 出题（不抓网页，直接生成）…');card.appendChild(sp);
-  stageEl.appendChild(card);
-  if(navigator.onLine===false){offlineBlock(card,sp,'「快速出题」');return;}
+/* ---------- AI 出题任务队列（可挂起） ----------
+   设计：目标 N 题拆成每批 6 题，逐批请求。每批完成即写 localStorage，
+   用户可随时离开书架/刷新页面，回来续跑剩余批次。
+   背景：单次请求 12 题会顶穿 Cloudflare 30s 边缘超时，必须拆批。 */
+var AIJOB_KEY='bt_qa_aijob';
+var AIJOB_WANT=12;
+var AIJOB_BATCH=6;
+var AIJOB_MAX_BATCH=3;
+var AIJOB_STALE=10*60*1000;
+var aiJobBusy=false;
+
+function aiJobLoad(){
+  try{var j=JSON.parse(S.getItem(AIJOB_KEY)||'null');return (j&&j.topic&&j.state)?j:null;}catch(e){return null;}
+}
+function aiJobSave(j){try{S.setItem(AIJOB_KEY,JSON.stringify(j));}catch(e){}}
+function aiJobClear(){try{S.setItem(AIJOB_KEY,'');}catch(e){}var b=$('aijobbar');if(b&&b.parentNode)b.parentNode.removeChild(b);}
+
+function aiJobStart(topic,want,material,mode){
+  aiJobSave({id:Date.now(),topic:topic,want:want||AIJOB_WANT,mode:mode||'quick',
+    batch:0,got:[],state:'run',ts:Date.now(),material:material||null,err:''});
+  toast('已开始后台出题，可以先去刷题');
+  renderShelf();
+  aiJobRun();
+}
+
+function aiJobRun(){
+  if(aiJobBusy)return;
+  var j=aiJobLoad();
+  if(!j||j.state!=='run')return;
   var cfg=loadAICfg();
   if(!cfg||!cfg.url||(!isFreeAI(cfg.url)&&!cfg.key)){
-    sp.textContent='⚠️ 没有可用的出题通道，请到 ⚙️ 设置 配置（免 Key 通道默认可用）。';
-    var _s=h('button','btn','⚙️ 去设置');_s.style.width='100%';_s.style.marginTop='8px';
-    _s.onclick=function(){openSettings();};card.appendChild(_s);
-    return;
+    j.state='fail';j.err='没有可用的出题通道';aiJobSave(j);aiJobBar();return;
   }
-  var count=isFreeAI(cfg.url)?12:30;
-  callAI(cfg,makeQuizPrompt(name,count,null),function(res,err){
+  aiJobBusy=true;
+  j.batch++;
+  j.ts=Date.now();
+  aiJobSave(j);
+  var need=Math.max(2,Math.min(AIJOB_BATCH,j.want-j.got.length));
+  callAI(cfg,makeQuizPrompt(j.topic,need,j.material),function(res,err){
+    var cur=aiJobLoad()||j;
+    aiJobBusy=false;
     if(!res||!res.length){
-      sp.textContent='⚠️ 出题失败：'+(err||'AI 未返回有效题目')+'。可重试，或改用「📝 手动录入」。';
-      var _r=h('button','btn ghost','🔄 重试');_r.style.width='100%';_r.style.marginTop='8px';
-      _r.onclick=function(){freeBuild(name);};card.appendChild(_r);
-      var _b=h('button','btn ghost','← 返回书架');_b.style.width='100%';_b.style.marginTop='8px';
-      _b.onclick=function(){renderShelf();};card.appendChild(_b);
+      cur.state='fail';cur.err=err||'AI 未返回有效题目';cur.ts=Date.now();aiJobSave(cur);aiJobBar();
+      if(!cur.got.length)toast('⚠️ 「'+cur.topic+'」出题失败：'+cur.err);
+      else toast('⚠️ 已生成 '+cur.got.length+' 题，后续批次失败');
       return;
     }
-    var _ok=res.filter(examLike),_bad=res.length-_ok.length;
-    sp.textContent='已生成 '+res.length+' 题'+(_bad>0?'，过滤掉 '+_bad+' 道不合格题':'');
-    if(!_ok.length){sp.textContent+='；都不合格，请重试或手动录入。';return;}
-    previewQuestions(name,_ok,card,true);
+    var seen={};cur.got.forEach(function(x){seen[x.q]=1;});
+    res.forEach(function(x){if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);}});
+    cur.ts=Date.now();
+    if(cur.got.length>=cur.want||cur.batch>=AIJOB_MAX_BATCH){
+      cur.state='done';aiJobSave(cur);aiJobBar();
+      toast('✅ 「'+cur.topic+'」已生成 '+cur.got.length+' 题，点书架顶部查看');
+      return;
+    }
+    aiJobSave(cur);aiJobBar();
+    setTimeout(aiJobRun,300);
   });
+}
+
+/* 书架顶部任务条：运行中/失败/已完成三种形态 */
+function aiJobBar(){
+  var old=$('aijobbar');if(old&&old.parentNode)old.parentNode.removeChild(old);
+  var j=aiJobLoad();if(!j)return;
+  var bar=h('div','qcard');bar.id='aijobbar';
+  bar.style.cssText='margin:6px 0;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer';
+  var tag=j.mode==='ai'?'AI 生成题库':'快速出题';
+  var txt=j.state==='run'
+    ? ('🔄「'+j.topic+'」'+tag+'中 '+j.got.length+'/'+j.want+' 题（可离开，回来接着跑）')
+    : j.state==='fail'
+      ? ('⚠️「'+j.topic+'」'+tag+'失败：'+j.err+(j.got.length?('（已生成 '+j.got.length+' 题）'):''))
+      : ('✅「'+j.topic+'」已生成 '+j.got.length+' 题 · 点此预览');
+  var t=ht('div','hint',txt);t.style.flex='1';t.style.minWidth='180px';bar.appendChild(t);
+  if(j.state==='fail'){
+    var rb=h('button','btn ghost','🔄 重试');rb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
+    rb.onclick=function(ev){if(ev)ev.stopPropagation();var c=aiJobLoad()||j;c.state='run';c.err='';c.batch=0;aiJobSave(c);aiJobBar();aiJobRun();};
+    bar.appendChild(rb);
+  }
+  var xb=h('button','btn ghost','✕');xb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
+  xb.onclick=function(ev){if(ev)ev.stopPropagation();aiJobClear();renderShelf();};
+  bar.appendChild(xb);
+  bar.onclick=function(){
+    var c=aiJobLoad();if(!c)return;
+    if(c.state==='run'){toast('正在后台生成，稍等…');return;}
+    if(!c.got.length){toast('还没有生成好的题目');return;}
+    aiJobOpen(c);
+  };
+  if(shelfEl.insertBefore) shelfEl.insertBefore(bar, shelfEl.children[1]||null);
+}
+
+function aiJobOpen(j){
+  showView('stage');clearNode(stageEl);
+  var card=h('div','qcard');stageEl.appendChild(card);
+  previewQuestions(j.topic,j.got.slice(),card,true);
+}
+
+/* 页面加载 / 回到书架时调用：超时任务标失败，运行中的续跑 */
+function aiJobResume(){
+  var j=aiJobLoad();if(!j)return;
+  if(j.state==='run'&&Date.now()-(j.ts||0)>AIJOB_STALE){
+    j.state='fail';j.err='任务中断超时，请重试';aiJobSave(j);
+  }
+  aiJobBar();
+  if(j.state==='run')aiJobRun();
+}
+function freeBuild(name){
+  var cfg=loadAICfg();
+  if(navigator.onLine===false){alert('当前离线，无法出题');return;}
+  if(!cfg||!cfg.url||(!isFreeAI(cfg.url)&&!cfg.key)){
+    showView('stage');clearNode(stageEl);
+    var card=h('div','qcard');
+    card.appendChild(ht('div','hud','🆓 快速出题：'+name));
+    card.appendChild(ht('div','hint','⚠️ 没有可用的出题通道，请到 ⚙️ 设置 配置（免 Key 通道默认可用）。'));
+    var s1=h('button','btn','⚙️ 去设置');s1.style.width='100%';s1.style.marginTop='8px';
+    s1.onclick=function(){openSettings();};card.appendChild(s1);
+    var b1=h('button','btn ghost','← 返回书架');b1.style.width='100%';b1.style.marginTop='8px';
+    b1.onclick=function(){renderShelf();};card.appendChild(b1);
+    stageEl.appendChild(card);
+    return;
+  }
+  aiJobStart(name,AIJOB_WANT,null,'quick');
 }
 // 干扰项：优先挑和正确答案长度接近的标题，选项才有迷惑性
 function pickDistractors(ansTitle,titles,n){
@@ -5322,22 +5415,24 @@ function makeQuizPrompt(name,count,items){
 }
 function aiBuild(name){
   var cfg=loadAICfg();
+  if(navigator.onLine===false){alert('当前离线，无法出题');return;}
   showView('stage');clearNode(stageEl);
-  var card=h('div','qcard');card.appendChild(ht('div','hud','🌐 AI 生成：'+name));
-  var sp=ht('div','hint','正在抓取素材并调用 AI 生成题库…');card.appendChild(sp);
+  var card=h('div','qcard');
+  card.appendChild(ht('div','hud','🌐 AI 生成：'+name));
+  var sp=ht('div','hint','正在抓取素材（约几秒），之后会转入后台出题…');
+  card.appendChild(sp);
   stageEl.appendChild(card);
-  if(navigator.onLine===false){offlineBlock(card,sp,'「AI 建题库」');return;}
-  gatherMaterial(name,function(items){
-    // 免费通道给 15 道（后端输出上限约 1500 token），付费通道翻倍
-    var prompt=makeQuizPrompt(name,isFreeAI(cfg.url)?15:30,items);
-    callAI(cfg,prompt,function(res,err){
-      if(!res||!res.length){sp.textContent='⚠️ AI 未返回有效题目：'+(err||'未知原因')+'。可重试「🔄 换一批」或手动录入。';var back=h('button','btn ghost','← 返回');back.onclick=function(){renderShelf();};card.appendChild(back);return;}
-      var _raw=res.length,_ok=res.filter(examLike),_bad=_raw-_ok.length;
-      sp.textContent='AI 已生成 '+_raw+' 题'+(_bad>0?'，已过滤 '+_bad+' 道百科/书目类题（缺解析来源或含书名/专业/词条）':'');
-      if(!_ok.length){sp.textContent+='；均未达到考试题标准，请重试「🔄 换一批」或手动录入。';var back=h('button','btn ghost','← 返回书架');back.onclick=function(){renderShelf();};card.appendChild(back);return;}
-      previewQuestions(name,_ok,card,true);
-    });
-  });
+  /* 双保险：gatherMaterial 自带 12s 预算，这里再兜一道 —— 万一回调被第三方打断，
+     12s 后直接以无素材启动后台出题，避免用户永久停在「正在抓取素材」。 */
+  var started=false,guard=null;
+  function start(items){
+    if(started)return;
+    started=true;
+    if(guard){clearTimeout(guard);guard=null;}
+    aiJobStart(name,isFreeAI(cfg.url)?12:24,(items&&items.length)?items:null,'ai');
+  }
+  guard=setTimeout(function(){start(null);},12000);
+  gatherMaterial(name,start);
 }
 /* ---------- 边刷边补：自定义题库总量不足时静默补题 ---------- */
 var REFILL_MIN=10;        // 题库总量 ≤ 此值才补（说明已经刷得差不多了）
@@ -5581,11 +5676,21 @@ function fetchCards(terms,cb,topic){
   });
 }
 function gatherMaterial(name,cb){
+  /* 12s 总预算：外网（百度 JSONP / 维基 fetch）慢或挂死时，用已收集到的素材立即交卷，
+     避免用户永久停在「正在抓取素材」。超时也允许空数组，上层 aiBuild 还有兜底。 */
+  var done=false,timer=null,collected=[];
+  function settle(items){
+    if(done)return;
+    done=true;
+    if(timer)clearTimeout(timer);
+    cb(items);
+  }
+  timer=setTimeout(function(){settle(collected);},12000);
   function wikiFallback(){
     wikiSearch(name,function(titles){
-      if(!titles||!titles.length){cb([]);return;}
+      if(!titles||!titles.length){settle(collected);return;}
       var pick=titles.slice(0,12),g=[],p=pick.length;
-      pick.forEach(function(t){wikiSummary(t,function(x){g.push({title:t,desc:x||''});p--;if(p<=0)cb(g);});});
+      pick.forEach(function(t){wikiSummary(t,function(x){g.push({title:t,desc:x||''});p--;if(p<=0)settle(g);});});
     });
   }
   baiduSuggest(name,function(terms){
@@ -5599,8 +5704,10 @@ function gatherMaterial(name,cb){
     });
     list=list.slice(0,12);
     fetchCards(list,function(items,links){
+      collected=items;
       function finish(final){
-        if(final.length>=4)cb(final);else wikiFallback();
+        collected=final;
+        if(final.length>=4)settle(final);else wikiFallback();
       }
       if(items.length>=10){finish(items);return;}
       // 第二轮：用信息框里的关联词条补量（干员 / 地图 / 武器…都藏在 card 的链接里）
@@ -5618,7 +5725,7 @@ function gatherMaterial(name,cb){
       more=more.slice(0,12);
       if(!more.length){finish(items);return;}
       more.forEach(function(t){seen[t]=1;});
-      fetchCards(more,function(items2){finish(items.concat(items2));},name);
+      fetchCards(more,function(items2){collected=items.concat(items2);finish(collected);},name);
     },name);
   });
 }
@@ -5660,7 +5767,13 @@ function wikiSummary(title,cb){
 }
 function wikiSummaryFallback(title,cb){
   var u2='https://zh.wikipedia.org/w/api.php?action=query&prop=extracts&exintro&explaintext&titles='+encodeURIComponent(title)+'&format=json&origin=*';
-  fetch(u2).then(function(r){return r.json();}).then(function(d){try{var pages=d.query.pages;for(var k in pages){if(pages[k].extract){cb(pages[k].extract);return;}}cb('');}catch(e){cb('');}}).catch(function(){cb('');});
+  /* 裸 fetch 补 7s AbortController：网络异常/超时都一律 cb('')，不再无限挂起 */
+  var ctl=null,timer=null;
+  try{ctl=new AbortController();timer=setTimeout(function(){try{ctl.abort();}catch(e){}},7000);}catch(e){}
+  fetch(u2,ctl?{signal:ctl.signal}:undefined).then(function(r){return r.json();}).then(function(d){
+    if(timer)clearTimeout(timer);
+    try{var pages=d.query.pages;for(var k in pages){if(pages[k].extract){cb(pages[k].extract);return;}}cb('');}catch(e){cb('');}
+  }).catch(function(){if(timer)clearTimeout(timer);cb('');});
 }
 var FREE_AI_CFG={url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''};
 function loadAICfg(){
@@ -6812,6 +6925,7 @@ function init(){
   });
   navInit();
   renderShelf();
+  if(typeof aiJobResume==='function')aiJobResume();
   // 启动时不自动联网，避免首页卡顿；联网在书架「🔄 联网更新题库」触发
   registerSW();
 }

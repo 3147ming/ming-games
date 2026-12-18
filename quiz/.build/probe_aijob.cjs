@@ -1,0 +1,102 @@
+/* AI 出题分批队列（可挂起）探针：serve.cjs 静态服务 + 浏览器内 mock fetch。
+   用 fetch mock 而非 mock_api 的 fakeAI，是为了精确控制「每批返回 6 题」与「失败」两态
+   （fakeAI 固定返回 12 题，会一次灌满 12/12，测不出分批中间态）。 */
+const { spawn } = require('child_process');
+const path = require('path');
+const { Session, sleep } = require('./cdp.cjs');
+
+const PORT = 8861;
+const APP = process.argv[2] || ('http://127.0.0.1:' + PORT + '/quiz/');
+const USE_LOCAL = !process.argv[2];
+const pass = [], fail = [];
+function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
+
+/* 安装 AI fetch mock：正常态每次返回 6 题（延迟 800ms，给「0/12」留观察窗口），
+   失败态返回 400（非 transient，callAI 立即失败不重试，避免 6s/15s 重试拖慢测试）。 */
+function installMock(mode) {
+  const delay = mode === 'err' ? 300 : 800;
+  return `(function(){
+    window.__aiMode='${mode}';window.__realFetch=window.fetch;window.__aiCalls=0;
+    window.fetch=function(u,o){
+      if(o&&String(o.method||'').toUpperCase()==='POST'&&String(u).indexOf('/quiz/api/ai')>=0){
+        window.__aiCalls++;
+        if(window.__aiMode==='err'){
+          return new Promise(function(res){setTimeout(function(){res({ok:false,status:400,json:function(){return Promise.resolve({ok:false,err:'BAD_REQ'});}});},${delay});});
+        }
+        var c=window.__aiCalls,arr=[];
+        for(var i=0;i<6;i++)arr.push({q:'化学测试题'+c+'_'+i,a:'选项A'+i,opts:['选项A'+i,'选项B'+i,'选项C'+i,'选项D'+i],exp:'解析'+i,src:'测试来源'});
+        return new Promise(function(res){setTimeout(function(){res({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});},${delay});});
+      }
+      return window.__realFetch.apply(window,arguments);
+    };
+    return 1;})()`;
+}
+
+(async () => {
+  const srv = USE_LOCAL ? spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' }) : null;
+  if (USE_LOCAL) await sleep(700);
+  const s = new Session({ width: 414, height: 896 });
+  try {
+    await s.open(APP);
+    await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
+    await s.waitFor('!!document.querySelector(".book")', 15000);
+    await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return caches.keys();}).then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return 1;})");
+    await s.eval("localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1");
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+
+    // ---------- 1~4：快速出题 → 入队 → 分批 0/12 → 6/12 → 12/12 ----------
+    await s.eval(installMock('ok'));
+    await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
+    await sleep(300);
+    await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学';return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
+    await s.waitFor('!!document.getElementById("aijobbar")', 8000);
+    const bar0 = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+    ck('点快速出题后回到书架并出现 #aijobbar', /出题中 0\/12/.test(bar0), bar0);
+
+    let mid = '';
+    for (let i = 0; i < 30; i++) { await sleep(400); mid = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/6\/12/.test(mid)) break; }
+    ck('每批 6 题：任务条推进到 6/12', /6\/12/.test(mid), mid);
+
+    let fin = '';
+    for (let i = 0; i < 30; i++) { await sleep(400); fin = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成 12 题/.test(fin)) break; }
+    ck('最终 已生成 12 题', /已生成 12 题/.test(fin), fin);
+
+    // ---------- 5：点任务条 → 预览 12 题 ----------
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await s.waitFor("!!document.querySelector('#stage .list-row')", 8000);
+    const rows = await s.eval("document.querySelectorAll('#stage .list-row').length");
+    const hud = await s.eval("(document.querySelector('#stage .hud')||{}).textContent||''");
+    ck('点任务条进入预览且 12 题', rows === 12 && /预览：化学/.test(hud), 'rows=' + rows + ' hud=' + hud);
+
+    // ---------- 6：reload 后任务条仍在（localStorage 持久化） ----------
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+    const afterReload = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+    ck('刷新后任务条仍在（持久化）', /已生成 12 题/.test(afterReload), afterReload);
+
+    // ---------- 7：AI 失败 → 任务条变失败 + 出现「🔄 重试」 ----------
+    await s.eval("localStorage.setItem('bt_qa_aijob','');1");
+    await s.eval(installMock('err'));
+    await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
+    await sleep(300);
+    await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学';return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
+    await s.waitFor('!!document.getElementById("aijobbar")', 8000);
+    let failTxt = '';
+    for (let i = 0; i < 20; i++) { await sleep(400); failTxt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/失败/.test(failTxt)) break; }
+    ck('AI 失败时任务条变失败且出现「🔄 重试」', /失败/.test(failTxt) && /重试/.test(failTxt), failTxt);
+
+    const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));
+    ck('无 JS 异常', errs.length === 0, errs.slice(0, 2).join(' | '));
+  } catch (e) {
+    fail.push('EXCEPTION :: ' + e.message);
+  } finally {
+    console.log('\n=== AI 出题队列探针：' + pass.length + '/' + (pass.length + fail.length) + ' 通过 ===');
+    pass.forEach(t => console.log('  ✓ ' + t));
+    fail.forEach(t => console.log('  ✗ ' + t));
+    await s.close();
+    try { srv && srv.kill('SIGKILL'); } catch (e) {}
+  }
+})().catch(e => { console.error(e); process.exit(1); });
