@@ -54,23 +54,25 @@ ck('ACADEMIC_RE 不误伤普通主题（三角洲/咖啡）', !P.isAcademic('三
     await s.reload();
     await s.ensureLoaded();
     await s.waitFor('!!document.querySelector(".book")', 15000);
-    await s.eval("window.confirm=function(){return true;};window.alert=function(){};window.fetch=function(){return Promise.reject(new Error('probe: 不联网'));};1");
+    await s.eval("window.confirm=function(){return true;};window.alert=function(){};window.__probe_urls=[];window.fetch=function(u,o){window.__probe_urls.push(String(u));return Promise.reject(new Error('probe: 不联网'));};1");
 
-    /* ---------- A. 免费搜索：学科主题立刻拦，不再白等 6 秒 ---------- */
+    /* ---------- A. 快速出题：不抓百科/维基，直接进 AI 出题态 ---------- */
     await clickText('.act', '新建');
     await s.waitFor("!!document.querySelector('#curOverlay input')", 8000);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='文学';return 1;})()");
     const t0 = Date.now();
-    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return /免费搜索/.test(x.textContent)})[0];if(b)b.click();return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return /快速出题/.test(x.textContent)})[0];if(b)b.click();return 1;})()");
     let hit = false, waited = 0;
     for (let i = 0; i < 25; i++) {
       await sleep(200); waited = Date.now() - t0;
       const t = await txt('#stage');
-      if (/学科类主题/.test(t)) { hit = true; break; }
+      if (/快速出题/.test(t)) { hit = true; break; }
     }
-    ck('免费搜索学科主题立即给提示（不等抓资料）', hit && waited < 3000, '耗时 ' + waited + 'ms');
+    ck('点「快速出题」后不发百科/维基请求，直接进入出题态', hit && waited < 3000, '耗时 ' + waited + 'ms');
     const fbTxt = await txt('#stage');
-    ck('提示同时给出「配置 AI」与「手动录入」两条出路', /配置 AI/.test(fbTxt) && /手动录入/.test(fbTxt), fbTxt.replace(/\s+/g, ' ').slice(0, 90));
+    ck('不再出现「学科类主题」拦截提示', !/学科类主题/.test(fbTxt), fbTxt.replace(/\s+/g, ' ').slice(0, 90));
+    const urls = await s.eval("window.__probe_urls||[]");
+    ck('未请求百科/维基（只走云端 AI 出题）', urls.every(function(u){return !/baidu|wikipedia|wiki/.test(u);}), urls.slice(0, 4).join(' | '));
     ck('没有真的去抓百科（无 list-row 生成）', (await s.eval("document.querySelectorAll('#stage .list-row').length")) === 0);
 
     /* ---------- B. 手写题点「不会」不进本局错题 ---------- */

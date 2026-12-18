@@ -212,8 +212,8 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     await s.eval(`(function(){var c=document.querySelector('#curOverlay .close');if(c)c.click();return 1;})()`);
     await sleep(200);
     await s.eval(`(function(){var a=document.querySelector('.section-title .act');if(a){a.click();return 1;}return 0;})()`);
-    await s.waitFor(`document.body.textContent.indexOf('免费搜索')>=0`, 5000);
-    const modes = await s.eval(`['AI 生成','免费搜索','手动录入'].filter(function(t){return document.body.textContent.indexOf(t)>=0;}).join(',')`);
+    await s.waitFor(`document.body.textContent.indexOf('快速出题')>=0`, 5000);
+    const modes = await s.eval(`['AI 生成','快速出题','手动录入'].filter(function(t){return document.body.textContent.indexOf(t)>=0;}).join(',')`);
     ck('新建分类面板三条通道都在', modes.split(',').length === 3, modes);
     await s.eval(clickText('#curOverlay .btn', '取消') + '||1');
     await sleep(200);

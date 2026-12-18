@@ -143,16 +143,16 @@ function pngSize(file) {
     await sleep(500);
     await s.eval(`(function(){var a=document.querySelectorAll('.act');for(var i=0;i<a.length;i++){if(a[i].textContent.indexOf('新建')>=0){a[i].click();return 1;}}return 0;})()`);
     await sleep(450);
-    const panelOpen = await s.eval(`(function(){var p=document.querySelector('.panel');return !!p && p.textContent.indexOf('免费搜索生成')>=0;})()`);
+    const panelOpen = await s.eval(`(function(){var p=document.querySelector('.panel');return !!p && p.textContent.indexOf('快速出题')>=0;})()`);
     ok(panelOpen, '新建题库面板可打开（离线）');
     if (panelOpen) {
       await s.eval(`(function(){var i=document.querySelector('.panel input');if(i){i.value='离线测试';}return 1;})()`);
-      await s.eval(`(function(){var bs=document.querySelectorAll('.panel .btn');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('免费搜索')>=0){bs[i].click();return 1;}}return 0;})()`);
+      await s.eval(`(function(){var bs=document.querySelectorAll('.panel .btn');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('快速出题')>=0){bs[i].click();return 1;}}return 0;})()`);
       await sleep(800);
       const hint = await stageHint();
-      ok(hint.indexOf('当前没有网络') >= 0, '离线时「🆓 免费搜索建题库」明确提示网络不可用', hint.slice(0, 60));
+      ok(hint.indexOf('当前没有网络') >= 0, '离线时「🆓 快速出题」明确提示网络不可用', hint.slice(0, 60));
     } else {
-      ok(false, '离线时「🆓 免费搜索建题库」明确提示网络不可用', '面板未打开');
+      ok(false, '离线时「🆓 快速出题」明确提示网络不可用', '面板未打开');
     }
 
     const jsErr1 = s.errors.filter(e => !/favicon|sw\.js/i.test(e));

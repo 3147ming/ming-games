@@ -3143,7 +3143,7 @@ function openNewCategory(){
   ov.p.appendChild(ht('div','hint','输入任意分类名，自动生成题目，不再只靠手动录入。'));
   var nm=h('input');nm.placeholder='分类名，如：三角洲 / 化学 / 三国';nm.style.margin='8px 0';ov.p.appendChild(nm);
   var bAI=h('button','btn gold',aiEntryLabel());
-  var bFree=h('button','btn','🆓 免费搜索生成（无需 Key）');
+  var bFree=h('button','btn','🆓 快速出题（无需 Key）');
   var bManual=h('button','btn ghost','📝 手动录入');
   var bClose=h('button','btn ghost','取消');
   [bAI,bFree,bManual,bClose].forEach(function(b){b.style.width='100%';b.style.marginTop='8px';b.style.display='block';});
@@ -3161,23 +3161,31 @@ function offlineBlock(card,sp,what){
 function freeBuild(name){
   showView('stage');clearNode(stageEl);
   var card=h('div','qcard');
-  card.appendChild(ht('div','hud','🆓 免费搜索：'+name));
-  var sp=ht('div','hint','正在抓取资料（百度百科优先，维基百科兜底）…');card.appendChild(sp);
+  card.appendChild(ht('div','hud','🆓 快速出题：'+name));
+  var sp=ht('div','hint','正在用云端 AI 出题（不抓网页，直接生成）…');card.appendChild(sp);
   stageEl.appendChild(card);
-  if(navigator.onLine===false){offlineBlock(card,sp,'「免费搜索建题库」');return;}
-  /* 4.0.1-4：学科主题在抓资料之前就拦下 —— 以前要等百度百科 6 秒抓完、到 finishFree 才说
-     「这不是考试题」，白等一场。这里直接给「配置 AI / 手动录入」两条出路。 */
-  if(isAcademic(name)){
-    sp.textContent='⚠️ 「'+name+'」是学科类主题，免费搜索只能生成「百科词条/书名」类检索题，不是考试题。请到 ⚙️ 设置 配置 AI（命题老师模式）生成试卷题，或用「📝 手动录入」。';
-    var _mb=h('button','btn','📝 手动录入「'+name+'」');_mb.style.width='100%';_mb.style.marginTop='8px';
-    _mb.onclick=function(){openEditor(name);};card.appendChild(_mb);
-    var _bk=h('button','btn ghost','← 返回书架');_bk.style.width='100%';_bk.style.marginTop='8px';
-    _bk.onclick=function(){renderShelf();};card.appendChild(_bk);
+  if(navigator.onLine===false){offlineBlock(card,sp,'「快速出题」');return;}
+  var cfg=loadAICfg();
+  if(!cfg||!cfg.url||(!isFreeAI(cfg.url)&&!cfg.key)){
+    sp.textContent='⚠️ 没有可用的出题通道，请到 ⚙️ 设置 配置（免 Key 通道默认可用）。';
+    var _s=h('button','btn','⚙️ 去设置');_s.style.width='100%';_s.style.marginTop='8px';
+    _s.onclick=function(){openSettings();};card.appendChild(_s);
     return;
   }
-  gatherMaterial(name,function(items){
-    if(!items||items.length<4){sp.textContent='⚠️ 该主题抓不到足够资料（网络受限或词条太少），请手动录入或配置 AI（⚙️ 设置）。';var back=h('button','btn ghost','← 返回');back.onclick=function(){renderShelf();};card.appendChild(back);return;}
-    finishFree(name,items,sp,card);
+  var count=isFreeAI(cfg.url)?12:30;
+  callAI(cfg,makeQuizPrompt(name,count,null),function(res,err){
+    if(!res||!res.length){
+      sp.textContent='⚠️ 出题失败：'+(err||'AI 未返回有效题目')+'。可重试，或改用「📝 手动录入」。';
+      var _r=h('button','btn ghost','🔄 重试');_r.style.width='100%';_r.style.marginTop='8px';
+      _r.onclick=function(){freeBuild(name);};card.appendChild(_r);
+      var _b=h('button','btn ghost','← 返回书架');_b.style.width='100%';_b.style.marginTop='8px';
+      _b.onclick=function(){renderShelf();};card.appendChild(_b);
+      return;
+    }
+    var _ok=res.filter(examLike),_bad=res.length-_ok.length;
+    sp.textContent='已生成 '+res.length+' 题'+(_bad>0?'，过滤掉 '+_bad+' 道不合格题':'');
+    if(!_ok.length){sp.textContent+='；都不合格，请重试或手动录入。';return;}
+    previewQuestions(name,_ok,card,true);
   });
 }
 // 干扰项：优先挑和正确答案长度接近的标题，选项才有迷惑性
@@ -3278,8 +3286,8 @@ function aiBuild(name){
   gatherMaterial(name,function(items){
     // 免费通道给 15 道（后端输出上限约 1500 token），付费通道翻倍
     var prompt=makeQuizPrompt(name,isFreeAI(cfg.url)?15:30,items);
-    callAI(cfg,prompt,function(res){
-      if(!res||!res.length){sp.textContent='⚠️ AI 未返回有效题目（可能是网络/Key/跨域问题）。可改用「🆓 免费搜索」或手动录入。';var back=h('button','btn ghost','← 返回');back.onclick=function(){renderShelf();};card.appendChild(back);return;}
+    callAI(cfg,prompt,function(res,err){
+      if(!res||!res.length){sp.textContent='⚠️ AI 未返回有效题目：'+(err||'未知原因')+'。可重试「🔄 换一批」或手动录入。';var back=h('button','btn ghost','← 返回');back.onclick=function(){renderShelf();};card.appendChild(back);return;}
       var _raw=res.length,_ok=res.filter(examLike),_bad=_raw-_ok.length;
       sp.textContent='AI 已生成 '+_raw+' 题'+(_bad>0?'，已过滤 '+_bad+' 道百科/书目类题（缺解析来源或含书名/专业/词条）':'');
       if(!_ok.length){sp.textContent+='；均未达到考试题标准，请重试「🔄 换一批」或手动录入。';var back=h('button','btn ghost','← 返回书架');back.onclick=function(){renderShelf();};card.appendChild(back);return;}

@@ -23,25 +23,26 @@ const JUNK = /Android|安卓|iOS|吴彦祖|虚幻引擎|视频|影院|金币|香
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
 
-    // ---------- A. 免费通道：三角洲 去噪 ----------
+    // ---------- A. 快速出题：走云端 AI gen（本地 mock AI 返回） ----------
     await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
     await sleep(300);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='三角洲';return 1;})()");
-    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('免费搜索')>=0;})[0];b.click();return 1;})()");
+    await s.eval("(function(){window.__realFetch=window.fetch;window.fetch=function(u,o){if(o&&String(o.method||'').toUpperCase()==='POST'){var arr=[];for(var i=0;i<12;i++)arr.push({q:'三角洲作战题'+i,a:'特种部队'+i,opts:['特种部队'+i,'零号大坝'+(i+1),'长弓溪谷'+(i+2),'蜂医'+(i+3)],exp:'解析'+i,src:'测试来源'});return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});}return window.__realFetch.apply(window,arguments);};return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
     let rows = [];
     for (let i = 0; i < 24; i++) {
-      await sleep(2000);
+      await sleep(1000);
       rows = JSON.parse(await s.eval("JSON.stringify([].slice.call(document.querySelectorAll('#stage .list-row')).map(function(r){return r.textContent.replace(/\\s+/g,' ');}))"));
       if (rows.length) break;
       const t = await s.eval("document.getElementById('stage').textContent||''");
-      if (/资料不足|抓不到|凑不出/.test(t)) break;
+      if (/出题失败|未返回有效题目|都不合格/.test(t)) break;
     }
     const hud = await s.eval("(document.querySelector('#stage .hud')||{}).textContent||''");
-    ck('三角洲免费生成 ≥3 题', rows.length >= 3, 'rows=' + rows.length + ' | ' + hud);
+    ck('快速出题（三角洲）生成 ≥3 题', rows.length >= 3, 'rows=' + rows.length + ' | ' + hud);
     const junkHits = rows.filter(r => JUNK.test(r));
-    ck('免费题目不含 Android/iOS/吴彦祖 等无关实体', junkHits.length === 0, junkHits.slice(0, 2).join(' | '));
+    ck('快速出题不含 Android/iOS/吴彦祖 等无关实体', junkHits.length === 0, junkHits.slice(0, 2).join(' | '));
     const related = rows.filter(r => /三角洲|蜂医|特种部队|零号大坝|长弓溪谷/.test(r)).length;
-    ck('免费题目全部与主题相关', related === rows.length && rows.length > 0, related + '/' + rows.length);
+    ck('快速出题全部与主题相关', related === rows.length && rows.length > 0, related + '/' + rows.length);
 
     // 入库后看真实选项是否同主题
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#stage .btn')).filter(function(x){return x.textContent.indexOf('入库并开始')>=0;})[0];if(b)b.click();return 1;})()");
