@@ -31,6 +31,7 @@ import { ABILITY } from './config.js';
 export const OPERATORS = [
   {
     id: 'vulcan',
+    portrait: 'assets/art/operators/vulcan.jpg',
     code: 'VULCAN',
     callsign: '火神',
     role: 'ASSAULT',
@@ -50,6 +51,7 @@ export const OPERATORS = [
   },
   {
     id: 'veil',
+    portrait: 'assets/art/operators/veil.jpg',
     code: 'VEIL',
     callsign: '帷幕',
     role: 'RECON',
@@ -69,6 +71,7 @@ export const OPERATORS = [
   },
   {
     id: 'pulse',
+    portrait: 'assets/art/operators/pulse.jpg',
     code: 'PULSE',
     callsign: '脉冲',
     role: 'SUPPORT',
@@ -88,6 +91,7 @@ export const OPERATORS = [
   },
   {
     id: 'cinder',
+    portrait: 'assets/art/operators/cinder.jpg',
     code: 'CINDER',
     callsign: '余烬',
     role: 'CONTROL',

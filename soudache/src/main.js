@@ -2554,6 +2554,8 @@ const ui = createUI(uiRoot, {
 }, {
   // 无障碍（P1-7）：系统开了「减少动态效果」时，HUD 只保留信息、不保留闪烁/弹动
   reducedMotion: device.reducedMotion,
+  // 触屏模式：右键返回路径在手机端不启用（ui.js 用它拦截）
+  touchMode,
   // 准星样式：从存档读初值（坏档已由 Storage 钳制成合法枚举）
   crosshairStyle: save.settings.crosshairStyle,
   // UI 点击音：走音频总线（受音量/静音统一管理），采样没就绪时自动退回合成短音
@@ -2614,12 +2616,13 @@ window.addEventListener('mouseup', (ev) => {
   if (ev.button === 0) input.fire = false;
 });
 
-// 战斗内抑制鼠标按键触发的系统手势：右键菜单、长按右键前进/后退、侧键（X1/X2）导航。
-// 仅在 battle 屏幕拦截；菜单 / HUD 的 DOM 交互（左键等）不受影响。
+// 抑制鼠标按键触发的系统手势：右键菜单、长按右键前进/后退、侧键（X1/X2）导航。
+// contextmenu 全屏拦截（游戏内任何屏都不该弹浏览器菜单）；侧键手势仍只在 battle 拦，
+// 避免影响大厅 DOM 交互（左键等）。
 const suppressMouseGesture = (ev) => {
+  if (ev.type === 'contextmenu') { ev.preventDefault(); return; }
   if (screen !== 'battle') return;
   const btn = ev.button;
-  if (ev.type === 'contextmenu') { ev.preventDefault(); return; }
   if ((ev.type === 'auxclick' || ev.type === 'mousedown') && (btn === 2 || btn === 3 || btn === 4)) {
     ev.preventDefault();
   }
@@ -2627,6 +2630,10 @@ const suppressMouseGesture = (ev) => {
 window.addEventListener('contextmenu', suppressMouseGesture);
 window.addEventListener('auxclick', suppressMouseGesture);
 window.addEventListener('mousedown', suppressMouseGesture);
+
+// 右键返回已由 ui.js 的 window mousedown 监听实现（handleBack：面板层级出栈 + 屏幕级返回，
+// 且对搜刮面板内右键做了豁免）。这里不再派发 Escape —— 否则同一次右键会触发两次返回：
+// 局内右键关背包后，第二次 Escape 会误进暂停。contextmenu 的全屏 preventDefault 由上方完成。
 
 window.addEventListener('blur', () => {
   input.up = false;

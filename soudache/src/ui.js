@@ -120,6 +120,8 @@ export function createUI(root, handlers, opts) {
   let reducedMotion = !!(opts && opts.reducedMotion);
   // 准星样式（个性化设置）：由 main 经 setCrosshairStyle 注入，只影响绘制形态，不改弹道/扩散真值。
   let crosshairStyle = (opts && opts.crosshairStyle) || 'classic';
+  // 触屏模式：手机端不启用右键返回路径（触屏本就不会发 button=2，双层防御）。
+  const touchMode = !!(opts && opts.touchMode);
   // UI 点击音：由 main.js 注入音频总线。没有时静默（单测/无音频环境不报错）。
   const sfx = (opts && opts.audio) || null;
   /** 播一声 UI 点击。减少动态效果时仍然给声音（声音不是"动态效果"），静音由 audio 自己处理。 */
@@ -2088,6 +2090,19 @@ export function createUI(root, handlers, opts) {
       const card = el('div', `opdex-card${on ? ' active' : ''}`);
       card.style.setProperty('--op-color', op.color);
 
+      // 干员立绘：默认 hidden，图片真正解码成功才显示（加载失败/缺资源不留破图）。
+      if (op.portrait) {
+        const portrait = el('div', 'opdex-portrait');
+        portrait.hidden = true;
+        const img = new Image();
+        img.onload = () => {
+          portrait.style.backgroundImage = `url("${op.portrait}")`;
+          portrait.hidden = false;
+        };
+        img.src = op.portrait;
+        card.appendChild(portrait);
+      }
+
       const head = el('div', 'opdex-head');
       head.appendChild(el('div', 'opdex-code', op.code));
       const names = el('div', 'opdex-names');
@@ -2954,10 +2969,12 @@ export function createUI(root, handlers, opts) {
     return false;
   }
 
-  // 右键 = 返回/关闭：仅在指针未锁定时生效（战斗中锁定右键仍是开镜，见 input.js）。
+  // 右键 = 返回/关闭：仅在指针未锁定、非触屏时生效（战斗中锁定右键仍是开镜，见 input.js）。
   // 必须在 window 上监听，面板/DOM 元素都可能吞掉冒泡；nav 手势由 preventDefault 抑制。
+  // 不做时间窗去重：浏览器单次物理右键只发一次 mousedown，而"关弹窗后立刻回菜单"
+  // 这类连续右键是正常操作，120ms 时间窗会把它误判成同一次而吞掉第二下（probe-pc-controls 实测）。
   window.addEventListener('mousedown', (ev) => {
-    if (ev.button !== 2) return;
+    if (ev.button !== 2 || touchMode) return;
     if (window.SOUDACHE && window.SOUDACHE.input && window.SOUDACHE.input.locked) return;
     // 搜刮面板内右键交给 lootui 的 contextmenu（装备菜单 / 丢弃），不能被"返回"抢先关掉。
     if (ev.target.closest?.('.lg-overlay:not(.hidden)')) return;
