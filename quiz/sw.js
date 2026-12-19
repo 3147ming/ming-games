@@ -15,7 +15,7 @@
      不要手工改；产物一变缓存名就变，旧缓存会在 activate 里被清掉。
    ============================================================= */
 
-var VERSION = 'quiz-e235ddb765';
+var VERSION = 'quiz-01972f641d';
 var CACHE = VERSION;
 var BASE = self.registration ? self.registration.scope : self.location.href.replace(/sw\.js.*$/, '');
 

@@ -5213,16 +5213,17 @@ var AIJOB_BATCH=6;
 var AIJOB_MAX_BATCH=3;   /* 兜底值；实际上限按 want 动态算：ceil(want/BATCH)+1 */
 var AIJOB_STALE=10*60*1000;
 var aiJobBusy=false;
+var aiJobTimer=null;   /* 运行态任务条每秒刷文案的定时器 */
 
 function aiJobLoad(){
   try{var j=JSON.parse(S.getItem(AIJOB_KEY)||'null');return (j&&j.topic&&j.state)?j:null;}catch(e){return null;}
 }
 function aiJobSave(j){try{S.setItem(AIJOB_KEY,JSON.stringify(j));}catch(e){}}
-function aiJobClear(){try{S.setItem(AIJOB_KEY,'');}catch(e){}var b=$('aijobbar');if(b&&b.parentNode)b.parentNode.removeChild(b);}
+function aiJobClear(){stopAiJobTimer();try{S.setItem(AIJOB_KEY,'');}catch(e){}var b=$('aijobbar');if(b&&b.parentNode)b.parentNode.removeChild(b);}
 
 function aiJobStart(topic,want,material,mode){
   aiJobSave({id:Date.now(),topic:topic,want:want||AIJOB_WANT,mode:mode||'quick',
-    batch:0,got:[],state:'run',ts:Date.now(),material:material||null,err:''});
+    batch:0,got:[],state:'run',ts:Date.now(),startedAt:Date.now(),material:material||null,err:''});
   toast('已开始后台出题，可以先去刷题');
   renderShelf();
   aiJobRun();
@@ -5236,6 +5237,8 @@ function aiJobRun(){
   if(!cfg||!cfg.url||(!isFreeAI(cfg.url)&&!cfg.key)){
     j.state='fail';j.err='没有可用的出题通道';aiJobSave(j);aiJobBar();return;
   }
+  /* 队列二：任务级降级 —— 若本任务已降级到 quiz-mini，覆盖配置里的模型名 */
+  if(cfg&&j.forceModel&&isFreeAI(cfg.url))cfg={url:cfg.url,key:cfg.key,model:j.forceModel,proxy:cfg.proxy};
   aiJobBusy=true;
   j.batch++;
   j.ts=Date.now();
@@ -5247,6 +5250,18 @@ function aiJobRun(){
     /* 任务已被取消（aiJobClear）或被新任务替换：丢弃这批结果，绝不写回 */
     if(!cur||cur.id!==j.id)return;
     if(!res||!res.length){
+      /* 队列二：单批瞬态失败自动降级到 quiz-mini（每个任务只降一次，本批不占批次额） */
+      var transient=/503|504|超时|网络错误|AI 返回空内容|云端 AI 未启用/.test(String(err||''));
+      if(transient&&!cur.fb&&String((cfg&&cfg.model)||'')!=='quiz-mini'){
+        cur.fb=1;
+        cur.forceModel='quiz-mini';
+        cur.batch=Math.max(0,(cur.batch||1)-1);
+        cur.ts=Date.now();aiJobSave(cur);aiJobBar();
+        toast('⚠️ 本批超时或被限流，已自动改用轻量模型重试');
+        aiJobBusy=false;
+        setTimeout(aiJobRun,300);
+        return;
+      }
       cur.state='fail';cur.err=err||'AI 未返回有效题目';cur.ts=Date.now();aiJobSave(cur);aiJobBar();
       if(!cur.got.length)toast('⚠️ 「'+cur.topic+'」出题失败：'+cur.err);
       else toast('⚠️ 已生成 '+cur.got.length+' 题，后续批次失败');
@@ -5266,34 +5281,62 @@ function aiJobRun(){
   });
 }
 
-/* 书架顶部任务条：运行中/失败/已完成三种形态 */
-function aiJobBar(){
-  var old=$('aijobbar');if(old&&old.parentNode)old.parentNode.removeChild(old);
-  var j=aiJobLoad();if(!j)return;
-  var bar=h('div','qcard');bar.id='aijobbar';
-  bar.style.cssText='margin:6px 0;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer';
+/* 书架顶部任务条：运行中/失败/已完成三种形态。
+   运行态每秒只刷文案节点（不整条重建，避免按钮闪烁 / 探针取不到 #aijobbar）。 */
+function aiJobRunText(j){
   var tag=j.mode==='ai'?'AI 生成题库':'快速出题';
-  var txt=j.state==='run'
-    ? ('🔄「'+j.topic+'」'+tag+'中 '+j.got.length+'/'+j.want+' 题（可离开，回来接着跑）')
-    : j.state==='fail'
-      ? ('⚠️「'+j.topic+'」'+tag+'失败：'+j.err+(j.got.length?('（已生成 '+j.got.length+' 题）'):''))
-      : ('✅「'+j.topic+'」已生成 '+j.got.length+' 题 · 点此预览');
-  var t=ht('div','hint',txt);t.style.flex='1';t.style.minWidth='180px';bar.appendChild(t);
-  if(j.state==='fail'){
-    var rb=h('button','btn ghost','🔄 重试');rb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
-    rb.onclick=function(ev){if(ev)ev.stopPropagation();var c=aiJobLoad()||j;c.state='run';c.err='';c.batch=0;aiJobSave(c);aiJobBar();aiJobRun();};
-    bar.appendChild(rb);
+  var total=Math.ceil((j.want||AIJOB_WANT)/AIJOB_BATCH);
+  var curB=Math.min(j.batch||1,total);
+  var secs=Math.max(0,Math.round((Date.now()-(j.startedAt||j.ts||Date.now()))/1000));
+  return '🔄「'+j.topic+'」'+tag+'中 '+j.got.length+'/'+j.want+' 题 · 第 '+curB+'/'+total+' 批 · 已 '+secs+'s（可离开，回来接着跑）';
+}
+function aiJobBarText(j){
+  if(j.state==='run')return aiJobRunText(j);
+  if(j.state==='fail')return '⚠️「'+j.topic+'」'+(j.mode==='ai'?'AI 生成题库':'快速出题')+'失败：'+j.err+(j.got.length?('（已生成 '+j.got.length+' 题）'):'');
+  return '✅「'+j.topic+'」已生成 '+j.got.length+' 题 · 点此预览';
+}
+function stopAiJobTimer(){if(aiJobTimer){clearInterval(aiJobTimer);aiJobTimer=null;}}
+function refreshAiJobBarText(){
+  var j=aiJobLoad();
+  if(!j||j.state!=='run'){stopAiJobTimer();return;}
+  var old=$('aijobbar');if(!old)return;
+  var t=old.querySelector('.hint');if(t)t.textContent=aiJobRunText(j);
+}
+function aiJobBar(){
+  var j=aiJobLoad();
+  var old=$('aijobbar');
+  if(!j){stopAiJobTimer();if(old&&old.parentNode)old.parentNode.removeChild(old);return;}
+  var text=aiJobBarText(j);
+  if(old){
+    if(old.getAttribute('data-state')===j.state){
+      var t0=old.querySelector('.hint');if(t0)t0.textContent=text;
+    }else{
+      if(old.parentNode)old.parentNode.removeChild(old);old=null;
+    }
   }
-  var xb=h('button','btn ghost','✕');xb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
-  xb.onclick=function(ev){if(ev)ev.stopPropagation();aiJobClear();renderShelf();};
-  bar.appendChild(xb);
-  bar.onclick=function(){
-    var c=aiJobLoad();if(!c)return;
-    if(c.state==='run'){toast('正在后台生成，稍等…');return;}
-    if(!c.got.length){toast('还没有生成好的题目');return;}
-    aiJobOpen(c);
-  };
-  if(shelfEl.insertBefore) shelfEl.insertBefore(bar, shelfEl.children[1]||null);
+  if(!old){
+    var bar=h('div','qcard');bar.id='aijobbar';bar.setAttribute('data-state',j.state);
+    bar.style.cssText='margin:6px 0;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer';
+    var t=ht('div','hint',text);t.style.flex='1';t.style.minWidth='180px';bar.appendChild(t);
+    if(j.state==='fail'){
+      var rb=h('button','btn ghost','🔄 重试');rb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
+      rb.onclick=function(ev){if(ev)ev.stopPropagation();var c=aiJobLoad()||j;c.state='run';c.err='';c.batch=0;aiJobSave(c);aiJobBar();aiJobRun();};
+      bar.appendChild(rb);
+    }
+    var xb=h('button','btn ghost','✕');xb.style.cssText='width:auto;padding:3px 10px;font-size:13px';
+    xb.onclick=function(ev){if(ev)ev.stopPropagation();aiJobClear();renderShelf();};
+    bar.appendChild(xb);
+    bar.onclick=function(){
+      var c=aiJobLoad();if(!c)return;
+      if(c.state==='run'){toast('正在后台生成，稍等…');return;}
+      if(!c.got.length){toast('还没有生成好的题目');return;}
+      aiJobOpen(c);
+    };
+    if(shelfEl.insertBefore) shelfEl.insertBefore(bar, shelfEl.children[1]||null);
+    old=bar;
+  }
+  if(j.state==='run'){if(!aiJobTimer)aiJobTimer=setInterval(refreshAiJobBarText,1000);}
+  else{stopAiJobTimer();}
 }
 
 function aiJobOpen(j){
@@ -5587,6 +5630,31 @@ function previewQuestions(name,qs,card,aiOk){
       });
       if(filtered){alert('已过滤 '+filtered+' 道不合规题（缺解析/来源或含书名/专业/词条），未入库。');}
       if(bad){alert('有 '+bad+' 题选项不合规（必须 4 个互不相同、且包含答案），请「✏️ 改」或取消勾选后再入库。');return;}
+      /* 跨题库查重：题干归一化后与（1）本次已选内部（2）其他自定义题库（3）内置 POOLS 比对 */
+      function normQ(s){return String(s||'').replace(/[\s\u3000]/g,'').replace(/[，。、；：？！""''（）()【】\[\],.;:?!"']/g,'').toLowerCase().slice(0,40);}
+      var seenQ={},dupes=0,keptQ=[],bankQ={};
+      try{
+        Object.keys(custom).forEach(function(k){
+          if(k===name||!custom[k])return;
+          custom[k].forEach(function(q){var n=normQ(q&&q.q);if(n)bankQ[n]=1;});
+        });
+        if(typeof POOLS!=='undefined'&&POOLS){
+          Object.keys(POOLS).forEach(function(k){
+            var a=POOLS[k];
+            if(a&&a.length&&a[0]&&typeof a[0]==='object'&&a[0].q!==undefined){
+              a.forEach(function(q){var n=normQ(q&&q.q);if(n)bankQ[n]=1;});
+            }
+          });
+        }
+      }catch(e){}
+      final.forEach(function(Q){
+        var n=normQ(Q.q);
+        if(!n)return;
+        if(bankQ[n]||seenQ[n]){dupes++;return;}
+        seenQ[n]=1;keptQ.push(Q);
+      });
+      final=keptQ;
+      if(dupes)alert('已跳过 '+dupes+' 道与现有题库重复的题（题干前 40 字归一化比对）。');
       if(!final.length){alert('请至少保留一题');return;}
       if(custom[name]&&!confirm('已存在同名题库「'+name+'」，覆盖它？'))return;
       custom[name]=final;saveCustom(custom);renderShelf();startType(null,name);
