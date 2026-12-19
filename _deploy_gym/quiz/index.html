@@ -5251,7 +5251,9 @@ function aiJobRun(){
     if(!cur||cur.id!==j.id)return;
     if(!res||!res.length){
       /* 队列二：单批瞬态失败自动降级到 quiz-mini（每个任务只降一次，本批不占批次额） */
-      var transient=/503|504|超时|网络错误|AI 返回空内容|云端 AI 未启用/.test(String(err||''));
+      /* 502/503/504 经 aiWhy() 会变成中文（"云端 AI 出错/未启用/超时"），
+         所以既留状态码也留中文特征，否则 502 这一档永远匹配不到、不会降级 */
+      var transient=/502|503|504|出错|超时|网络错误|AI 返回空内容|云端 AI 未启用/.test(String(err||''));
       if(transient&&!cur.fb&&String((cfg&&cfg.model)||'')!=='quiz-mini'){
         cur.fb=1;
         cur.forceModel='quiz-mini';
