@@ -2978,6 +2978,9 @@ export function createUI(root, handlers, opts) {
     if (window.SOUDACHE && window.SOUDACHE.input && window.SOUDACHE.input.locked) return;
     // 搜刮面板内右键交给 lootui 的 contextmenu（装备菜单 / 丢弃），不能被"返回"抢先关掉。
     if (ev.target.closest?.('.lg-overlay:not(.hidden)')) return;
+    // 仓库物品格的右键交给 stashGridEl 的 contextmenu（弹物品菜单），不能被"返回"抢先退回主菜单。
+    // 只豁免物品格；仓库空白处右键仍按"右键=返回"退回菜单。
+    if (ev.target.closest?.('[data-role="stash-grid"] .grid-item')) return;
     if (handleBack()) ev.preventDefault();
   });
 
