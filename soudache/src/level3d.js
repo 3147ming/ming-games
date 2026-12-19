@@ -128,6 +128,14 @@ const PBR_CONTAINER_TYPES = new Set(['crate', 'weaponbox']);
  * @returns {object} 关卡句柄
  */
 export function buildLevel(scene, map, rng, quality = 'high') {
+  // B2.2：装饰面标记 —— hitscan 不参与碰撞的视觉面统一打 userData.decor，
+  // 弹孔射线求交会跳过它们，避免弹孔贴在灌木/光效/容器等「子弹实际穿过去」的物体上。
+  const markDecor = (obj) => {
+    if (!obj) return obj;
+    obj.userData.decor = true;
+    if (typeof obj.traverse === 'function') obj.traverse((o) => { o.userData.decor = true; });
+    return obj;
+  };
   const group = new THREE.Group();
   group.name = 'level';
   scene.add(group);
@@ -140,6 +148,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   /* ---------------- 地面 ---------------- */
 
   const ground = buildGround(map);
+  markDecor(ground);
   group.add(ground);
   // W8：大图 ground 是 Group（多 chunk 共享材质），小图仍是单 Mesh。统一收集可 dispose 资源。
   const groundChunks = ground.userData && ground.userData.groundChunks;
@@ -301,6 +310,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   ceiling.castShadow = false;
   ceiling.receiveShadow = false;
   ceiling.name = 'ceiling';
+  markDecor(ceiling);
   group.add(ceiling);
   disposables.push(ceilGeo, ceilMat);
 
@@ -416,6 +426,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     roofProps.castShadow = true;
     roofProps.receiveShadow = true;
     roofProps.name = 'roofProps';
+    markDecor(roofProps);
     group.add(roofProps);
     disposables.push(propGeo, propMat);
   }
@@ -424,6 +435,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   beams.castShadow = false;
   beams.receiveShadow = false;
   beams.name = 'ceilingBeams';
+  markDecor(beams);
   group.add(beams);
   disposables.push(beamGeo, beamMat);
 
@@ -469,6 +481,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   lampPools.count = lampPoints.length;
   lampPools.renderOrder = 1;
   lampPools.frustumCulled = false;
+  markDecor(lampPools);
 
   // 灯具本体：天花板下的一块暖白发光板，同样 1 个 InstancedMesh。
   const fixtureGeo = new THREE.BoxGeometry(u(0.44), u(0.10), u(0.44));
@@ -480,6 +493,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   const lampFixtures = new THREE.InstancedMesh(fixtureGeo, fixtureMat, Math.max(1, lampPoints.length));
   lampFixtures.count = lampPoints.length;
   lampFixtures.frustumCulled = false;
+  markDecor(lampFixtures);
 
   const lampMat4 = new THREE.Matrix4();
   const lampQuat = new THREE.Quaternion();
@@ -506,6 +520,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     bushMesh = new THREE.InstancedMesh(bushGeo, bushMat, map.bushes.length);
     bushMesh.castShadow = true;
     bushMesh.receiveShadow = true;
+    markDecor(bushMesh);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const pos = new THREE.Vector3();
@@ -558,6 +573,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_N);
     rockMesh.castShadow = false;
     rockMesh.receiveShadow = true;
+    markDecor(rockMesh);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const pos = new THREE.Vector3();
@@ -607,6 +623,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   glowRings.count = 0;
   glowRings.renderOrder = 2;
   glowRings.frustumCulled = false;
+  markDecor(glowRings);
   let glowRingCount = 0;
   const glowMat4 = new THREE.Matrix4();
   group.add(glowRings);
@@ -627,6 +644,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     main.count = 0;
     main.castShadow = true;
     main.receiveShadow = true;
+    markDecor(main);
     group.add(main);
     disposables.push(part.main, mainMat);
 
@@ -637,6 +655,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
       trim.count = 0;
       trim.castShadow = true;
       trim.receiveShadow = true;
+      markDecor(trim);
       group.add(trim);
       disposables.push(part.trim, trimMat);
     }
@@ -763,6 +782,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
       mesh.count = slot.count;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      markDecor(mesh);
       group.add(mesh);
       disposables.push(merged.geometry, mat);
 
@@ -853,6 +873,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
       mesh.name = name;
       mesh.castShadow = castShadow;
       mesh.receiveShadow = receiveShadow;
+      markDecor(mesh);
       group.add(mesh);
       platformMeshes.push(mesh);
       disposables.push(merged, mat);
@@ -886,6 +907,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     const marker = buildExtractMarker(point.r);
     marker.position.set(point.x, u(terrainHeightAt(map, point.x, point.y)), point.y);
     marker.visible = Boolean(point.open);
+    markDecor(marker);
     group.add(marker);
     disposables.push(
       marker.userData.ring.geometry, marker.userData.ringMat,
@@ -908,6 +930,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   const highlight = new THREE.Mesh(hlGeo, hlMat);
   highlight.visible = false;
   highlight.renderOrder = 5;
+  markDecor(highlight);
   group.add(highlight);
   disposables.push(hlGeo, hlMat);
 

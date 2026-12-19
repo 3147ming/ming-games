@@ -13,7 +13,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { VIEW3D, PALETTE3D, WEAPONS, ARMORS, RARITY, SURFACE3D, PBR3D, GROUND3D } from './config.js';
 import { bakeSurface, normalFromHeight, bytesChecksum } from './surfaces.js';
-import { loadGLB, glbLambert } from './assets.js';
+import { loadGLB, glbLambert, assetUrl } from './assets.js';
 // W7：地面顶点高程读同一份地形真值，避免"渲染起伏"与"逻辑高程"各算一套而漂移。
 import { terrainHeightAt } from './mapgen.js';
 // 尺寸真值单独成文件（零 three 依赖）：3D 枪模与战前改枪台的 2D 线稿读同一份，避免两表漂移
@@ -183,7 +183,7 @@ export function mergeRigidParts(root, keep = []) {
   for (const parent of parents) {
     const byMat = new Map();
     for (const child of parent.children) {
-      if (!child.isMesh || child.isInstancedMesh || skip.has(child)) continue;
+      if (!child.isMesh || child.isSprite || child.isInstancedMesh || skip.has(child)) continue;
       if (child.userData && child.userData.noMerge) continue;
       const mat = child.material;
       if (!mat || Array.isArray(mat)) continue;
@@ -664,7 +664,112 @@ const SMOKE_TEX = (ctx, s) => {
   ctx.fillStyle = core;
   ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.34, 0, Math.PI * 2); ctx.fill();
 };
-export function getSmokeTexture() { return getTex('smoke', SMOKE_TEX, 128); }
+/**
+ * B 档 VFX：真实贴图异步加载器。
+ * 同一目标纹理实例原地换图（所有已引用它的材质自动刷新），加载失败保留程序化占位。
+ * @param {THREE.Texture|null} target 目标纹理（通常是 getTex 的程序化 CanvasTexture）
+ * @param {string} rel 相对 assets/ 的路径
+ * @param {() => void} [onFail] 失败回调（例如弹孔贴图需要整体跳过而不是画占位）
+ * @returns {void}
+ */
+function loadVfxTexture(target, rel, onFail) {
+  if (!target || typeof document === 'undefined' || typeof THREE.TextureLoader !== 'function') {
+    if (onFail) onFail();
+    return;
+  }
+  try {
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      assetUrl(rel),
+      (loaded) => {
+        const img = loaded && loaded.image ? loaded.image : null;
+        if (!img) { if (onFail) onFail(); return; }
+        target.image = img;
+        if ('colorSpace' in target) target.colorSpace = THREE.SRGBColorSpace;
+        else if ('encoding' in target && THREE.sRGBEncoding !== undefined) target.encoding = THREE.sRGBEncoding;
+        target.needsUpdate = true;
+      },
+      undefined,
+      () => { if (onFail) onFail(); },
+    );
+  } catch {
+    if (onFail) onFail();
+  }
+}
+
+/** B 档 VFX 贴图只加载一次（模块级标记）。 */
+const _vfxLoad = { smoke: false, flash: false, hole: false };
+
+export function getSmokeTexture() {
+  const tex = getTex('smoke', SMOKE_TEX, 128); // 程序化兜底：首帧不空
+  if (tex && !_vfxLoad.smoke) {
+    _vfxLoad.smoke = true;
+    loadVfxTexture(tex, 'art/vfx/smoke.png'); // 成功后原地替换为真实烟贴图（同实例，材质自动跟随）
+  }
+  return tex;
+}
+
+/**
+ * B 档：枪口焰贴图（真实素材 flash.jpg，纯黑底 + Additive 混合 → 黑底不外显）。
+ * 加载完成前/失败时为程序化径向光斑 CanvasTexture，绝不让开火没火光。
+ */
+const FLASH_TEX = (ctx, s) => {
+  ctx.clearRect(0, 0, s, s);
+  const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s * 0.5);
+  g.addColorStop(0, 'rgba(255,250,235,1)');
+  g.addColorStop(0.25, 'rgba(255,214,150,0.95)');
+  g.addColorStop(0.55, 'rgba(255,150,70,0.45)');
+  g.addColorStop(1, 'rgba(255,110,40,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(s / 2, s / 2, s * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+};
+
+export function getMuzzleFlashTexture() {
+  const tex = getTex('muzzleflash', FLASH_TEX, 128); // 程序化兜底：首帧不空
+  if (tex && !_vfxLoad.flash) {
+    _vfxLoad.flash = true;
+    loadVfxTexture(tex, 'art/vfx/flash.jpg');
+  }
+  return tex;
+}
+
+/**
+ * B2：墙面弹孔贴图（真实素材 hole.png）。
+ * 与烟/焰不同：**没有程序化兜底** —— 未就绪或加载失败时返回 null，渲染层整体跳过弹孔，
+ * 绝不画一块黑方块。加载成功后返回同一个 Texture 实例（image.width > 0 才算就绪）。
+ * @returns {THREE.Texture|null}
+ */
+let _holeTex = null;
+let _holeTexStarted = false;
+export function getBulletHoleTexture() {
+  if (typeof document === 'undefined') return null;
+  if (!_holeTexStarted) {
+    _holeTexStarted = true;
+    try {
+      const tex = new THREE.Texture();
+      if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace;
+      else if ('encoding' in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+      _holeTex = tex;
+      const loader = new THREE.TextureLoader();
+      loader.load(
+        assetUrl('art/vfx/hole.png'),
+        (loaded) => {
+          const img = loaded && loaded.image ? loaded.image : null;
+          if (!img) { _holeTex = null; return; }
+          tex.image = img;
+          tex.needsUpdate = true;
+        },
+        undefined,
+        () => { _holeTex = null; }, // 失败：整体跳过弹孔
+      );
+    } catch {
+      _holeTex = null;
+    }
+  }
+  return _holeTex && _holeTex.image && _holeTex.image.width ? _holeTex : null;
+}
 
 /**
  * P5 火焰地面贴图：橙红核心 + 向外衰减，用作燃烧区的加色圆盘。
@@ -1450,9 +1555,12 @@ export function buildEnemyModel(typeId, opts = {}) {
   gunMag.position.set(u(0.09), torsoH * 0.38, -u(0.10));
   torso.add(gunMag);
 
-  const flash = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(u(VIEW3D.fx.muzzleFlashScale) * 0.5, 0),
-    new THREE.MeshBasicMaterial({
+  // B 档：枪口焰改 Sprite（真实火焰贴图 + Additive；纯色几何球只会在夜色里显成一个黄块）
+  const flashTex = getMuzzleFlashTexture();
+  const flashSize = u(VIEW3D.fx.muzzleFlashScale);
+  const flash = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: flashTex,
       color: new THREE.Color(VIEW3D.fx.muzzleFlashColor),
       transparent: true,
       opacity: 0.9,
@@ -1460,6 +1568,8 @@ export function buildEnemyModel(typeId, opts = {}) {
       blending: THREE.AdditiveBlending,
     }),
   );
+  // 原 Icosahedron 半径 u(0.34)*0.5 → 直径 u(0.34)；Sprite 是 1×1 面片，scale 取直径等效
+  flash.scale.set(flashSize, flashSize, 1);
   flash.position.set(u(0.09), torsoH * 0.50, -u(VIEW3D.enemy.gunLength) * 0.95);
   flash.visible = false;
   torso.add(flash);
@@ -1974,9 +2084,12 @@ export function buildViewmodel(weaponId, mods = []) {
   handL.userData.role = 'hands';
   group.add(handL);
 
-  const flash = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(u(VIEW3D.fx.muzzleFlashScale) * 0.42, 0),
-    new THREE.MeshBasicMaterial({
+  // B 档：枪口焰改 Sprite（贴图加色混合）；原 Icosahedron 半径 u(0.34)*0.42 → 直径需再 ×2
+  const flashTex = getMuzzleFlashTexture();
+  const flashBase = u(VIEW3D.fx.muzzleFlashScale) * 0.42 * 2;
+  const flash = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: flashTex,
       color: new THREE.Color(VIEW3D.fx.muzzleFlashColor),
       transparent: true,
       opacity: 0.95,
@@ -1984,8 +2097,15 @@ export function buildViewmodel(weaponId, mods = []) {
       blending: THREE.AdditiveBlending,
     }),
   );
+  flash.scale.set(flashBase, flashBase, 1);
   flash.position.set(u(p.muzzleAt[0]), u(p.muzzleAt[1]), u(muzzleZ));
   flash.visible = false;
+  // Sprite 不在下面的 isMesh 遍历里：layer 1（viewmodel 专属光层）/ 不裁剪 / renderOrder 必须手动补齐，
+  // 否则会落到 layer 0 被世界光/深度顺序影响。
+  flash.layers.set(1);
+  flash.frustumCulled = false;
+  flash.renderOrder = 10;
+  flash.userData.baseScale = flashBase; // renderer 开火随机缩放用（基准 × 0.6~1.2）
   group.add(flash);
 
   // 视图模型就在相机跟前，投影只会糊住画面；同时关闭视锥裁剪避免出现/消失抖动。

@@ -63,6 +63,7 @@ export function attachGhostTraces(parent, map, rng, disposables = []) {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     mesh.name = name;
     mesh.frustumCulled = false;
+    mesh.userData.decor = true; // B2.2：痕迹是贴地视觉面，不参与子弹碰撞，弹孔射线跳过
     for (let i = 0; i < list.length; i += 1) {
       const t = list[i];
       // 新版地形有架高平台：逐点取高度，不能用一个全局 Y

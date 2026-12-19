@@ -54,6 +54,8 @@ export function makeCreateWorld(deps) {
       tracers: [],
       shells: [],
       decals: [],
+      // B2：墙面弹孔（纯表现层数据：{ x, y, a, h }）。逻辑层只 push，不在此抽 rng。
+      bulletHoles: [],
       explored: new Uint8Array(map.cols * map.rows),
       hitMarker: 0,
       // P1：分级命中反馈（normal / armor / head / kill）与 P5 单机小队的干净占位。

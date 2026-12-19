@@ -822,8 +822,18 @@ export function fireWeapon(world, shooter, opts = {}) {
     }
     if (shot.entity) {
       applyDamage(world, shot.entity, def.damage * dmgMul * ammoDmgMul, shooter, shot.x, shot.y, shot.height, { zone: shot.zone, ammo });
-    } else if (world.spawnSpark) {
-      world.spawnSpark(shot.x, shot.y, angle, shot.height);
+    } else {
+      if (world.spawnSpark) world.spawnSpark(shot.x, shot.y, angle, shot.height);
+      // B2：命中场景几何（无 entity 且被墙/箱截断，非飞满射程打空气）→ 记一个墙面弹孔
+      // （纯表现层，不抽 rng，不碰弹道/伤害）。
+      // 只在「未命中实体」这一处记录：装甲/头盔命中与实体命中分支一律不产生墙面孔。
+      if (world.bulletHoles && shot.dist < def.range - 1e-6) {
+        // B2.1/B2.2：带出射线起点、眼高、当发真实俯仰，供渲染层「射线求面法线」精确贴墙；零 rng、纯数据。
+        world.bulletHoles.push({
+          x: shot.x, y: shot.y, a: angle, h: shot.height, ox, oy, oh: eyeY, op: pitch,
+        });
+        if (world.bulletHoles.length > 128) world.bulletHoles.splice(0, world.bulletHoles.length - 128);
+      }
     }
     // P21：子弹擦过未命中的敌人 → 只累加压制（绝不回填射手坐标，守住"不透视"边界）。
     // 近失检测只对玩家开火生效：压制是敌人 AI 的应激机制，玩家本身没有压制条。

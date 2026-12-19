@@ -11,16 +11,16 @@
  */
 
 import {
-  VIEW3D, PALETTE3D, POST3D, MATCH, VEHICLE,
+  VIEW3D, PALETTE3D, POST3D, MATCH, VEHICLE, CELL,
 } from './config.js';
 import { buildLevel, glbEnabled } from './level3d.js';
 import { clampGrade, zoneMixAt, gradeTints } from './grade3d.js';
 import {
   buildEnemyModel, buildAllyModel, buildViewmodel, buildItemModel, yawFromAngle, u,
   buildTerminalModel, buildSwitchModel, buildAirdropBeacon, buildVehicleModel, upgradeViewmodel,
-  getBloodTexture, getScorchTexture, getSmokeTexture, getFireTexture,
+  getBloodTexture, getScorchTexture, getSmokeTexture, getFireTexture, getBulletHoleTexture,
 } from './models.js';
-import { elevationAt } from './mapgen.js';
+import { elevationAt, cellAt } from './mapgen.js';
 import { reloadPose, reloadProgress } from './reload.js';
 import { THROWABLE_TYPES } from './throwable.js';
 import { loadGLB, glbLambert } from './assets.js';
@@ -416,6 +416,8 @@ export class Renderer3D {
     this._camUp = new T.Vector3(0, 1, 0);
     this._camRight = new T.Vector3(1, 0, 0);
     this._camPos = new T.Vector3();
+    this._bulletHoleSeen = 0;   // B2：已消费到 bulletHoles 的索引（增量指针）
+    this._bulletHoleCursor = 0; // B2：弹孔池环形写入游标（池满复用最旧槽位）
     this._muzzleWorld = new T.Vector3(); // 复用：玩家曳光弹起点取枪口世界坐标
     this._qYaw = new T.Quaternion();
     this._qPitch = new T.Quaternion();
@@ -553,6 +555,17 @@ export class Renderer3D {
       this._decalPool = null;
     }
     if (this._decalGeo) { this._decalGeo.dispose(); this._decalGeo = null; }
+    // B2：释放墙面弹孔池并重置增量指针（换局清空，跨局不残留）
+    if (this._bulletHolePool) {
+      for (const slot of this._bulletHolePool) {
+        this.handle.scene.remove(slot.mesh);
+        slot.mat.dispose();
+      }
+      this._bulletHolePool = null;
+    }
+    if (this._bulletHoleGeo) { this._bulletHoleGeo.dispose(); this._bulletHoleGeo = null; }
+    this._bulletHoleSeen = 0;
+    this._bulletHoleCursor = 0;
     // 释放投掷物 / 烟幕 / 火焰池：跨局留着会把上一局的火带进新地图
     if (this._throwPool) {
       const dump = (obj) => {
@@ -619,7 +632,7 @@ export class Renderer3D {
     this.allyModels.clear();
     if (this.viewmodel) {
       this.handle.camera.remove(this.viewmodel);
-      this.viewmodel.traverse((o) => { if (!o.isMesh) return; o.geometry?.dispose?.(); const mat = o.material; if (Array.isArray(mat)) mat.forEach((x) => x?.dispose?.()); else mat?.dispose?.(); });
+      this.viewmodel.traverse((o) => { if (!o.isMesh && !o.isSprite) return; o.geometry?.dispose?.(); const mat = o.material; if (Array.isArray(mat)) mat.forEach((x) => x?.dispose?.()); else mat?.dispose?.(); });
       this.viewmodel = null;
     }
     this._vmWeaponId = null;
@@ -1247,7 +1260,11 @@ export class Renderer3D {
     // 枪口火光
     const flash = player.muzzleFlash > 0;
     g.userData.flash.visible = flash;
-    if (flash) g.userData.flash.scale.setScalar(0.6 + Math.random() * 0.6);
+    if (flash) {
+      // B 档：flash 是 Sprite（1×1 面片），scale 必须按基准尺寸乘随机，否则会被设成 0.6~1.2 世界单位
+      const base = g.userData.flash.userData.baseScale || 1;
+      g.userData.flash.scale.setScalar(base * (0.6 + Math.random() * 0.6));
+    }
   }
 
   _syncFx(world, dt) {
@@ -1335,7 +1352,11 @@ export class Renderer3D {
       // v0 = A+w, v1 = A-w, v2 = B-w, v3 = B+w；两个三角形 (v0,v1,v2) + (v0,v2,v3)
       // 两端各按「自身到相机的距离」换算宽度：否则离眼 0.7m 的近端会糊成一条宽带。
       const halfWA = Math.hypot(camPos.x - ax, camPos.y - ay, camPos.z - az) * pxPerUnit * halfWpx;
-      const halfWB = Math.hypot(camPos.x - bx, camPos.y - by, camPos.z - bz) * pxPerUnit * halfWpx;
+      // B2：曳光亮度曲线 —— A 端（枪口）压暗 0.45、B 端（弹着点）提亮 1.20 并 clamp 到 1，
+      // 让弹道头部更亮、尾部收敛，"有速度感"而不是一条亮度均匀的玻璃棍。
+      // 顶点布局固定：0/1/3 = A 端，2/4/5 = B 端（与上面 position 写入顺序一致）。
+      const halfWB = Math.hypot(camPos.x - bx, camPos.y - by, camPos.z - bz) * pxPerUnit * halfWpx
+        * (1 + 0.12 * Math.sin((Number(tr.t) || 0) * 90)); // B2：弹道"呼吸"（只用生命周期 t，禁止抽 rng）
       const kA = halfWA / sl;
       const kB = halfWB / sl;
       const wax = sxv * kA; const way = syv * kA; const waz = szv * kA;
@@ -1348,7 +1369,10 @@ export class Renderer3D {
       tp[o + 15] = bx + wbx; tp[o + 16] = by + wby; tp[o + 17] = bz + wbz;
       for (let k = 0; k < 6; k += 1) {
         const q = o + k * 3;
-        tc[q] = c.r; tc[q + 1] = c.g; tc[q + 2] = c.b;
+        const m = (k === 0 || k === 1 || k === 3) ? 0.45 : 1.20; // A 端 / B 端亮度系数
+        tc[q] = Math.min(1, c.r * m);
+        tc[q + 1] = Math.min(1, c.g * m);
+        tc[q + 2] = Math.min(1, c.b * m);
       }
       n += 1;
     }
@@ -1631,6 +1655,219 @@ export class Renderer3D {
       if (slot.mat.opacity !== op) slot.mat.opacity = op;
       slot.mesh.rotation.z = d.rot || 0;
     }
+  }
+
+  /* ---------------- B2：墙面弹孔（纯表现层，不碰弹道/伤害） ---------------- */
+
+  /**
+   * 墙面弹孔池（环形 48 槽）。贴图未就绪/加载失败时返回 null，渲染层整体跳过弹孔，不画黑块。
+   * @returns {Array<{mesh:THREE.Mesh,mat:THREE.Material}>|null}
+   */
+  _ensureBulletHoles() {
+    if (this._bulletHolePool) return this._bulletHolePool;
+    const T = this.THREE;
+    const holeTex = getBulletHoleTexture();
+    if (!holeTex) return null; // 未就绪/失败：不缓存空池，下一帧再试（失败则永久跳过）
+    const geo = new T.PlaneGeometry(1, 1);
+    this._bulletHoleGeo = geo;
+    if (!this._holeCamPos) this._holeCamPos = new T.Vector3();
+    const pool = [];
+    for (let i = 0; i < 48; i += 1) {
+      const mat = new T.MeshBasicMaterial({
+        map: holeTex,
+        transparent: true,
+        opacity: 0.95, // B2.1：略压透明度，避免孔比被照亮的墙面还亮
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      });
+      const mesh = new T.Mesh(geo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 1;
+      this.handle.scene.add(mesh);
+      pool.push({ mesh, mat });
+    }
+    this._bulletHolePool = pool;
+    return pool;
+  }
+
+  /**
+   * 把 world.bulletHoles 的新增量同步到墙面弹孔池（B2.2）。
+   * - 用已处理索引指针增量消费；池满环形复用最旧槽位（不每发新建 Mesh）
+   * - 跳过 h < 6（贴地弹着交给 scorch 地面焦痕）；距相机 > 70m 不绘制
+   * - 姿态：用 [angle, pitch] 重建弹道方向；命中关卡网格后取「非装饰、离弹着点最近」的交点，
+   *   平面局部 +Z 对齐面法线并乘以坐标哈希滚转角（quaternion，绝不叠 rotation.set），沿法线外推 0.4
+   * - 近邻合并：与池内任一可见孔距离 < 3.2 单位（约一个孔径）→ 不新建，已有孔 scale ×1.06（累计上限初始 ×1.35）
+   * - 射线配额：每帧 6 次，只计真正新建的记录；被合并的记录不占配额
+   * - 回退（打空 / 装饰全挡 / 超差 / 缺起点）：沿用原「按 angle 摆正的垂直平面 + 沿法线退墙外外推 0.4」
+   * - 尺寸 = bulletHoleScale × 坐标哈希抖动 ±18%（确定性，不碰 world.rng）
+   * @param {object} world 战局上下文
+   * @returns {void}
+   */
+  _syncBulletHoles(world) {
+    const list = world.bulletHoles || [];
+    const seen0 = this._bulletHoleSeen || 0;
+    if (seen0 > list.length) this._bulletHoleSeen = 0; // 换局/裁剪后重放
+    if (list.length === (this._bulletHoleSeen || 0) && this._bulletHolePool) return;
+    const pool = this._ensureBulletHoles();
+    if (!pool || !pool.length) return; // 贴图未就绪/失败：不推进 seen，就绪后补画
+    const cam = this.handle.camera;
+    const cp = this._holeCamPos || (this._holeCamPos = new this.THREE.Vector3());
+    if (cam && typeof cam.getWorldPosition === 'function') cam.getWorldPosition(cp);
+    const maxD = 70 * VIEW3D.metersToUnits;
+    const maxD2 = maxD * maxD;
+    const scale = (VIEW3D.fx && VIEW3D.fx.bulletHoleScale) || 2.0;
+    const seen = this._bulletHoleSeen || 0;
+    // 每帧最多 6 次「真正新建」的射线；被合并的只用于定位、不占配额，超额留到后续帧。
+    const MAX_RAYS_PER_FRAME = 6;
+    let raysUsed = 0;
+    // hitscan 以 10 单位步进：记录的弹着点落在墙内最多两步（贴墙时枪口点已入墙 ≤10 + 再步进 10）。
+    // 指令的 2 单位在真实数据上会拒掉全部墙面交点（实测平射约 12、35° 俯仰约 12.4），
+    // 故匹配半径 = 2 + 2×步进 = 22，仅作为「离弹着点足够近」的容差上限，仍挑最近的非装饰交点。
+    const HIT_NEAR_MAX = 2 + 20;
+    const HIT_NEAR_MAX2 = HIT_NEAR_MAX * HIT_NEAR_MAX;
+    const MERGE_DIST = 3.2; // 约一个孔径（2.0×±18% 放大后近一孔直径），叠孔直接并入近邻
+    const MERGE_DIST2 = MERGE_DIST * MERGE_DIST;
+    const GROW_STEP = 1.06;
+    const GROW_CAP = 1.35;
+    const T = this.THREE;
+    const ray = this._bhRay || (this._bhRay = new T.Raycaster());
+    const origin = this._bhOrigin || (this._bhOrigin = new T.Vector3());
+    const impact = this._bhImpact || (this._bhImpact = new T.Vector3());
+    const dir = this._bhDir || (this._bhDir = new T.Vector3());
+    const nrm = this._bhNormal || (this._bhNormal = new T.Vector3());
+    const candPos = this._bhCandPos || (this._bhCandPos = new T.Vector3());
+    const m3 = this._bhMat3 || (this._bhMat3 = new T.Matrix3());
+    const zAxis = this._bhZ || (this._bhZ = new T.Vector3(0, 0, 1));
+    const qBase = this._bhQBase || (this._bhQBase = new T.Quaternion());
+    const qRoll = this._bhQRoll || (this._bhQRoll = new T.Quaternion());
+    const map = world.map;
+    const canSolids = !!(map && map.grid && map.tile > 0);
+    const solidAtXZ = (x, z) => {
+      const c = cellAt(map, x, z);
+      return c === CELL.WALL || c === CELL.CRATE;
+    };
+    let i = seen;
+    for (; i < list.length; i += 1) {
+      const b = list[i];
+      if (!b || !(b.h >= 6)) continue;
+      const dx = b.x - cp.x; const dy = b.h - cp.y; const dz = b.y - cp.z;
+      if (dx * dx + dy * dy + dz * dz > maxD2) continue;
+      // 带起点 (ox, oh, oy) 的记录才走射线；缺字段的旧记录直接走回退，不占射线配额。
+      const hasOrigin = Number.isFinite(b.ox) && Number.isFinite(b.oy) && Number.isFinite(b.oh);
+      if (hasOrigin && raysUsed >= MAX_RAYS_PER_FRAME) break; // 配额用尽：i 停下帧继续
+      // 坐标哈希：同一坐标永远同一尺寸抖动与滚转角（确定性，不抽 rng）。
+      const jt = Math.abs(Math.sin(b.x * 12.9898 + b.y * 78.233) * 43758.5453) % 1;
+      const k = scale * (0.82 + jt * 0.36);
+      const roll = jt * Math.PI * 2;
+      let placed = false;
+      let triedRay = false;
+      if (hasOrigin && this.level && this.level.group) {
+        triedRay = true;
+        impact.set(b.x, b.h, b.y);
+        const hasOp = Number.isFinite(b.op);
+        if (hasOp) {
+          const cop = Math.cos(b.op); const sop = Math.sin(b.op);
+          dir.set(Math.cos(b.a || 0) * cop, sop, Math.sin(b.a || 0) * cop);
+          if (dir.lengthSq() < 1e-8) {
+            origin.set(b.ox, b.oh, b.oy);
+            dir.copy(impact).sub(origin);
+          } else {
+            dir.normalize();
+            // 起点 xz 仍用 (ox, oy)；高度沿真实弹道线回推：记录里的 oh=eyeY 未含 muzzle·tan(op)，
+            // 直接拿 oh 当起点会让高俯仰的重建射线整条平行下移（35° 贴墙约低 15 单位）。
+            const h2 = dir.x * dir.x + dir.z * dir.z;
+            if (h2 > 1e-8) {
+              const s = ((b.x - b.ox) * dir.x + (b.y - b.oy) * dir.z) / h2;
+              origin.set(b.ox, b.h - dir.y * s, b.oy);
+            } else {
+              origin.set(b.ox, b.oh, b.oy);
+            }
+          }
+        } else {
+          // 缺 op 字段：退回「起点指向弹着点」的旧重建方式。
+          origin.set(b.ox, b.oh, b.oy);
+          dir.copy(impact).sub(origin);
+          if (dir.lengthSq() > 1e-8) dir.normalize();
+        }
+        // 贴墙时起点 (ox, oy) 可能已落在墙格内（radius+10=22 > 半格 20）：从实体内部打不到正面，
+        // 沿 -dir 退到墙外再射（仍在真实弹道线上，不改变方向）。
+        if (canSolids && solidAtXZ(origin.x, origin.z)) {
+          for (let s = 0; s < 64; s += 1) {
+            origin.addScaledVector(dir, -0.5);
+            if (!solidAtXZ(origin.x, origin.z)) break;
+          }
+        }
+        const len = origin.distanceTo(impact);
+        if (len > 1e-4) {
+          ray.set(origin, dir);
+          ray.near = 0;
+          ray.far = len + 2;
+          const hits = ray.intersectObject(this.level.group, true);
+          // 不直接取 hits[0]：跳过装饰面（userData.decor），挑离弹着点最近且不超容差的交点。
+          let best = null; let bestD2 = HIT_NEAR_MAX2;
+          for (let hi = 0; hi < hits.length; hi += 1) {
+            const hh = hits[hi];
+            if (!hh || !hh.point || !hh.face || !hh.face.normal) continue;
+            if (hh.object && hh.object.userData && hh.object.userData.decor === true) continue;
+            const d2 = hh.point.distanceToSquared(impact);
+            if (d2 < bestD2) { bestD2 = d2; best = hh; }
+          }
+          if (best) {
+            nrm.copy(best.face.normal).applyMatrix3(m3.getNormalMatrix(best.object.matrixWorld));
+            if (nrm.lengthSq() > 1e-8) {
+              nrm.normalize();
+              candPos.copy(best.point).addScaledVector(nrm, 0.4);
+              placed = true;
+            }
+          }
+        }
+      }
+      if (!placed) {
+        // 回退（打空 / 装饰全挡 / 超差 / 缺起点）：沿用原「按 angle 摆正的垂直平面 + 沿法线外推 0.4」。
+        const ca = Math.cos(b.a || 0);
+        const sa = Math.sin(b.a || 0);
+        // 法线水平指向射手反方向
+        const nx = -ca; const nz = -sa;
+        nrm.set(nx, 0, nz);
+        let hx = b.x; let hz = b.y;
+        if (canSolids && solidAtXZ(hx, hz)) {
+          for (let s = 0; s < 400; s += 1) {
+            hx += nx * 0.5; hz += nz * 0.5;
+            if (!solidAtXZ(hx, hz)) break;
+          }
+        }
+        candPos.set(hx + nx * 0.4, b.h, hz + nz * 0.4);
+      }
+      // 近邻合并：已有可见孔在 3.2 单位内（约一个孔径）→ 不新建；已有孔等比放大 ×1.06，累计不超过初始 ×1.35。
+      let nearSlot = null;
+      for (let pi = 0; pi < pool.length; pi += 1) {
+        const s = pool[pi];
+        if (!s.mesh.visible) continue;
+        if (s.mesh.position.distanceToSquared(candPos) < MERGE_DIST2) { nearSlot = s; break; }
+      }
+      if (nearSlot) {
+        const base = nearSlot.baseScale || nearSlot.mesh.scale.x;
+        const nxt = Math.min(base * GROW_CAP, nearSlot.mesh.scale.x * GROW_STEP);
+        nearSlot.mesh.scale.set(nxt, nxt, 1);
+        // 被合并的记录视为已消费，不占射线配额
+        continue;
+      }
+      // 真正新建才耗一次射线配额
+      if (triedRay) raysUsed += 1;
+      const slot = pool[this._bulletHoleCursor % pool.length];
+      this._bulletHoleCursor = (this._bulletHoleCursor + 1) % pool.length;
+      slot.mesh.position.copy(candPos);
+      // 只用 quaternion：局部 +Z 对齐法线后，再绕法线自转确定性滚转角；绝不再叠 rotation.set。
+      qBase.setFromUnitVectors(zAxis, nrm);
+      qRoll.setFromAxisAngle(zAxis, roll);
+      slot.mesh.quaternion.copy(qBase).multiply(qRoll);
+      slot.mesh.scale.set(k, k, 1);
+      slot.baseScale = k;
+      slot.mesh.visible = true;
+    }
+    this._bulletHoleSeen = i;
   }
 
 
@@ -1933,6 +2170,7 @@ export class Renderer3D {
     this._syncRope(world);
     this._syncItems(world);
     this._syncDecals(world);
+    this._syncBulletHoles(world);
     this._syncThrowables(world);
     this._syncPois(world);
     if (this.level) {

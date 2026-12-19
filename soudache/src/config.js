@@ -2574,6 +2574,8 @@ export const VIEW3D = {
     muzzleFlashLife: 0.06,
     muzzleFlashScale: 0.34,
     muzzleFlashColor: '#FFD08A',
+    // B2.1：墙面弹孔尺寸（场景单位）。默认 2.0（≈ 直径 10cm，另乘坐标哈希 ±18% 抖动）；改这一处可整体调节孔的大小。
+    bulletHoleScale: 2.0,
     shakeDecay: 7.5, // 震屏衰减速率
     shakeMax: 0.10, // 震屏位移上限（米）
   },
