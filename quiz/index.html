@@ -5210,7 +5210,7 @@ function offlineBlock(card,sp,what){
 var AIJOB_KEY='bt_qa_aijob';
 var AIJOB_WANT=12;
 var AIJOB_BATCH=6;
-var AIJOB_MAX_BATCH=3;
+var AIJOB_MAX_BATCH=3;   /* 兜底值；实际上限按 want 动态算：ceil(want/BATCH)+1 */
 var AIJOB_STALE=10*60*1000;
 var aiJobBusy=false;
 
@@ -5242,8 +5242,10 @@ function aiJobRun(){
   aiJobSave(j);
   var need=Math.max(2,Math.min(AIJOB_BATCH,j.want-j.got.length));
   callAI(cfg,makeQuizPrompt(j.topic,need,j.material),function(res,err){
-    var cur=aiJobLoad()||j;
+    var cur=aiJobLoad();
     aiJobBusy=false;
+    /* 任务已被取消（aiJobClear）或被新任务替换：丢弃这批结果，绝不写回 */
+    if(!cur||cur.id!==j.id)return;
     if(!res||!res.length){
       cur.state='fail';cur.err=err||'AI 未返回有效题目';cur.ts=Date.now();aiJobSave(cur);aiJobBar();
       if(!cur.got.length)toast('⚠️ 「'+cur.topic+'」出题失败：'+cur.err);
@@ -5254,7 +5256,7 @@ function aiJobRun(){
     res.forEach(function(x){if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);}});
     if(cur.got.length>cur.want)cur.got=cur.got.slice(0,cur.want);
     cur.ts=Date.now();
-    if(cur.got.length>=cur.want||cur.batch>=AIJOB_MAX_BATCH){
+    if(cur.got.length>=cur.want||cur.batch>=Math.ceil((cur.want||AIJOB_WANT)/AIJOB_BATCH)+1){
       cur.state='done';aiJobSave(cur);aiJobBar();
       toast('✅ 「'+cur.topic+'」已生成 '+cur.got.length+' 题，点书架顶部查看');
       return;
@@ -5776,7 +5778,7 @@ function wikiSummaryFallback(title,cb){
     try{var pages=d.query.pages;for(var k in pages){if(pages[k].extract){cb(pages[k].extract);return;}}cb('');}catch(e){cb('');}
   }).catch(function(){if(timer)clearTimeout(timer);cb('');});
 }
-var FREE_AI_CFG={url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''};
+var FREE_AI_CFG={url:'/quiz/api/ai',key:'',model:'quiz-mini',proxy:''};
 function loadAICfg(){
   var dft={url:FREE_AI_CFG.url,key:'',model:FREE_AI_CFG.model,proxy:''};
   try{
@@ -5836,7 +5838,7 @@ function aiWhy(r){
 }
 function callAI(cfg,prompt,cb){
   var free=isFreeAI(cfg.url);
-  var body={model:cfg.model||(free?'quiz-fast':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:(free?0.85:0.7)};
+  var body={model:cfg.model||(free?'quiz-mini':'deepseek-chat'),messages:[{role:'user',content:prompt}],temperature:(free?0.85:0.7)};
   if(free)body.task='gen';
   var url=cfg.proxy?cfg.proxy:cfg.url;
   if(!/^(https?:\/\/|\/)/.test(url)){cb(null);return;}
@@ -6518,7 +6520,7 @@ var AI_PRESETS=[
   {id:'openai',name:'OpenAI',url:'https://api.openai.com/v1/chat/completions',
    models:['gpt-4o-mini','gpt-4o']},
   {id:'free',name:'云端 AI（本站代理·无需 Key）',url:'/quiz/api/ai',
-   models:[{v:'quiz-fast',n:'标准（快·够用）'},{v:'quiz-mini',n:'轻量（最省额度）'},{v:'quiz-pro',n:'强化（质量优先）'}]}
+   models:[{v:'quiz-fast',n:'判分专用（出题会自动改走轻量）'},{v:'quiz-mini',n:'标准（出题默认）'},{v:'quiz-pro',n:'强化（质量优先·较慢）'}]}
 ];
 /* 免费通道的逻辑模型名（三档），用于切预设时判断是否保留用户已选档位 */
 var FREE_QA_MODELS=['quiz-fast','quiz-mini','quiz-pro'];

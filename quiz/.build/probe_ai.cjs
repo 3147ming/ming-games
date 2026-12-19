@@ -188,7 +188,7 @@ const clickText = (sel, txt) => `(function(){var a=[].slice.call(document.queryS
     const freeTm = await hintText();
     ck('免费通道空 Key 可点测试连接 → ✅ 连接成功', /✅ 连接成功/.test(freeTm), freeTm);
     ck('免费通道空 Key 不发 Authorization 头', !/"auth":"Bearer/.test(freeCap), freeCap);
-    ck('免费通道请求带 task=ping + 模型 quiz-fast', /quiz-fast/.test(freeCap) && /task/.test(freeCap) && /ping/.test(freeCap), freeCap.slice(0, 160));
+    ck('免费通道请求带 task=ping + 模型 quiz-mini', /quiz-mini/.test(freeCap) && /task/.test(freeCap) && /ping/.test(freeCap), freeCap.slice(0, 160));
     // 付费服务商仍然拦空 Key
     await s.eval(`(function(){var p=document.getElementById('aiProvider');p.value='deepseek';p.dispatchEvent(new Event('change'));document.getElementById('aiKey').value='';return 1;})()`);
     await sleep(200);

@@ -32,6 +32,23 @@ function installMock(mode) {
     return 1;})()`;
 }
 
+/* 付费通道 mock：拦截 /chat/completions，每次 6 道不同题干（带调用序号，避免队列内去重吃掉），
+   延迟 300ms 便于观察分批；每次从 __origFetch 恢复，避免多次安装形成递归链。 */
+function installPaidMock() {
+  return `(function(){
+    if(!window.__origFetch)window.__origFetch=window.fetch;
+    window.__paidCalls=0;window.fetch=function(u,o){
+      if(o&&String(o.method||'').toUpperCase()==='POST'&&String(u).indexOf('/chat/completions')>=0){
+        window.__paidCalls++;
+        var c=window.__paidCalls,arr=[];
+        for(var i=0;i<6;i++)arr.push({q:'付费测试题'+c+'_'+i,a:'选项A'+i,opts:['选项A'+i,'选项B'+i,'选项C'+i,'选项D'+i],exp:'解析'+i,src:'测试来源'});
+        return new Promise(function(res){setTimeout(function(){res({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});},300);});
+      }
+      return window.__origFetch.apply(window,arguments);
+    };
+    return 1;})()`;
+}
+
 (async () => {
   const srv = USE_LOCAL ? spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' }) : null;
   if (USE_LOCAL) await sleep(700);
@@ -41,7 +58,7 @@ function installMock(mode) {
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
     await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return caches.keys();}).then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return 1;})");
-    await s.eval("localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-fast',proxy:''}));1");
+    await s.eval("localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-mini',proxy:''}));1");
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 12000);
 
@@ -87,6 +104,35 @@ function installMock(mode) {
     let failTxt = '';
     for (let i = 0; i < 20; i++) { await sleep(400); failTxt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/失败/.test(failTxt)) break; }
     ck('AI 失败时任务条变失败且出现「🔄 重试」', /失败/.test(failTxt) && /重试/.test(failTxt), failTxt);
+
+    // ---------- 8：取消任务后，正在进行的那批返回也不能把任务写回（bug1 不复活） ----------
+    await s.eval("localStorage.setItem('bt_qa_aijob','');1");
+    await s.eval(installMock('ok'));           // 每批延迟 800ms，留出点 ✕ 的窗口
+    await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
+    await sleep(300);
+    await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学';return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
+    await s.waitFor('!!document.getElementById("aijobbar")', 8000);
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#aijobbar .btn')).filter(function(x){return x.textContent.indexOf('✕')>=0;})[0];if(b)b.click();return 1;})()");
+    await sleep(2500);   // 等旧批次回调返回（800ms）后，确认没有写回
+    const afterCancel = await s.eval("(localStorage.getItem('bt_qa_aijob')||'') + '|' + (document.getElementById('aijobbar')?1:0)");
+    ck('取消后旧批次不复活（任务条消失且存储为空）', afterCancel === '|0', afterCancel);
+
+    // ---------- 9：付费通道 want=24 → 动态上限应允许跑满 24 题（bug2） ----------
+    await s.eval("localStorage.setItem('bt_qa_aijob','');1");
+    await s.eval("localStorage.setItem('bt_qa_ai', JSON.stringify({url:'https://api.example.com/v1/chat/completions',key:'k',model:'deepseek-chat',proxy:''}));1");
+    await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return 1;})");
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval(installPaidMock());
+    // 付费通道走 UI：新建 → AI 生成（素材抓取有 12s 兜底，最坏 12s 后自动 aiJobStart(want=24)）
+    await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
+    await sleep(300);
+    await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学';return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('AI 生成')>=0;})[0];if(b)b.click();return 1;})()");
+    let paid = '';
+    for (let i = 0; i < 90; i++) { await sleep(500); paid = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成 24 题/.test(paid)) break; }
+    ck('付费通道 want=24 能跑满 24 题', /已生成 24 题/.test(paid), paid);
 
     const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));
     ck('无 JS 异常', errs.length === 0, errs.slice(0, 2).join(' | '));

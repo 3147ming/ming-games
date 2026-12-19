@@ -59,17 +59,26 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     ck('入口按钮标注免费通道无需 Key', /无需 Key/.test(btnTxt), btnTxt);
     await s.eval(`(function(){var i=document.querySelector('#curOverlay input');i.value='化学元素';return 1;})()`);
     await s.eval(`(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('AI 生成')>=0;})[0];b.click();return 1;})()`);
-    let rows = 0, hud = '';
+    let bar = '', hud = '', rows = 0;
     for (let i = 0; i < 100; i++) {
       await sleep(1500);
-      rows = await s.eval("document.querySelectorAll('#stage .list-row').length");
+      bar = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+      if (/已生成 \d+ 题/.test(bar) || /失败/.test(bar)) break;
+    }
+    if (/已生成 \d+ 题/.test(bar)) {
+      await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+      for (let i = 0; i < 20; i++) {
+        await sleep(300);
+        rows = await s.eval("document.querySelectorAll('#stage .list-row').length");
+        if (rows) break;
+      }
       hud = await s.eval("document.getElementById('stage').textContent||''");
-      if (rows) break;
-      if (/未返回有效题目|抓不到/.test(hud)) break;
+    } else {
+      hud = await s.eval("document.getElementById('stage').textContent||''");
     }
     const sample = rows ? await s.eval("document.querySelector('#stage .list-row').textContent") : '';
     const liveRes = await s.eval("JSON.stringify(window.__aiRes)");
-    ck('真实免费模型出题成功（预览 ≥1 题）', rows >= 1, 'rows=' + rows + ' | ' + hud.slice(0, 60) + ' | ' + String(sample).slice(0, 50) + ' | resp=' + liveRes);
+    ck('真实免费模型出题成功（预览 ≥1 题）', rows >= 1, 'rows=' + rows + ' | bar=' + bar.slice(0, 60) + ' | ' + hud.slice(0, 60) + ' | ' + String(sample).slice(0, 50) + ' | resp=' + liveRes);
 
     const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));
     ck('无 JS 异常', errs.length === 0, errs.slice(0, 2).join(' | '));
