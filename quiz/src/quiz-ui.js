@@ -4712,6 +4712,7 @@ var STORE_REG={
   examSprint: {k:'bt_qa_exam_sprint', t:'obj', d:{}, b:1},
   examCards:  {k:'bt_qa_exam_cards',  t:'obj', d:{}, b:1},
   examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0},
+  aiJob:      {k:'bt_qa_aijob',       t:'any', d:null,b:0},  /* AI 出题队列：进行中的任务态，可刷新续跑，不进备份（同 examLive） */
   acct:       {k:'bt_qa_acct',        t:'any', d:null,b:0}  /* 账号登录态（token 不进备份） */
 };
 /* 带前缀的动态键（每个科目 / 自定义分类各一条），备份时整族收进去 */
