@@ -578,6 +578,9 @@ export const PLACEMENT_REASON = {
   ITEM_LOCKED: 'ITEM_LOCKED',
   CONTAINER_READONLY: 'CONTAINER_READONLY',
   SECURE_BLOCKED: 'SECURE_BLOCKED', // E-05：禁放物不能进安全箱
+  NOT_FOUND: 'NOT_FOUND', // U1：按 uid 找不到物品（可能已被取走 / 转移）
+  NO_TARGET: 'NO_TARGET', // U1：没有可操作的容器 / 槽位 / 目标
+  UNSUPPORTED: 'UNSUPPORTED', // U1：不支持的整理 / 转移动作
   UNKNOWN: 'UNKNOWN',
 };
 
@@ -593,6 +596,9 @@ export const REASON_TEXT = {
   ITEM_LOCKED: '该物品已锁定',
   CONTAINER_READONLY: '该容器不可放入物品',
   SECURE_BLOCKED: '该物品不可放入安全箱（高价值/任务物品）',
+  NOT_FOUND: '未找到该物品（可能已被取走）',
+  NO_TARGET: '没有可操作的目标（容器 / 槽位）',
+  UNSUPPORTED: '不支持的操作',
   UNKNOWN: '操作失败',
 };
 

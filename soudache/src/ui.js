@@ -1,6 +1,10 @@
 import { hudLayout } from './ui-hud.js';
 export { hudLayout };
 import { EXTRACT_TUNING } from './extract.js';
+import {
+  notify, attachNotifySink, configureNotify, resetNotify, dismissNotify, clearNotify,
+} from './notify.js';
+import { hitDirIntensities } from './hit-direction.js';
 // 位图图标：HUD 画在 canvas 上（位图优先 + 矢量回退），物品/DOM 侧懒加载。
 import { drawGlyph } from './glyphs.js';
 import { drawHudIcon, itemIconEl, prefetchItemIcons } from './icon-bitmap.js';
@@ -64,7 +68,8 @@ import {
   INSURANCE, REP, SHOP_TIER, ITEM_IDS, ITEMS_BY_RARITY, HITDIR, MAPS, DEFAULT_MAP_ID,
   HUD, POI_NAMES, SQUAD_STANDBY, HUB, ABILITY,
   WEAPON_MOD_SLOTS, WEAPON_MODS, CALIBERS, AMMO_IDS, HELMET_IDS, CAREER,
-  MELEE, BACKPACKS, RIGS,
+  MELEE, BACKPACKS, RIGS, MODES, DEFAULT_MODE,
+  TUTORIAL_CARDS, TUTORIAL_UI,
 } from './config.js';
 import { OPERATORS, getOperator, resolveSquadIds } from './operators.js';
 import { BOSS_PHASES, PHASE_RATIOS } from './boss.js';
@@ -122,6 +127,8 @@ export function createUI(root, handlers, opts) {
   let crosshairStyle = (opts && opts.crosshairStyle) || 'classic';
   // 触屏模式：手机端不启用右键返回路径（触屏本就不会发 button=2，双层防御）。
   const touchMode = !!(opts && opts.touchMode);
+  // U1：质量档（low 档只降频：notify 合并窗口翻倍 / 受击方向弧段减半到 4 向）
+  const lowQuality = (opts && opts.quality) === 'low';
   // UI 点击音：由 main.js 注入音频总线。没有时静默（单测/无音频环境不报错）。
   const sfx = (opts && opts.audio) || null;
   /** 播一声 UI 点击。减少动态效果时仍然给声音（声音不是"动态效果"），静音由 audio 自己处理。 */
@@ -171,6 +178,14 @@ export function createUI(root, handlers, opts) {
       <button type="button" class="risk-opt" data-action="set-risk" data-risk="${r.id}"
         aria-pressed="false" title="${r.desc}">
         ${r.label}<small>${r.en}</small>${r.tier > 0 ? `<em>×${r.scoreMul}</em>` : ''}
+      </button>`).join('');
+
+  // C2-01 行动模式三张卡（常规撤离 / 护送行动 / 限时突袭）：文案与倍率全部来自 config.MODES，
+  // 选中态由 renderLoadout(save) 按存档同步 —— 与风险档同一纪律，不在模板里写死 active。
+  const modePick = Object.values(MODES).map((m) => `
+      <button type="button" class="mode-opt" data-action="pick-mode" data-mode="${m.id}"
+        aria-pressed="false" title="${m.desc}">
+        ${m.label}<small>${m.en}</small>${m.bonusScore > 1 ? `<em>×${m.bonusScore}</em>` : ''}
       </button>`).join('');
 
   // 左侧 64px 图标导航：每项都指向 main.js 里真实存在的 data-action。
@@ -339,6 +354,11 @@ export function createUI(root, handlers, opts) {
                 <h3>风险等级</h3>
                 <div class="risk-pick" data-role="risk-pick">${riskPick}</div>
                 <p class="hint" data-role="risk-hint">风险越高，敌人更多更硬，稀有物资概率与结算评分也越高。倍率只作用于本局。</p>
+              </div>
+              <div class="side-block">
+                <h3>行动模式 / MODE</h3>
+                <div class="mode-pick" data-role="mode-pick">${modePick}</div>
+                <p class="hint" data-role="mode-hint">常规撤离：标准搜打撤；护送 / 限时突袭改变局内目标与评分加成。</p>
               </div>
               <div class="side-block">
                 <h3>地图种子</h3>
@@ -624,6 +644,12 @@ export function createUI(root, handlers, opts) {
 
     <div class="screen" data-screen="result">
       <div class="panel wide">
+        <header class="panel-head">
+          <h2>行动结算</h2>
+          <div class="head-right">
+            <button class="btn ghost" data-action="goto-menu">返回</button>
+          </div>
+        </header>
         <div class="result-head" data-role="result-head"></div>
         <div class="panel-body result-body">
           <div class="result-season" data-role="result-season"></div>
@@ -641,9 +667,36 @@ export function createUI(root, handlers, opts) {
       </div>
     </div>
 
+    <!-- U2 新手教学 L2 阻塞卡：同时只允许 1 个，出现时由 main 走同一套 pause 输入屏蔽。 -->
+    <div class="screen overlay" data-screen="tutorial">
+      <div class="panel narrow tutorial-panel">
+        <header class="panel-head">
+          <h2 data-role="tutorial-head">${TUTORIAL_UI.title}</h2>
+          <div class="head-right">
+            <button class="btn ghost" type="button" data-action="tutorial-skip" data-role="tutorial-skip">${TUTORIAL_UI.skip}</button>
+          </div>
+        </header>
+        <div class="panel-body tutorial-body-wrap">
+          <div class="tutorial-progress" data-role="tutorial-progress" aria-hidden="true"></div>
+          <div class="tutorial-icon" data-role="tutorial-icon"></div>
+          <h3 class="tutorial-title" data-role="tutorial-card-title"></h3>
+          <p class="tutorial-text" data-role="tutorial-card-body"></p>
+        </div>
+        <footer class="panel-foot tutorial-foot">
+          <span class="hint tutorial-hint">${TUTORIAL_UI.hint}</span>
+          <button class="btn primary" type="button" data-action="tutorial-next" data-role="tutorial-next">${TUTORIAL_UI.next}</button>
+        </footer>
+      </div>
+    </div>
+
     <div class="screen overlay" data-screen="pause">
       <div class="panel narrow">
-        <header class="panel-head"><h2>已暂停</h2></header>
+        <header class="panel-head">
+          <h2>已暂停</h2>
+          <div class="head-right">
+            <button class="btn ghost" data-action="resume">返回</button>
+          </div>
+        </header>
         <div class="panel-body">
           <p class="hint">战局已暂停。放弃战局将视为阵亡，随身物资全部丢失。</p>
           <button class="btn toggle" data-action="toggle-invert" data-role="invert-toggle">鼠标水平轴：反转</button>
@@ -857,6 +910,7 @@ export function createUI(root, handlers, opts) {
     root.classList.toggle('in-battle', name === 'battle');
     // 局内 HUD / 暂停 / 结算演出都自己占满全屏，外壳必须让开。
     root.classList.toggle('hub-off', HUB.hubOffScreens.includes(name));
+    if (name === 'tutorial') root.classList.add('hub-off');
     const last = HUB.nav.find((n) => n.id === hubNavId && n.screen === name);
     const active = last || HUB.nav.find((n) => !n.locked && n.screen === name);
     for (const node of root.querySelectorAll('[data-nav]')) {
@@ -927,20 +981,124 @@ export function createUI(root, handlers, opts) {
     if (nav && !nav.disabled) hubNavId = nav.dataset.nav;
   });
 
-  function toast(message, type = 'info') {
+  /**
+   * U1 统一提示渲染 sink：队列状态（合并 / 上限 / 类型透传）在 src/notify.js，
+   * 这里只负责把条目挂进 DOM、处理淡出计时；world.toast / ui.toast 都经 notify 进来。
+   */
+  function mountToast(entry) {
     const box = q('toasts');
+    if (!box) return;
+    const message = entry.msg;
     // 连续操作（刷新报价、连续装配）容易刷出一叠一模一样的提示；同文本只保留最新一条。
     for (const old of [...box.children]) {
       if (old.dataset.msg === message) old.remove();
     }
-    const node = el('div', `toast ${type}`, message);
+    const cls = `toast ${entry.type}${entry.rarity ? ` rar-${entry.rarity}` : ''}`;
+    const node = el('div', cls);
     node.dataset.msg = message;
+    node.dataset.key = entry.key;
+    if (entry.rarity) node.dataset.rarity = entry.rarity;
+    if (entry.item) {
+      // 拾取物品卡：图标 + 名称；稀有度色由 .toast.rar-* / .toast-card 边框体现
+      const card = el('div', 'toast-card');
+      const ico = el('span', 'toast-card-ico');
+      const rar = RARITY[entry.rarity] || RARITY.common;
+      const def = ITEMS[entry.item] || {};
+      ico.appendChild(itemIconEl(entry.item, 22, () => iconEl(def.icon || '', rar.color, 22)));
+      card.appendChild(ico);
+      card.appendChild(el('span', 'toast-card-text', message));
+      node.appendChild(card);
+    } else {
+      node.textContent = message;
+    }
     box.appendChild(node);
-    window.setTimeout(() => {
+    entry._node = node;
+    entry._timer = window.setTimeout(() => {
       node.classList.add('out');
-      window.setTimeout(() => node.remove(), 280);
-    }, 1600);
+      entry._outTimer = window.setTimeout(() => dismissNotify(entry.id, 'timeout'), 280);
+    }, entry.ttl);
     while (box.children.length > 2) box.firstChild.remove();
+  }
+
+  function unmountToast(entry) {
+    if (entry._timer) window.clearTimeout(entry._timer);
+    if (entry._outTimer) window.clearTimeout(entry._outTimer);
+    const node = entry._node;
+    entry._node = null;
+    if (node && node.parentNode) node.remove();
+  }
+
+  resetNotify();
+  configureNotify({ low: lowQuality });
+  attachNotifySink({ mount: mountToast, remove: unmountToast });
+
+  // 兼容门面：保留 toast(message, type) 原签名，内部统一转发 notify（新代码直接用 notify）。
+  function toast(message, type = 'info', extra) {
+    return notify(message, { ...(extra && typeof extra === 'object' ? extra : null), type });
+  }
+
+  /* ---------------- U2 新手教学 L2 引导卡 ---------------- */
+  let tutorialIndex = 0;
+
+  function tutorialCardCount() {
+    return TUTORIAL_CARDS.length;
+  }
+
+  function renderTutorialCard() {
+    const card = TUTORIAL_CARDS[tutorialIndex] || null;
+    const total = tutorialCardCount();
+    const prog = q('tutorial-progress');
+    if (prog) {
+      prog.textContent = '';
+      for (let i = 0; i < total; i += 1) {
+        prog.appendChild(el('span', `tutorial-dot${i <= tutorialIndex ? ' on' : ''}`));
+      }
+    }
+    const ico = q('tutorial-icon');
+    if (ico) {
+      ico.textContent = '';
+      if (card) {
+        // 位图优先（icon-bitmap 现有映射）→ 无映射 / 裂图自动回退既有矢量 iconEl
+        const node = itemIconEl(card.icon, 56, () => iconEl(card.icon, DF.accent, 56));
+        if (node) ico.appendChild(node);
+      }
+    }
+    const title = q('tutorial-card-title');
+    if (title) title.textContent = card ? card.title : '';
+    const body = q('tutorial-card-body');
+    if (body) body.textContent = card ? card.body : '';
+    const next = q('tutorial-next');
+    if (next) next.textContent = tutorialIndex >= total - 1 ? TUTORIAL_UI.finish : TUTORIAL_UI.next;
+  }
+
+  /**
+   * 打开引导卡：清掉当前所有 L1 toast（避免叠字），渲染第 0 张并切到 tutorial 屏。
+   * 暂停 / 输入屏蔽由 main 走既有 pause 路径（paused=true）完成，这里只管表现层。
+   */
+  function openTutorial() {
+    if (!tutorialCardCount()) return;
+    clearNotify('l2');
+    tutorialIndex = 0;
+    renderTutorialCard();
+    show('tutorial');
+  }
+
+  /** 下一张：还有卡返回 false，最后一张点完返回 true（由 main 负责 dismissCards + 落盘）。 */
+  function tutorialAdvance() {
+    if (current !== 'tutorial') return false;
+    const next = tutorialIndex + 1;
+    if (next >= tutorialCardCount()) return true;
+    tutorialIndex = next;
+    renderTutorialCard();
+    return false;
+  }
+
+  function isTutorialOpen() {
+    return current === 'tutorial';
+  }
+
+  function closeTutorial() {
+    tutorialIndex = 0;
   }
 
   // P18 双栏搜刮：独立 DOM 控制器挂在 ui-root 之外（fixed 覆盖层），
@@ -1214,6 +1372,18 @@ export function createUI(root, handlers, opts) {
     }
     const riskHint = q('risk-hint');
     if (riskHint) riskHint.textContent = `${curRisk.label} · ${curRisk.desc}`;
+    // C2-01 行动模式：存档是唯一真值，DOM 只同步选中态与说明。
+    const curMode = (save.mode && MODES[save.mode]) ? MODES[save.mode] : MODES[DEFAULT_MODE];
+    const modeHost = q('mode-pick');
+    if (modeHost) {
+      for (const btn of modeHost.querySelectorAll('.mode-opt')) {
+        const on = btn.dataset.mode === curMode.id;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    }
+    const modeHint = q('mode-hint');
+    if (modeHint) modeHint.textContent = `${curMode.label} · ${curMode.desc}`;
     // 地图卡右上角的风险徽标跟着当前档走（卡是 createUI 时生成的，不能重写 innerHTML）。
     for (const badge of root.querySelectorAll('.map-card-risk')) badge.textContent = curRisk.label;
     q('loadout-currency').textContent = money(save.currency);
@@ -2712,9 +2882,9 @@ export function createUI(root, handlers, opts) {
 
   function equipToSlot(slot, id) {
     const def = EQUIP_SLOTS.find((s) => s.slot === slot);
-    if (!def || !id) { toast('先在下方托盘选中一件装备'); return; }
-    if (!def.allowed.includes(id)) { toast('这件装备不能放进该槽位'); return; }
-    if (!lastSave || countIn(lastSave, id) < 1) { toast('仓库里没有这件装备'); return; }
+    if (!def || !id) { toast('先在下方托盘选中一件装备', 'warn'); return; }
+    if (!def.allowed.includes(id)) { toast('这件装备不能放进该槽位', 'warn'); return; }
+    if (!lastSave || countIn(lastSave, id) < 1) { toast('仓库里没有这件装备', 'warn'); return; }
     if (!handlers['set-loadout']) return;
     handlers['set-loadout']({ slot, value: id });
     selectedEquip = null;
@@ -3170,6 +3340,87 @@ export function createUI(root, handlers, opts) {
    * pxPerDeg 由罗盘宽度反推，桌面 360px 与横屏 110px 显示同样的角度窗口。
    * 撤离点 / 终端 / 空投 / 队友的方位针贴在底缘，与刻度共用同一套投影，不各算各的。
    */
+  /**
+   * C2-01 模式条读数（纯计算）：drawModeBar 与 hudDebug 共用同一份文案。
+   * 常规撤离返回 null（不绘制 —— 旧版 HUD 与常规局逐像素不变）。
+   * @param {object} world 战局
+   * @returns {?{mode:string, label:string, ratio:number, color:string}}
+   */
+  function modeBarReadout(world) {
+    const ms = world && world.modeState;
+    const mode = (world && world.mode && world.mode !== 'raid') ? world.mode : ((ms && ms.mode) || 'raid');
+    if (mode === 'raid' || !MODES[mode]) return null;
+    if (mode === 'escort') {
+      const a = (world.allies || []).find((m) => m && m.escortTarget);
+      const esc = ms && ms.escort;
+      const lost = Boolean(esc && esc.lost);
+      if (!a) return { mode, label: '护送目标 缺失', short: '护送目标 缺失', ratio: 0, color: DF.danger };
+      if (lost) return { mode, label: '护送目标 阵亡', short: '护送目标 阵亡', ratio: 0, color: DF.danger };
+      const hp = Math.max(0, Number(a.hp) || 0);
+      const maxHp = Math.max(1, Number(a.maxHp) || 1);
+      if (a.dead) {
+        const left = Math.max(0, MODES.escort.reviveGiveUpS - (Number(esc && esc.downedT) || 0));
+        return {
+          mode,
+          label: `护送目标 倒地 · ${Math.ceil(left)}s`,
+          short: `护送倒地 ${Math.ceil(left)}s`,
+          ratio: Math.max(0, Math.min(1, left / MODES.escort.reviveGiveUpS)),
+          color: DF.danger,
+        };
+      }
+      const ratio = Math.max(0, Math.min(1, hp / maxHp));
+      const p = world.player;
+      const dist = p ? Math.round(Math.hypot(a.x - p.x, a.y - p.y)) : 0;
+      return {
+        mode,
+        label: `护送目标 ${Math.round(hp)}/${maxHp} · ${dist}m`,
+        short: `护送 ${Math.round(hp)}/${maxHp} · ${dist}m`,
+        ratio,
+        color: ratio <= HUD.vitals.lowHp ? DF.danger : DF.ok,
+      };
+    }
+    if (mode === 'blitz') {
+      const total = Number(ms && ms.pointsTotal) || MODES.blitz.points;
+      const captured = Number(ms && ms.captured) || 0;
+      const t = Number.isFinite(Number(world.time)) ? Number(world.time) : (Number(ms && ms.time) || 0);
+      const left = Math.max(0, MODES.blitz.windowS - t);
+      const expired = Boolean(ms && ms.windowExpired) || left <= 0;
+      const mm = Math.floor(left / 60);
+      const ss = Math.floor(left % 60);
+      const label = `突袭占点 ${captured}/${total} · `
+        + `${expired ? '窗口关闭' : `窗口 ${mm}:${String(ss).padStart(2, '0')}`}`;
+      return {
+        mode,
+        label,
+        short: `占点 ${captured}/${total} · ${expired ? '关闭' : `${mm}:${String(ss).padStart(2, '0')}`}`,
+        ratio: Math.max(0, Math.min(1, left / MODES.blitz.windowS)),
+        color: captured >= total ? DF.ok : (expired ? DF.danger : DF.accent),
+      };
+    }
+    return null;
+  }
+
+  /** C2-01 模式条绘制：顶部中列一条（low 档不隐藏；常规撤离不画）。 */
+  function drawModeBar(world, L) {
+    const M = L && L.modeBar;
+    const ro = modeBarReadout(world);
+    if (!M || !ro) return;
+    const ctx = hudCtx;
+    tacticalPanel(ctx, M.x, M.y, M.w, M.h, {
+      cut: 5, bracket: false, fill: dfAlpha(DF.bg, 0.9), line: dfAlpha(ro.color, 0.55),
+    });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `700 ${M.compact ? 9 : 10}px ${MONO}`;
+    ctx.fillStyle = ro.color;
+    const text = M.compact && ro.short ? ro.short : ro.label;
+    ctx.fillText(clipText(ctx, text, M.w - 14), M.x + M.w / 2, M.y + 14);
+    ctx.fillStyle = dfAlpha(DF.dim, 0.25);
+    ctx.fillRect(M.x + 8, M.y + M.h - 4, M.w - 16, 2);
+    ctx.fillStyle = ro.color;
+    ctx.fillRect(M.x + 8, M.y + M.h - 4, (M.w - 16) * Math.max(0, Math.min(1, ro.ratio)), 2);
+  }
+
   function drawCompass(world, W, L) {
     const ctx = hudCtx;
     const p = world.player;
@@ -3230,6 +3481,12 @@ export function createUI(root, handlers, opts) {
     for (const m of (world.squad || [])) {
       if (m && !m.isPlayer && Number.isFinite(m.x) && Number.isFinite(m.y)) {
         marks.push({ x: m.x, y: m.y, color: DF.text, size: 4 });
+      }
+    }
+    // C2-01：护送目标（world.allies）在罗盘上以青绿友军色标出，便于判断保护对象方位。
+    for (const m of (world.allies || [])) {
+      if (m && !m.isPlayer && Number.isFinite(m.x) && Number.isFinite(m.y)) {
+        marks.push({ x: m.x, y: m.y, color: DF.ok, size: 6 });
       }
     }
     for (const m of marks) {
@@ -4160,6 +4417,8 @@ export function createUI(root, handlers, opts) {
 
     // 顶部中央罗盘（仿三角洲）
     drawCompass(world, W, L);
+    // C2-01 模式条：护送目标血条+距离 / 突袭占点+窗口倒计时（常规撤离不画）
+    drawModeBar(world, L);
     // 首领血条（P9）：压在罗盘 / 撤离倒计时下方
     drawBossBar(ctx, world, W, L);
 
@@ -4676,10 +4935,11 @@ export function createUI(root, handlers, opts) {
         penetrated: { c: DF.accent, t: HUD.hit.labels.penetrated },
         head: { c: DF.accent, t: HUD.hit.labels.head },
         kill: { c: DF.danger, t: HUD.hit.labels.kill },
+        bossKill: { c: DF.rarity.gold, t: HUD.hit.bossLabel },
       };
       const hk = HITC[kind] || HITC.normal;
       const kt = Math.min(1, (world.hitKindT || 0) / HUD.hit.life); // 1 → 0 淡出
-      const s = kind === 'kill' ? 9 : 7;
+      const s = kind === 'bossKill' ? 11 : (kind === 'kill' ? 9 : 7);
       ctx.beginPath();
       ctx.moveTo(cx - s, cy - s); ctx.lineTo(cx + s, cy + s);
       ctx.moveTo(cx + s, cy - s); ctx.lineTo(cx - s, cy + s);
@@ -4728,8 +4988,9 @@ export function createUI(root, handlers, opts) {
         ctx.arc(cx, cy, 11, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 4; ctx.stroke();
         ctx.strokeStyle = dfAlpha(hk.c, hitA); ctx.lineWidth = 2; ctx.stroke();
-      } else if (kind === 'kill') {
-        // 外扩环：半径随剩余寿命从 13 扩到 27 并淡出 —— 只有击杀才有"向外炸开"的动作
+      } else if (kind === 'kill' || kind === 'bossKill') {
+        // 外扩环：半径随剩余寿命从 13 扩到 27 并淡出 —— 只有击杀才有"向外炸开"的动作。
+        // U1：Boss 击杀再加一层更外圈 + 四向短线，读起来是"首领倒下了"而不只是普通击杀。
         const grow = 1 - kt;
         const r = 13 + grow * 14;
         ctx.beginPath();
@@ -4737,6 +4998,23 @@ export function createUI(root, handlers, opts) {
         ctx.strokeStyle = dfAlpha(hk.c, Math.max(0, kt * 0.9));
         ctx.lineWidth = Math.max(1, 3 * kt);
         ctx.stroke();
+        if (kind === 'bossKill') {
+          const r2 = 22 + grow * 20;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r2, 0, Math.PI * 2);
+          ctx.strokeStyle = dfAlpha(hk.c, Math.max(0, kt * 0.75));
+          ctx.lineWidth = Math.max(1, 2.2 * kt);
+          ctx.stroke();
+          ctx.beginPath();
+          for (let k = 0; k < 4; k += 1) {
+            const a = k * Math.PI / 2 + Math.PI / 4;
+            ctx.moveTo(cx + Math.cos(a) * (r2 + 2), cy + Math.sin(a) * (r2 + 2));
+            ctx.lineTo(cx + Math.cos(a) * (r2 + 10), cy + Math.sin(a) * (r2 + 10));
+          }
+          ctx.strokeStyle = dfAlpha(hk.c, Math.max(0, kt * 0.85));
+          ctx.lineWidth = Math.max(1, 2 * kt);
+          ctx.stroke();
+        }
       }
 
       if (kind) {
@@ -4773,33 +5051,46 @@ export function createUI(root, handlers, opts) {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // 受击方向提示（P1-6）：全屏红晕只说明"掉血了"，这里补上"从哪边打的"。
-    // 把「玩家 → 伤害来源」的方位角投影到屏幕边缘：0 = 正前方（顶边）、±π = 背后（底边）、
-    // 正值偏右。与红晕叠加、0.6s 线性淡出。
+    // 受击方向提示（P1-6 / U1）：全屏红晕只说明"掉血了"，这里补上"从哪边打的"。
+    // 把「玩家 → 伤害来源」按玩家朝向映射到 8 向（low 档 4 向）扇区弧段，0.8s 线性衰减。
+    // 方向换算与绘制都在 HUD 侧（combat.js 只上报数据），相对角 0=正前（顶边）、±π=背后（底边）。
     if (world.hitDirT > 0) {
       let off = (world.hitDir || 0) - (player.yaw || 0);
       while (off > Math.PI) off -= Math.PI * 2;
       while (off < -Math.PI) off += Math.PI * 2;
-      const a = Math.min(1, world.hitDirT / HITDIR.life);
+      const sectors = lowQuality ? HITDIR.lowSectors : HITDIR.sectors;
+      const inten = hitDirIntensities(off, world.hitDirT, HITDIR.life, sectors);
       const rx = W * HITDIR.radiusX;
       const ry = H * HITDIR.radiusY;
-      // 椭圆参数角：点 (rx*sin(off), -ry*cos(off)) 对应的中心角
-      const ang = Math.atan2(-Math.cos(off), Math.sin(off));
+      const half = (Math.PI / sectors) * 0.7;
       ctx.save();
-      ctx.beginPath();
-      if (typeof ctx.ellipse === 'function') {
-        ctx.ellipse(cx, cy, rx, ry, 0, ang - HITDIR.span, ang + HITDIR.span);
-      } else {
-        ctx.arc(cx, cy, Math.min(rx, ry), ang - HITDIR.span, ang + HITDIR.span);
-      }
       ctx.lineCap = 'round';
-      // 外层柔光 + 内层实心：暗场里也能一眼看到方向
-      ctx.strokeStyle = `rgba(255,60,60,${0.32 * a})`;
-      ctx.lineWidth = HITDIR.width * 2.1;
-      ctx.stroke();
-      ctx.strokeStyle = `rgba(255,120,110,${0.95 * a})`;
-      ctx.lineWidth = HITDIR.width;
-      ctx.stroke();
+      for (let k = 0; k < sectors; k += 1) {
+        const rel = (k * Math.PI * 2) / sectors;
+        // 椭圆参数角：点 (rx*sin(rel), -ry*cos(rel)) 对应的中心角
+        const ang = Math.atan2(-Math.cos(rel), Math.sin(rel));
+        const v = inten[k];
+        ctx.beginPath();
+        if (typeof ctx.ellipse === 'function') {
+          ctx.ellipse(cx, cy, rx, ry, 0, ang - half, ang + half);
+        } else {
+          ctx.arc(cx, cy, Math.min(rx, ry), ang - half, ang + half);
+        }
+        if (v > 0.01) {
+          // 命中扇区：外层柔光 + 内层实心；强度同时驱动透明度与线宽
+          ctx.strokeStyle = `rgba(255,60,60,${0.32 * v})`;
+          ctx.lineWidth = HITDIR.width * 2.1;
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(255,120,110,${0.95 * v})`;
+          ctx.lineWidth = HITDIR.width * (0.65 + 0.35 * v);
+          ctx.stroke();
+        } else {
+          // 其余方向留极淡底弧：一眼看出这是 8/4 向刻度盘，而不是模糊的一团红晕
+          ctx.strokeStyle = `rgba(255,70,60,${0.10 * Math.min(1, world.hitDirT / HITDIR.life)})`;
+          ctx.lineWidth = Math.max(2, HITDIR.width * 0.4);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 
@@ -4906,6 +5197,54 @@ export function createUI(root, handlers, opts) {
           target: o.state ? o.state.target : o.target,
           done: Boolean(o.state && o.state.done),
         })),
+        // C2-01：模式条只读快照（文案与 drawModeBar 同一来源 modeBarReadout）。
+        mode: (() => {
+          const w0 = hudState.lastWorld;
+          const ms = w0 && w0.modeState;
+          if (!w0 || !ms) return null;
+          const ro = modeBarReadout(w0);
+          const escort = (w0.allies || []).find((a) => a && a.escortTarget) || null;
+          const total = Number(ms.pointsTotal) || MODES.blitz.points;
+          const t = Number.isFinite(Number(w0.time)) ? Number(w0.time) : (Number(ms.time) || 0);
+          return {
+            id: ms.mode,
+            label: ro ? ro.label : '',
+            captured: Number(ms.captured) || 0,
+            pointsTotal: total,
+            windowLeft: Math.max(0, MODES.blitz.windowS - t),
+            windowExpired: Boolean(ms.windowExpired),
+            openExtracts: (w0.map && w0.map.extracts ? w0.map.extracts : []).filter((e) => e && e.open).length,
+            escort: escort ? {
+              hp: escort.hp,
+              maxHp: escort.maxHp,
+              downed: Boolean(escort.dead || (ms.escort && ms.escort.downed)),
+              lost: Boolean(ms.escort && ms.escort.lost),
+              downedT: Number(ms.escort && ms.escort.downedT) || 0,
+              dist: w0.player ? Math.round(Math.hypot(escort.x - w0.player.x, escort.y - w0.player.y)) : 0,
+            } : null,
+          };
+        })(),
+        // U1：受击方向扇区强度只读快照（与绘制共用 hitDirIntensities；探针读真值用）
+        hitDir: (() => {
+          const w0 = hudState.lastWorld;
+          const p0 = hudState.lastPlayer;
+          if (!w0 || !p0) return null;
+          let off = (w0.hitDir || 0) - (p0.yaw || 0);
+          while (off > Math.PI) off -= Math.PI * 2;
+          while (off < -Math.PI) off += Math.PI * 2;
+          const sectors = lowQuality ? HITDIR.lowSectors : HITDIR.sectors;
+          const inten = hitDirIntensities(off, w0.hitDirT || 0, HITDIR.life, sectors);
+          let top = 0;
+          for (let i = 1; i < inten.length; i += 1) if (inten[i] > inten[top]) top = i;
+          return {
+            off: +off.toFixed(4),
+            sectors,
+            intensities: inten.map((v) => +v.toFixed(3)),
+            top,
+            max: +Math.max(...inten).toFixed(3),
+            t: +(w0.hitDirT || 0).toFixed(3),
+          };
+        })(),
       };
     },
     toast,
@@ -5016,6 +5355,11 @@ export function createUI(root, handlers, opts) {
     getScreen() {
       return current;
     },
+    /* ---------------- U2 新手教学 L2 引导卡 ---------------- */
+    openTutorial() { openTutorial(); },
+    tutorialAdvance() { return tutorialAdvance(); },
+    isTutorialOpen() { return isTutorialOpen(); },
+    closeTutorial() { closeTutorial(); },
     isLootOpen() {
       return !q('loot').classList.contains('hidden');
     },

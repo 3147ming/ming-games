@@ -5,7 +5,7 @@
  * 命中即结算。表现层用枪口火光、弹道 tracer、弹壳、屏幕震动与飘字补足射击手感。
  */
 
-import { COMBAT, AI, PLAYER, CELL, VIEW3D, HITDIR, RECOIL, ITEMS } from './config.js';
+import { COMBAT, AI, PLAYER, CELL, VIEW3D, RECOIL, ITEMS } from './config.js';
 import { recoilStep, spreadAt } from './recoil.js';
 import { reloadDuration, reloadProgress, reloadStage } from './reload.js';
 import { cellAt, crateRectIndexAt, damageCrateRect, elevationAt, wallHeightAt } from './mapgen.js';
@@ -512,12 +512,11 @@ export function applyDamage(world, target, raw, source, hx, hy, hitHeight, hit) 
   const px = typeof hx === 'number' ? hx : target.x;
   const py = typeof hy === 'number' ? hy : target.y;
   const angle = Math.atan2(py - (source ? source.y : py - 1), px - (source ? source.x : px));
-  // P1-6 受击方向提示：记下「玩家 → 伤害来源」的方位角，供 HUD 在对应屏幕边缘闪红。
-  // 注意不能直接复用上面的 angle —— 那是「来源 → 命中点」，正好差 180°，
-  // 直接用会把背后来的枪显示成正面来的（比没有提示更误导）。
-  if (target.isPlayer && source) {
-    world.hitDir = Math.atan2(source.y - target.y, source.x - target.x);
-    world.hitDirT = HITDIR.life;
+  // P1-6 / U1 受击方向提示：只上报「伤害值 + 伤害源世界坐标」，由 world.onPlayerHit 记方位角；
+  // 方向换算 / 屏幕坐标 / 扇区弧段全部在 HUD 侧，combat.js 不做任何屏幕坐标换算。
+  // 注意不能复用上面的 angle —— 那是「来源 → 命中点」，正好差 180°。
+  if (target.isPlayer && source && dmg > 0 && typeof world.onPlayerHit === 'function') {
+    world.onPlayerHit(dmg, source.x, source.y);
   }
   // 爆头血更多、打腿更少；这是纯表现，不改任何数值
   const bloodMul = zone === 'head' ? 1.8 : (zone === 'limb' ? 0.7 : 1);

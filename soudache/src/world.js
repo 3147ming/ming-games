@@ -9,8 +9,9 @@
  * 若按值注入会让 w 的回调闭包持有旧存档引用（真 bug）。
  */
 import {
-  MATCH, CONTAINERS, SCORING, POI, ENEMY_TYPES, KILLFEED,
+  MATCH, CONTAINERS, SCORING, POI, ENEMY_TYPES, KILLFEED, DEFAULT_MODE, HITDIR,
 } from './config.js';
+import { notify } from './notify.js';
 import { pickContracts } from './contracts.js';
 import { searchTimeFor } from './loot-interact.js';
 import { PRESENTATION, advanceStreak } from './presentation.js';
@@ -32,7 +33,7 @@ import { addUltCharge, ultGain } from './operators.js';
  * @returns {function} createWorld(map, seed, rng, player, enemies)
  */
 export function makeCreateWorld(deps) {
-  const { audio, ui, money, openLootStash, endRaid, PARTICLE_CAP, getSave } = deps;
+  const { audio, ui, money, openLootStash, endRaid, PARTICLE_CAP, getSave, onTutorialHint } = deps;
   return function createWorld(map, seed, rng, player, enemies) {
     const w = {
       seed,
@@ -64,6 +65,11 @@ export function makeCreateWorld(deps) {
       hitKind: '',
       hitKindT: 0,
       squad: [],
+      // C2-01：行动模式只挂载，不做逻辑（逻辑全在 modes.js）。
+      // allies 与 squad 分开放：护送目标是友方但不占小队名额（spawnSquad 固定 2 人）。
+      mode: DEFAULT_MODE,
+      modeState: null,
+      allies: [],
       abilities: null,
       // P5：投掷物 / 烟幕 / 燃烧区 / 白屏闪光 / 鹰眼标记 / 急救持续回血。
       // 数组一律预置为空，渲染层与 AI 都能无条件遍历，不必先判空。
@@ -77,8 +83,12 @@ export function makeCreateWorld(deps) {
       aegisT: 0,
       aegisAcc: 0,
       // P1-6 受击方向：hitDir = 「玩家 → 伤害来源」的方位角（弧度），hitDirT 是剩余淡出时间
+      // U1：由 world.onPlayerHit(dmg, srcX, srcY) 写入，0.8s 线性衰减，HUD 侧做 4/8 向弧段映射。
       hitDir: 0,
       hitDirT: 0,
+      hitSrcX: 0,
+      hitSrcY: 0,
+      hitDirCount: 0,
       shake: 0,
       over: false,
       result: null,
@@ -107,8 +117,12 @@ export function makeCreateWorld(deps) {
       get carriedValue() {
         return player.carriedValue;
       },
-      toast(message) {
-        ui.toast(message);
+      /**
+       * 兼容门面：保留原签名，内部统一转发 notify（U1）。
+       * 第二个参数可选 { type, key, rarity, item, ms }；旧调用只传 message 仍然走 info。
+       */
+      toast(message, opts) {
+        return notify(message, opts);
       },
       emitNoise(x, y, radius) {
         for (const e of enemies) {
@@ -305,9 +319,31 @@ export function makeCreateWorld(deps) {
         if (!st) return;
         addUltCharge(st, ultGain(kind));
       },
-      /** 玩家造成一次伤害后的回调：攒能量 + 命中音分级（投掷物路径用）。 */
-      onPlayerHit() {
-        addUltCharge(w.abilities, ultGain('hit'));
+      /**
+       * U1 受击上报：combat.js 只上报「伤害 + 伤害源世界坐标」，这里记方位角与 0.8s 计时；
+       * 方向换算 / 屏幕坐标 / 4·8 向弧段全部留给 HUD 侧（src/hit-direction.js + ui.js）。
+       * 兼容旧语义：throwable.js 仍以 onPlayerHit(entity, dmg, kind) 报「玩家命中敌人」→ 攒终结技能量。
+       * @param {number|object} dmgOrTarget 玩家受伤时为伤害值；旧调用为被命中敌人实体
+       * @param {number} srcX 伤害源世界 x（旧调用为伤害值）
+       * @param {number} srcY 伤害源世界 y（旧调用为原因字符串）
+       */
+      onPlayerHit(dmgOrTarget, srcX, srcY) {
+        if ((dmgOrTarget && typeof dmgOrTarget === 'object') || arguments.length === 0) {
+          addUltCharge(w.abilities, ultGain('hit'));
+          return;
+        }
+        const dmg = Number(dmgOrTarget) || 0;
+        if (!(dmg > 0)) return; // dmg=0 不上报
+        if (!Number.isFinite(Number(srcX)) || !Number.isFinite(Number(srcY))) return;
+        const p = w.player;
+        if (!p) return;
+        w.hitDir = Math.atan2(Number(srcY) - p.y, Number(srcX) - p.x);
+        w.hitDirT = HITDIR.life;
+        w.hitSrcX = Number(srcX);
+        w.hitSrcY = Number(srcY);
+        w.hitDirCount = (w.hitDirCount || 0) + 1;
+        // U2：玩家首次被命中（边沿由 tutorial.fireHint 账本保证），here 只上报事件不发文案。
+        if (typeof onTutorialHint === 'function') onTutorialHint('hint.hurt');
       },
       containerSearchTime(container) {
         // 秒开判定唯一真值在 loot-interact.js：普通容器 0，保险箱走配置读条。

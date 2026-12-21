@@ -421,12 +421,14 @@ body {
   background: var(--df-panel);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: var(--mg-fs-sm);
   font-weight: 600;
-  padding: 11px 18px;
+  padding: var(--mg-sp-3) var(--mg-sp-4);
   border-radius: var(--mg-r-sm);
   cursor: pointer;
-  transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+  transition: transform var(--mg-t-fast) var(--mg-ease-out),
+              border-color var(--mg-t-base) var(--mg-ease-out),
+              background var(--mg-t-base) var(--mg-ease-out);
 }
 
 .btn:hover:not(:disabled) {
@@ -461,19 +463,19 @@ body {
 }
 
 .btn.small {
-  padding: 6px 12px;
-  font-size: 12px;
+  padding: var(--mg-sp-1) var(--mg-sp-3);
+  font-size: var(--mg-fs-xs);
 }
 
 .btn.tiny {
-  padding: 4px 9px;
-  font-size: 11px;
+  padding: var(--mg-sp-1) var(--mg-sp-2);
+  font-size: var(--mg-fs-xs);
   border-radius: var(--mg-r-sm);
 }
 
 .btn.big {
-  padding: 14px 18px;
-  font-size: 16px;
+  padding: var(--mg-sp-3) var(--mg-sp-4);
+  font-size: var(--mg-fs-md);
   width: 100%;
 }
 
@@ -498,7 +500,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--mg-r-md);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--mg-shadow-lg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -517,40 +519,40 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
+  gap: var(--mg-sp-3);
+  padding: var(--mg-sp-3) var(--mg-sp-5);
   border-bottom: 1px solid var(--line);
   background: var(--df-accent-a6);
 }
 
 .panel-head h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--mg-fs-lg);
   letter-spacing: 2px;
 }
 
 .head-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--mg-sp-3);
 }
 
 .coin {
   font-family: var(--mono);
   color: var(--amber);
-  font-size: 14px;
+  font-size: var(--mg-fs-sm);
 }
 
 .panel-body {
-  padding: 18px;
+  padding: var(--mg-sp-4);
   overflow: auto;
 }
 
 .panel-foot {
   display: flex;
-  gap: 10px;
+  gap: var(--mg-sp-2);
   justify-content: flex-end;
-  padding: 14px 18px;
+  padding: var(--mg-sp-3) var(--mg-sp-5);
   border-top: 1px solid var(--line);
   background: var(--df-panel-a50);
 }
@@ -1795,6 +1797,38 @@ body.touch-mode .bp-stat .v {
   color: var(--df-text);
 }
 
+/* U1 拾取反馈：稀有度色 toast + 物品卡（图标 + 名称），进包落位一眼可见 */
+.toast.ok {
+  border-left: 3px solid var(--df-ok);
+}
+.toast.rar-common { border-color: var(--df-r-white); border-left-color: var(--df-r-white); }
+.toast.rar-rare { border-color: var(--df-r-blue); border-left-color: var(--df-r-blue); }
+.toast.rar-epic { border-color: var(--df-r-purple); border-left-color: var(--df-r-purple); }
+.toast.rar-legendary { border-color: var(--df-r-gold); border-left-color: var(--df-r-gold); }
+.toast-card {
+  display: flex;
+  align-items: center;
+  gap: var(--mg-sp-2);
+  min-width: 0;
+}
+.toast-card-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--mg-r-xs);
+  border: 1px solid currentColor;
+  background: rgba(0, 0, 0, 0.25);
+}
+.toast-card-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .toast.out {
   opacity: 0;
   transform: translateY(-6px);
@@ -2374,6 +2408,20 @@ body.touch-mode .battle-panel .icon-btn {
 body.touch-mode .battle-panel .icon-btn {
   min-width: var(--mg-tap);
 }
+
+/* U1 触屏最小点击区统一 44×44（所有面板按钮 / 页签 / 图标按钮 / 弹层按钮） */
+body.touch-mode .btn,
+body.touch-mode .icon-btn,
+body.touch-mode .tool-chip,
+body.touch-mode .df-tab,
+body.touch-mode .loadout-tab,
+body.touch-mode .lg-btn,
+body.touch-mode .lg-tab,
+body.touch-mode .lg-x {
+  min-width: var(--mg-tap);
+  min-height: var(--mg-tap);
+}
+
 
 /* =======================================================================
    手机端暂停/结算面板：滑块要能拖（range 在 touch-action:none 下会失效）
@@ -3025,6 +3073,13 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 .risk-opt em { position: absolute; top: 2px; right: 4px; font-family: var(--df-mono); font-size: 9px; font-style: normal; color: var(--df-danger); }
 .risk-opt.active { border-color: var(--df-accent); color: var(--df-accent); background: var(--df-accent-a12); }
 .risk-opt:disabled { opacity: .45; cursor: not-allowed; }
+/* C2-01 行动模式三卡：沿用风险档卡的视觉语法（切角边框 + 选中橙色高亮），不新增设计元素 */
+.mode-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+.mode-opt { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border: 1px solid var(--df-line); background: var(--df-panel-a50); color: var(--df-dim); font-size: 12px; text-align: left; cursor: pointer; }
+.mode-opt small { font-family: var(--df-label); font-size: 9px; letter-spacing: .08em; opacity: .7; }
+.mode-opt em { position: absolute; top: 2px; right: 4px; font-family: var(--df-mono); font-size: 9px; font-style: normal; color: var(--df-ok); }
+.mode-opt.active { border-color: var(--df-accent); color: var(--df-accent); background: var(--df-accent-a12); }
+.mode-opt:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 商店 / 交易行 双页签（交易行内容由 P2 交互提交接入，此处先立骨架） */
 .df-tabs { display: flex; border-bottom: 1px solid var(--df-line); background: var(--df-panel-a50); }
@@ -3314,6 +3369,21 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
   .market-price-v { font-size: 13px; }
   .market-head h3 { font-size: 11px; }
   .market-head { padding-bottom: 3px; }
+  /* 紧凑横屏头部：刷新报价按钮保持单行矮按钮（探针锁 ≤34px），
+     触屏点击区用透明伪元素撑到 44×44，视觉不变。 */
+  body.touch-mode .market-head .btn {
+    min-height: 0;
+    clip-path: none;
+    position: relative;
+  }
+  body.touch-mode .market-head .btn::after {
+    content: '';
+    position: absolute;
+    left: 50%; top: 50%;
+    width: max(100%, var(--mg-tap));
+    height: max(100%, var(--mg-tap));
+    transform: translate(-50%, -50%);
+  }
 }
 
 /* ============================================================
@@ -4002,4 +4072,92 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) {
   .lg-eq-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lg-eq-row .lg-slot { height: 58px; }
+}
+
+/* U2 新手教学（L2 阻塞卡）：沿用 panel / ui-kit 形状与 tokens，不新增资产 */
+.tutorial-panel {
+  width: min(460px, 92vw);
+  max-width: 92vw;
+}
+.tutorial-panel .panel-head {
+  align-items: center;
+}
+.tutorial-body-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 18px 20px 8px;
+}
+.tutorial-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.tutorial-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--mg-r-pill, 999px);
+  background: var(--df-dim);
+  opacity: .4;
+}
+.tutorial-dot.on {
+  background: var(--df-accent);
+  opacity: 1;
+}
+.tutorial-icon {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--mg-r-md, 12px);
+  background: var(--df-panel-a50);
+  border: 1px solid var(--df-line);
+  color: var(--df-accent);
+}
+.tutorial-icon .icon-mask {
+  /* 这些 game-icons SVG 是白图形+黑底，按亮度取 mask 才不会退化成实心方块 */
+  -webkit-mask-mode: luminance;
+  mask-mode: luminance;
+}
+.tutorial-icon img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.tutorial-title {
+  margin: 0;
+  font: 700 22px/1.2 var(--df-sans);
+  color: var(--df-text);
+  letter-spacing: .04em;
+}
+.tutorial-text {
+  margin: 0;
+  font: 400 13px/1.7 var(--df-sans);
+  color: var(--df-dim);
+  max-width: 36ch;
+}
+.tutorial-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px 16px;
+}
+.tutorial-hint {
+  font: 400 11px/1.4 var(--df-sans);
+  color: var(--df-dim);
+  text-align: left;
+}
+.tutorial-foot .btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 520px) {
+  .tutorial-body-wrap { padding: 14px 14px 6px; }
+  .tutorial-hint { display: none; }
+  .tutorial-foot { justify-content: flex-end; }
 }

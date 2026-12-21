@@ -352,7 +352,7 @@ export function makePlayerGear(inventory, loadout, extra = {}) {
 export function quickPickup(entity, gear, uid) {
   const snap = snapshotTransfer(entity, gear);
   const found = findItemInEntity(entity, uid);
-  if (!found) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!found) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND };
   const item = found.item;
   // 1. 优先合并同类堆叠（可跨多个未满堆叠，剩余量继续往下走，绝不吞数量）
   const remain = mergeStacksInto(gear.containers, item);
@@ -445,7 +445,7 @@ export function equipIntoSlot(gear, slotType, item, entity = null, hooks = null)
  */
 export function unequipSlot(gear, slotType, hooks = null) {
   const slot = gear.slots.find((s) => s.type === slotType);
-  if (!slot || !slot.item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!slot || !slot.item) return { ok: false, reason: FAILURE_REASONS.NO_TARGET };
   const snap = snapshotTransfer(null, gear);
   const item = slot.item;
   for (const c of gear.containers) {
@@ -478,7 +478,7 @@ export function unequipSlot(gear, slotType, hooks = null) {
  */
 export function moveItemBetweenContainers(fromInv, toInv, uid, x, y) {
   const item = fromInv.items.find((it) => it.uid === uid);
-  if (!item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!item) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND };
   if (toInv.readonly) return { ok: false, reason: FAILURE_REASONS.CONTAINER_READONLY };
   const snap = snapshotTransfer(
     { containers: [fromInv], slots: [] },
@@ -524,7 +524,7 @@ function placeItemRaw(inv, item, col, row, ignoreUid) {
  */
 export function takeAllFromContainer(entity, gear, cid, opts = {}) {
   const c = cid ? (entity.containers || []).find((x) => x.cid === cid) : (entity.containers || [])[0];
-  if (!c) return { ok: false, reason: FAILURE_REASONS.UNKNOWN, taken: 0 };
+  if (!c) return { ok: false, reason: FAILURE_REASONS.NO_TARGET, taken: 0 };
   // 整体快照：任一物品放不下时按 opts.atomic 决定是"全部回滚"还是"保留已取"。
   // 两种模式都保证不丢 / 不复制：回滚模式由快照恢复，保留模式由 quickPickup 自事务保证。
   const snap = snapshotTransfer(entity, gear);
@@ -602,43 +602,43 @@ export function transferItem(ctx, uid, action) {
   if (kind === 'quickPickup') return quickPickup(entity, gear, uid);
   if (kind === 'equip') {
     const found = findItemInEntity(entity, uid) || findGearItem(gear, uid);
-    if (!found) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!found) return fail(FAILURE_REASONS.NOT_FOUND);
     return equipIntoSlot(gear, action.sid, found.item, entity, action.hooks || null);
   }
   if (kind === 'unequip') return unequipSlot(gear, action.sid, action.hooks || null);
   if (kind === 'quickStore') {
     const found = findGearItem(gear, uid);
-    if (!found) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!found) return fail(FAILURE_REASONS.NOT_FOUND);
     return quickStoreToEntity(entity, gear, uid);
   }
   if (kind === 'move') {
     const target = allContainers(ctx).find((c) => c.cid === action.toCid);
-    if (!target) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!target) return fail(FAILURE_REASONS.NO_TARGET);
     if (target.readonly) return fail(FAILURE_REASONS.CONTAINER_READONLY);
     return moveFromAnywhere(ctx, uid, target, action.x, action.y, action.rotated);
   }
   if (kind === 'rotate') {
     const target = findContainerOf(ctx, uid);
-    if (!target) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!target) return fail(FAILURE_REASONS.NOT_FOUND);
     const r = rotateItemIn(target, uid);
     return r.ok ? ok({ item: r.item }) : fail(r.reason);
   }
   if (kind === 'split') {
     const target = findContainerOf(ctx, uid);
-    if (!target) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!target) return fail(FAILURE_REASONS.NOT_FOUND);
     const r = splitStack(target, uid, action.n);
     return r.ok ? ok({ item: r.item }) : fail(r.reason);
   }
   if (kind === 'sort') {
     const target = allContainers(ctx).find((c) => c.cid === action.cid);
-    if (!target) return fail(FAILURE_REASONS.UNKNOWN);
+    if (!target) return fail(FAILURE_REASONS.NO_TARGET);
     const r = sortContainer(target, { rotate: action.rotate !== false });
     return r.ok ? ok() : fail(r.reason);
   }
   if (kind === 'takeAll') {
     return takeAllFromContainer(entity, gear, action.cid, { atomic: action.atomic !== false });
   }
-  return fail(FAILURE_REASONS.UNKNOWN);
+  return fail(FAILURE_REASONS.UNSUPPORTED);
 }
 
 /** 在玩家 gear 里按 uid 找物品（槽位或容器）。 */
@@ -672,7 +672,7 @@ export function moveFromAnywhere(ctx, uid, target, x, y, rotated) {
   const srcEntity = findItemInEntity(entity, uid);
   const srcGear = srcEntity ? null : findGearItem(gear, uid);
   const item = srcEntity ? srcEntity.item : srcGear ? srcGear.item : null;
-  if (!item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!item) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND };
   if (item.locked) return { ok: false, reason: FAILURE_REASONS.ITEM_LOCKED };
 
   // 先摘除（转移语义，不重置坐标）
@@ -694,11 +694,11 @@ export function moveFromAnywhere(ctx, uid, target, x, y, rotated) {
  */
 export function quickStoreToEntity(entity, gear, uid) {
   const target = (entity.containers || [])[0];
-  if (!target) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!target) return { ok: false, reason: FAILURE_REASONS.NO_TARGET };
   if (target.readonly) return { ok: false, reason: FAILURE_REASONS.CONTAINER_READONLY };
   const snap = snapshotTransfer(entity, gear);
   const found = findGearItem(gear, uid);
-  if (!found || !found.item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!found || !found.item) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND };
   const item = found.item;
   if (item.locked) return { ok: false, reason: FAILURE_REASONS.ITEM_LOCKED };
   // 1. 优先堆叠
@@ -728,7 +728,7 @@ export function quickStoreToEntity(entity, gear, uid) {
  */
 export function suggestReplace(ctx, uid) {
   const found = findItemInEntity(ctx.entity, uid);
-  if (!found) return { ok: false, reason: FAILURE_REASONS.UNKNOWN };
+  if (!found) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND };
   const candidate = recommendDiscard(ctx.gear.containers[0]);
   if (!candidate) return { ok: false, reason: FAILURE_REASONS.NOT_ENOUGH_SPACE };
   return {
@@ -746,11 +746,11 @@ export function suggestReplace(ctx, uid) {
  */
 export function previewPlacement(ctx, uid, toCid, x, y, rotated) {
   const target = allContainers(ctx).find((c) => c.cid === toCid);
-  if (!target) return { ok: false, reason: FAILURE_REASONS.UNKNOWN, x, y, w: 1, h: 1 };
+  if (!target) return { ok: false, reason: FAILURE_REASONS.NO_TARGET, x, y, w: 1, h: 1 };
   const srcEntity = findItemInEntity(ctx.entity, uid);
   const srcGear = srcEntity ? null : findGearItem(ctx.gear, uid);
   const item = srcEntity ? srcEntity.item : srcGear ? srcGear.item : null;
-  if (!item) return { ok: false, reason: FAILURE_REASONS.UNKNOWN, x, y, w: 1, h: 1 };
+  if (!item) return { ok: false, reason: FAILURE_REASONS.NOT_FOUND, x, y, w: 1, h: 1 };
   if (target.readonly) return { ok: false, reason: FAILURE_REASONS.CONTAINER_READONLY, x, y, w: itemW(item), h: itemH(item) };
   // 用一份临时副本试旋转，绝不改动真值
   const probe = { ...item, rotated: typeof rotated === 'boolean' && item.rotate ? rotated : item.rotated };

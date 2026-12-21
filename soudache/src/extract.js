@@ -456,6 +456,29 @@ export function pullSwitch(ex, time) {
 }
 
 /**
+ * 模式层提前开启出口（限时突袭占点开放用）。
+ *
+ * 只做「把开放时间压到当前时刻」这一件事，仍然走 extractState 的既有闸门：
+ * 拉闸点会先补 pullSwitch（获得正常闸口窗口），付费点仍需付得起手续费，负重/携带条件照旧生效。
+ * 调用方不得靠它跳过判定，只能用它把已满足条件的出口提前到点。
+ * @param {object} ex 撤离点
+ * @param {number} time 当前经过秒数
+ * @returns {{ok:boolean, reason:string}}
+ */
+export function openExtractEarly(ex, time) {
+  if (!ex || ex.closedBySystem) return { ok: false, reason: EXTRACT_REASON.EXPIRED };
+  const t = Math.max(0, Number(time) || 0);
+  if (ex.requiresSwitch && ex.switchPulledAt == null) {
+    const r = pullSwitch(ex, t);
+    if (!r.ok) return r;
+  }
+  ex.openAt = Math.min(Number(ex.openAt) || 0, t);
+  ex.unlockedEarly = true;
+  ex.open = true;
+  return { ok: true, reason: EXTRACT_REASON.OK };
+}
+
+/**
  * E-03：给撤离点配置成特殊类型（拉闸 / 丢包 / 随机 / 容量限制）。
  * 供 mapgen / M-03 布局按地图配置调用；显式字段驱动，不动默认随机分配。
  * @param {object} ex 撤离点

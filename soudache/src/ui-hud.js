@@ -101,6 +101,9 @@ export function hudLayout(W, H, touch = false, tasksOpen = false) {
         hidden: tasksOpen, compact: true,
       },
       exfilBar: null, // 横屏把撤离倒计时并入罗盘右侧芯片，不再另占一行
+      // C2-01 模式条：贴右下小地图下方（y=174 底 + 4 呼吸），上方避开首领血条
+      // （血条 + 破甲提示到 y≈169），右缘对齐 RIGHT 让开开火键区，下方让开技能环(y=253)。
+      modeBar: { x: RIGHT - 120, y: 178, w: 120, h: 26, compact: true },
       tactical: { mode: 'compact', x: RIGHT - 120, y: slots.y - 14, w: 120, h: 12 },
       // 交互提示：准星正下方 44px；H 极小时自动上移，不撞武器槽顶
       prompt: {
@@ -189,6 +192,10 @@ export function hudLayout(W, H, touch = false, tasksOpen = false) {
     squad: { x: 16, y: tasksY + tasksH + 8, w: 236, h: 96, hidden: false, compact: false },
     // 罗盘下方独立撤离条：y = 72+24+4 = 100~116，击杀流从 124 起，留 8px 呼吸
     exfilBar: { x: W / 2 - 76, y: 100, w: 152, h: 16 },
+    // C2-01 模式条：首领血条（by=144，含标题/破甲提示到 y≈175）下方 7px 的居中条；
+    // 右侧击杀流从 W-316 起、左侧面板到 252 止，960 宽下 340..620 与两侧均留 20px 以上；
+    // low 档不隐藏。
+    modeBar: { x: W / 2 - 140, y: 182, w: 280, h: 26, compact: false },
     // 按 4 槽的最宽情形定位，武器只有 3 把时两侧护翼对称留白，不压快捷栏。
     // 窄桌面档改挂在小地图正上方（见上方 NARROW 段）。
     tactical,

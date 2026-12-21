@@ -6,7 +6,7 @@ import {
   TILE, MATCH, PLAYER, ITEMS, WEAPONS, ARMORS, CONTAINERS, SHOP, SCORING, COLORS,
   ENEMY_TYPES, KILLFEED, COMBAT, INSURANCE, REP, SHOP_TIER, ITEM_IDS, VIEW3D, MAPS, DEFAULT_MAP_ID,
   ABILITY, WEAPON_MOD_SLOTS, WEAPON_MODS, AMMO_IDS, CALIBERS, CAREER,
-  BACKPACKS, MELEE, RIGS, EQUIP_SLOTS,
+  BACKPACKS, MELEE, RIGS, EQUIP_SLOTS, MODES, DEFAULT_MODE,
 } from './config.js';
 import { updateContracts, settleExtractContracts } from './contracts.js';
 import {
@@ -35,7 +35,10 @@ import { applyLiveEquip, applyLiveUnequip } from './liveequip.js';
 import { Player, buildLoadoutItems } from './player.js';
 import { spawnEnemies, updateEnemyGrenades } from './enemy.js';
 import { decayTraces } from './perception.js';
-import { spawnSquad, updateSquad } from './ally.js';
+import { spawnSquad, updateSquad, spawnEscortTarget, updateAllies } from './ally.js';
+import {
+  resolveMode, createModeState, updateMode, modeObjectives, modeSummary, modeBonus,
+} from './modes.js';
 import { isWebGLAvailable, createScene3D } from './scene3d.js';
 import { Renderer3D, NoopRenderer3D } from './renderer3d.js';
 import { createInput, setupMouseLook } from './input.js';
@@ -47,6 +50,8 @@ import { resolveGrade, clampGrade } from './grade3d.js';
 
 import { createTouchControls } from './touch-controls.js';
 import { createAudio } from './audio.js';
+import { notify, notifyVisible, notifyStats } from './notify.js';
+import { shouldShowCards, dismissCards, fireHint, hintText, hintMs } from './tutorial.js';
 import { createUI, hudLayout } from './ui.js';
 import { preloadHudIcons } from './icon-bitmap.js';
 import { createPerfMonitor } from './perf.js';
@@ -199,7 +204,7 @@ if (touchMode) {
 let lastTouchActive = false;
 function updateTouchState() {
   if (!touchMode) return;
-  const panelOpen = ui.isBackpackOpen() || ui.isLootOpen() || ui.isLootGridOpen();
+  const panelOpen = ui.isBackpackOpen() || ui.isLootOpen() || ui.isLootGridOpen() || ui.isTutorialOpen();
   const portrait = !mqLandscape.matches;
   const showRotate = screen === 'battle' && portrait && !rotateDismissed;
   if (rotateOverlay) rotateOverlay.classList.toggle('hidden', !showRotate);
@@ -598,6 +603,48 @@ function syncCharPreview() {
 
 document.addEventListener('equip:rendered', () => syncCharPreview());
 
+/**
+ * U2 H 级情境提示触发门面：每次真实事件（首开容器 / 首受伤 / 首超重 / 首撤离开放）
+ * 只调用一次，不轮询。首次触发写 save.flags.hints 并 scheduleSave；
+ * L2（暂停 / 教学卡 / 结算）显示时不排队直接丢；同屏已有 H 提示也直接丢（同时只 1 条）。
+ * @param {string} key TUTORIAL_HINTS 的 key
+ * @returns {boolean} 本次是否真的展示
+ */
+function triggerHint(key) {
+  if (screen !== 'battle' || !world || world.over || paused) return false;
+  if (typeof ui.isTutorialOpen === 'function' && ui.isTutorialOpen()) return false;
+  if (notifyVisible().some((e) => typeof e.key === 'string' && e.key.startsWith('hint.'))) return false;
+  if (!fireHint(key, save)) return false;
+  notify(hintText(key), { type: 'info', key, ms: hintMs(key) });
+  Storage.scheduleSave(save);
+  return true;
+}
+
+/**
+ * U2 打开 L2 新手引导卡：复用 pause 路径（paused=true + 既有输入清空 / 帧冻结 / 键鼠屏蔽），
+ * 不另造第二套输入锁。只有真实部署（opts.tutorial）且 shouldShowCards 才弹。
+ * @returns {boolean} 是否真的打开
+ */
+function openTutorial() {
+  if (!ui || screen !== 'battle' || !world || world.over) return false;
+  if (!shouldShowCards(save) || ui.isTutorialOpen()) return false;
+  setPaused(true);
+  ui.openTutorial();
+  return true;
+}
+
+/**
+ * U2 关闭 / 跳过引导卡：一次跳完剩余卡，立刻 dismissCards 并 scheduleSave，
+ * 然后走 setPaused(false) 回到战斗。
+ */
+function dismissTutorial() {
+  if (!ui || !ui.isTutorialOpen()) return;
+  save = dismissCards(save);
+  Storage.scheduleSave(save);
+  ui.closeTutorial();
+  setPaused(false);
+}
+
 function setPaused(value) {
   if (screen !== 'battle' || !world || world.over) return;
   paused = value;
@@ -675,7 +722,10 @@ function deploy() {
   consumeById(save.stash, 'surgery', lo.surgeries || 0);
   consumeById(save.stash, 'armorKit', lo.armorKits || 0);
   Storage.saveGame(save);
-  startRaid(ui.getSeed(), { insured, mapId: ui.getMap(), riskId: save.risk });
+  // tutorial: true 只有真实部署入口才传；控制台 SOUDACHE.startRaid(1) 调试口不弹教学卡。
+  startRaid(ui.getSeed(), {
+    insured, mapId: ui.getMap(), riskId: save.risk, modeId: save.mode, tutorial: true,
+  });
 }
 
 function buy(id) {
@@ -987,6 +1037,8 @@ function startRaid(seedInput, opts) {
   const createWorld = makeCreateWorld({
     audio, ui, money, openLootStash, endRaid, PARTICLE_CAP,
     getSave: () => save,
+    // U2：首次被命中（world.onPlayerHit 上报路径）→ 触发 H 级 hint.hurt（文案/账本在 tutorial.js）
+    onTutorialHint: (key) => triggerHint(key),
   });
   world = createWorld(map, seed, rng, player, enemies);
   // P9：记录本局 Boss 引用，供 HUD 首领血条读取（每图最多一个）。
@@ -995,6 +1047,16 @@ function startRaid(seedInput, opts) {
   world.risk = risk;
   // P20：补货用的基准幸运倍率（风险档），区域层级倍率在触发时再乘上去。
   world.lootLuck = lootLuck;
+
+  // C2-01：行动模式 —— 与风险档同一原则，只认本次部署显式传入的 id，其次读存档，
+  // 未知/缺省由 resolveMode 回退常规撤离。状态由地图几何唯一决定，零 rng 消耗。
+  const modeId = resolveMode((opts && opts.modeId) || (save && save.mode));
+  world.mode = modeId;
+  world.modeState = createModeState(modeId, map);
+  world.allies = [];
+  // 模式主目标（1 条）复用 objectives.js 的 kind/tier 结构；常规撤离不追加，保持 3 条不变。
+  const modeObjs = modeObjectives(world.modeState);
+  if (modeObjs.length) world.objectives = [...(world.objectives || []), ...modeObjs];
 
   // P18：随身并行容器（胸挂 / 口袋 / 安全容器）。尺寸只从 config.PLAYER 取，不在这里写死。
   // 负重、估值、换弹备弹、医疗、丢弃、结算带出全部按「全部容器」聚合（见 Player.containers）。
@@ -1026,6 +1088,26 @@ function startRaid(seedInput, opts) {
   const squad = spawnSquad(player, map, rng, allyOps, defs[0] || cfg.WEAPONS.rifle);
   world.squad = squad;
 
+  // C2-01 护送目标：复用 ally.js 的友方实例（不占 squad 两席，进 world.allies）。
+  // 位置取 createModeState 由地图几何决定的出生点；与玩家错开一步避免重叠，确定性、零 rng。
+  if (modeId === 'escort') {
+    const st = world.modeState.escort.start;
+    const back = player.angle + Math.PI / 2;
+    let ex = st.x + Math.cos(back) * 30;
+    let ey = st.y + Math.sin(back) * 30;
+    if (!hasLineOfSight(map, st.x, st.y, ex, ey)) { ex = st.x; ey = st.y; }
+    const escort = spawnEscortTarget({
+      x: ex,
+      y: ey,
+      angle: player.angle,
+      operator: allyOps[0] || getOperator(save.operator),
+      weaponDef: defs[0] || cfg.WEAPONS.rifle,
+      rng: rng.fork(950),
+      color: MODES.escort.allyColor,
+    });
+    world.allies = [escort];
+  }
+
   // 干员（P5）：被动乘数写进玩家，技能状态是**本局专用**对象。
   // 选择只从存档读一次，之后整局不再变 —— 中途改存档不会让技能凭空换人。
   const op = getOperator(save.operator);
@@ -1054,6 +1136,10 @@ function startRaid(seedInput, opts) {
   const anchorPoint = map.extracts.find((e) => e.kind === 'standard');
   ui.toast(`已部署 · ${map.name} · 种子 ${seed} · ${map.extracts.length} 个撤离点`
     + `${anchorPoint ? '（常规点开局即开）' : ''}`);
+  // C2-01：非常规模式进图报一次规则摘要（L1 瞬时提示，不刷屏）。
+  if (modeId !== DEFAULT_MODE && MODES[modeId]) {
+    ui.toast(`行动模式 · ${MODES[modeId].label} · ${MODES[modeId].desc}`);
+  }
   // M-03：进图情报 —— 只报出口类型与开放时间，不透露敌人部署。
   if (map.extractLayout && map.extractLayout.ok) {
     const kindText = { standard: '常规', free: '免费', paid: '付费', guarded: '守卫' };
@@ -1076,6 +1162,8 @@ function startRaid(seedInput, opts) {
   if (hint) ui.toast(hint);
   // 干员操作的发现性：第一次进战直接把两个键告诉玩家，而不是让他们去翻暂停面板
   ui.toast(`干员 ${op.code} · [G] ${op.ultimate ? throwableDef(op.tactical.id).name : ''} · [X] ${op.ultimate.name}`);
+  // U2：首次进图（真实部署）弹 3 张 L2 引导卡；出现时先清掉上面的 L1 toast，避免叠字。
+  if (opts && opts.tutorial && shouldShowCards(save)) openTutorial();
 }
 
 /**
@@ -1230,7 +1318,10 @@ function endRaid(reason) {
   );
   // P15：风险倍率只作用在最终评分上，不改变击杀/搜索等基础计分口径。
   // 常规档 ×1 → 与 P14 之前逐位相同。
-  const score = riskScore(rawScore, raidRisk);
+  // C2-01：模式评分倍率只乘在基础分上（失败/未达成 ×1，只取消加成不额外扣分）；
+  // 常规撤离与未达成时 modeMul=1 → 既有局分数逐位不变。
+  const modeMul = world.modeState ? modeBonus(world.modeState, success) : 1;
+  const score = riskScore(Math.round(rawScore * modeMul), raidRisk);
   const rating = SCORING.ratings.find((r) => score >= r.min) || SCORING.ratings[SCORING.ratings.length - 1];
 
   // 评级奖励：只在撤离成功时发（S 1500 / A 800 / B 400 / C 150 / D 0）
@@ -1345,6 +1436,13 @@ function endRaid(reason) {
     careerNews.push(`委托成交 ${money(paid)}`);
   }
   if (careerNews.length) stats.push(['局外进度', careerNews.join(' · ')]);
+  // C2-01：模式结算行（文案唯一来源 = modes.modeSummary；常规撤离恒显示常规撤离）。
+  const modeText = !world.modeState || world.modeState.mode === 'raid'
+    ? '常规撤离'
+    : `${(MODES[world.modeState.mode] && MODES[world.modeState.mode].label) || '行动模式'}`
+      + ` · ${modeSummary(world.modeState, success)}`
+      + (modeMul > 1 ? ` · ×${modeMul}` : '');
+  stats.push(['行动模式', modeText]);
   stats.push(['评分', String(score)]);
 
   ui.renderResult({
@@ -1393,6 +1491,8 @@ function openLootStash(container) {
     title: `${def ? def.name : '物资'} · ${(container.loot || []).length} 件`,
     weightLimit: world.player.weightLimit,
   });
+  // U2：容器真正打开成功的这一次（不是靠近 / 看见）→ 首次搜刮情境提示。
+  triggerHint('hint.search');
   clearMovementKeys();
   syncPointerLock();
 }
@@ -1416,7 +1516,7 @@ function takeLootItem(uid) {
   if (idx < 0) return;
   const item = list[idx];
   if (!hasSpace(world.player.inventory, item)) {
-    ui.toast('背包空间不足');
+    notify('背包空间不足', { type: 'warn', key: 'pickup:fail' });
     audio.error();
     return;
   }
@@ -1427,6 +1527,13 @@ function takeLootItem(uid) {
   save.codex.seen[item.id] = true;
   list.splice(idx, 1);
   consumeGroundCopy(item);
+  // U1 拾取反馈：稀有度色 toast（type:'ok'）+ 物品卡（图标/稀有度交给渲染层）
+  notify(`拾取 ${item.name}`, {
+    type: 'ok',
+    key: `pickup:${item.id}`,
+    rarity: item.rarity,
+    item: item.id,
+  });
   audio.pickup();
   if (list.length) ui.refreshLoot();
   else ui.closeLoot();
@@ -1450,9 +1557,9 @@ function takeAllLoot() {
   if (taken) audio.pickup();
   if (!openContainer.loot.length) {
     ui.closeLoot();
-    ui.toast(`拾取 ${taken} 件`);
+    notify(`拾取 ${taken} 件`, { type: 'ok', key: 'pickup:all' });
   } else {
-    ui.toast(`拾取 ${taken} 件，剩余空间不足`);
+    notify(`拾取 ${taken} 件，剩余空间不足`, { type: 'warn', key: 'pickup:all' });
     ui.refreshLoot();
   }
 }
@@ -1888,6 +1995,8 @@ function update(dt) {
   const w = world;
   if (!w || w.over) return;
 
+  // C2-01：占点「受伤即归零」的唯一判据 —— 本帧玩家是否被命中（Player.onDamaged 自增）。
+  const dmgBefore = (w.player && w.player.damageTaken) || 0;
   w.time += dt;
   w.timeLeft = Math.max(0, MATCH.duration - w.time);
   w.hitMarker = Math.max(0, w.hitMarker - dt);
@@ -1905,9 +2014,44 @@ function update(dt) {
   // 撤离读条完成时 player.update 内部已调用 endRaid：算分 / 存档 / 切结算屏。
   // 这一帧剩下的世界系统不能再跑（合约二次写档、空投在结算页弹窗、死亡却不再结算）。
   if (w.over) return;
+  // U2：负重首次跨过 weightLimitFor 的那一帧（进入沿触发；离开再进入由 fireHint 账本锁死）。
+  // 只是布尔沿检测，不展示任何文案，也不在每帧重复触发提示。
+  const overNow = !!w.player.overweight;
+  if (overNow && !w.overweightPrev) triggerHint('hint.overweight');
+  w.overweightPrev = overNow;
   for (const enemy of w.enemies) enemy.update(dt, w);
   updateBossPhases(w);
   updateSquad(dt, w);
+  updateAllies(dt, w);
+  // C2-01：模式层（纯逻辑定步长）在队友/护送目标更新之后推进 ——
+  // 目标是否倒地读的是救起读条之后的状态，占点受伤读本帧 damageTaken 增量。
+  if (w.modeState) {
+    const escort = (w.allies || []).find((a) => a && a.escortTarget);
+    const modeRes = updateMode(w.modeState, dt, {
+      time: w.time,
+      x: w.player.x,
+      y: w.player.y,
+      hurt: ((w.player && w.player.damageTaken) || 0) !== dmgBefore,
+      extracts: w.map.extracts,
+      escortDead: Boolean(escort && escort.dead),
+    });
+    if (modeRes.changed) {
+      if (modeRes.reason === 'escortLost') {
+        ui.toast('护送目标阵亡 — 模式失败，仍可撤离带走物资');
+        if (audio && audio.warn) audio.warn();
+      } else if (modeRes.reason === 'pointCaptured') {
+        const st = w.modeState;
+        ui.toast(`突袭点已占领 ${st.captured}/${st.pointsTotal} — 撤离口 +1`);
+        if (audio && audio.extract) audio.extract();
+      } else if (modeRes.reason === 'windowClosed') {
+        const st = w.modeState;
+        ui.toast(modeRes.ok
+          ? '抢点窗口已关闭 — 突袭点已全部占领'
+          : `抢点窗口已关闭 — 占点 ${st.captured}/${st.pointsTotal}，仍可撤离`);
+        if (audio && audio.warn) audio.warn();
+      }
+    }
+  }
   updateThrowables(w, dt);
   updateEnemyGrenades(w, dt); // P9：敌方爆裂雷引信 / 范围伤害
   updateEffects(dt);
@@ -1947,6 +2091,8 @@ function update(dt) {
     }
     if (ex.closedBySystem || w.time < (ex.openAt || 0)) continue;
     ex.open = true;
+    // U2：首个撤离点从关闭 → 开放的那一次（边沿），只触发一次 H 级提示。
+    triggerHint('hint.extractOpen');
     const fee = ex.kind === 'paid' ? `（手续费 ${money(ex.cost || MATCH.extractFee)}）` : '';
     const mod = modifierLabel(ex);
     const modText = mod && mod !== '常规' ? ` · ${mod}` : '';
@@ -2096,6 +2242,8 @@ const ui = createUI(uiRoot, {
   // 右键返回（ui.handleBack 在最内层面板都关完后落到这里）：与 Esc 语义一致。
   // battle 无面板 → 暂停/恢复；其它屏 → 回主菜单。面板层已由 ui.handleBack 消费。
   back: () => {
+    // U2：右键返回在引导卡打开时等价于 Esc 跳过，绝不能走 setPaused(!paused) 把卡关掉却不落盘。
+    if (ui.isTutorialOpen()) { dismissTutorial(); return; }
     if (screen === 'battle') setPaused(!paused);
     else if (screen !== 'menu') go('menu');
   },
@@ -2189,6 +2337,21 @@ const ui = createUI(uiRoot, {
     ui.renderLoadout(save);
     audio.ui(0.4);
     ui.toast(`风险等级 · ${r.label} · ${r.desc}`);
+  },
+  // C2-01 行动模式：与风险等级同一写法 —— 逻辑层再校验一次 id（data-mode 可被手改），
+  // 写存档后重渲染战前屏，选中态由 renderLoadout 统一同步。
+  'pick-mode': (data) => {
+    const id = data && data.mode;
+    if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(MODES, id)) {
+      ui.toast('未知行动模式');
+      audio.error();
+      return;
+    }
+    save.mode = id;
+    Storage.saveGame(save);
+    ui.renderLoadout(save);
+    audio.ui(0.4);
+    ui.toast(`行动模式 · ${MODES[id].label} · ${MODES[id].desc}`);
   },
   deploy,
   'set-loadout': (data) => {
@@ -2344,6 +2507,12 @@ const ui = createUI(uiRoot, {
     go('loadout');
   },
   resume: () => setPaused(false),
+  // U2 引导卡：继续（最后一张点完即关闭）/ 跳过（一次跳完剩余卡）。
+  'tutorial-next': () => {
+    if (!ui.isTutorialOpen()) return;
+    if (ui.tutorialAdvance()) dismissTutorial();
+  },
+  'tutorial-skip': () => dismissTutorial(),
   abandon: () => {
     if (!world) return;
     paused = false;
@@ -2556,6 +2725,8 @@ const ui = createUI(uiRoot, {
   reducedMotion: device.reducedMotion,
   // 触屏模式：右键返回路径在手机端不启用（ui.js 用它拦截）
   touchMode,
+  // U1：质量档接入表现层（low 档只降频：notify 合并窗口翻倍 / 受击方向 4 向弧段）
+  quality: device.quality,
   // 准星样式：从存档读初值（坏档已由 Storage 钳制成合法枚举）
   crosshairStyle: save.settings.crosshairStyle,
   // UI 点击音：走音频总线（受音量/静音统一管理），采样没就绪时自动退回合成短音
@@ -2670,6 +2841,12 @@ window.addEventListener('keydown', (ev) => {
   // Alt 留给探头（下面 A/D 分支），搜刮面板内的 Ctrl+左键走 click 路径不受影响。
   // 例外：Ctrl 键本身是"按住蹲"的输入，不能一起拦掉
   if ((ev.ctrlKey || ev.metaKey) && key !== 'control' && key !== 'meta') return;
+  // U2：引导卡期间 Esc = 跳过全部剩余卡；其它键同样被既有 paused 路径屏蔽。
+  if (paused && ui.isTutorialOpen()) {
+    ev.preventDefault();
+    if (key === 'escape' && !ev.repeat) dismissTutorial();
+    return;
+  }
   // 暂停层显示时 screen 仍是 'battle'（这样恢复才能原样回去），但键盘绝不能
   // 落到世界：R 换弹（timer 冻结，恢复瞬间完成）、G/X 消耗道具、E 开搜刮、
   // 1/2/3 切枪、W 按住后恢复自动走。只放行暂停层自己要用的 Esc / J。
@@ -2971,6 +3148,13 @@ window.SOUDACHE = {
   },
   // P1：HUD 调试读口（缩放档 / 命中区 / 低血量），探针用，只读
   hudDebug: ui.hudDebug,
+  // U1：统一提醒门面与队列读口（探针触发 notify / 读合并与同屏条数真值）
+  notify(message, opts) {
+    return notify(message, opts);
+  },
+  notifyDebug() {
+    return { visible: notifyVisible(), stats: notifyStats() };
+  },
   // 渲染器句柄（含 .handle.scene / .handle.camera），仅供探针/调试遍历使用。
   renderer,
   // V-05：性能采样读口（只读快照 + reset），探针用它核对预算

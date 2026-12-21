@@ -4,6 +4,7 @@
 
 import {
   ITEMS, START_CURRENCY, PLAYER, BAILOUT, REP, GRADE3D, WEAPONS, CAREER, HUB, AMMO_IDS,
+  MODES, DEFAULT_MODE, TUTORIAL_HINTS,
 } from './config.js';
 import { defaultUpgrades, normalizeUpgrades } from './upgrades.js';
 import { normalizeLoadoutAmmo, loadoutAmmoBoxes, setAmmoBoxes, ammoBoxSize } from './ammo.js';
@@ -32,6 +33,38 @@ export function defaultCareer() {
     orders: [], // 玩家个人的委托单（物品已从仓库取出，到期自动结算）
     repClaims: {}, // 已领取的声望补给等级
   };
+}
+
+/**
+ * U2 新手教学标记默认值：一次引导是否看完 + 每条 H 级情境提示是否已经出现过。
+ * 只放"是否触发过"的布尔账本，不存任何文案 / 展示状态。
+ * @returns {{tutorialDone:boolean, hints:object}}
+ */
+export function defaultFlags() {
+  return { tutorialDone: false, hints: {} };
+}
+
+const FLAG_HINT_KEYS = new Set(TUTORIAL_HINTS.map((h) => h.key));
+
+/**
+ * 归一化教学标记：坏值 / 缺字段 / 未知 key 一律收敛，不信任存档原文（同 normalizeCareer 纪律）。
+ * - flags 非对象（字符串 / 数组 / null）→ 整块回默认；
+ * - tutorialDone 只接受布尔 true，其它脏值视为未完成；
+ * - hints 非对象（数组 / 字符串）→ 空账本；只保留配置里认识的 key 且值为 true 的项；
+ * - 未知 key 直接忽略，不抛也不保留。
+ * @param {*} raw 存档里的原始 flags
+ * @returns {{tutorialDone:boolean, hints:object}}
+ */
+export function normalizeFlags(raw) {
+  const base = defaultFlags();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const hints = {};
+  if (raw.hints && typeof raw.hints === 'object' && !Array.isArray(raw.hints)) {
+    for (const k of FLAG_HINT_KEYS) {
+      if (raw.hints[k] === true) hints[k] = true;
+    }
+  }
+  return { tutorialDone: raw.tutorialDone === true, hints };
 }
 
 /** 只保留结构合法的委托单，手改坏值不会让结算循环崩掉。 */
@@ -182,12 +215,16 @@ export function defaultSave() {
       },
     },
     layout: { touch: {} }, // 触控按钮布局偏移：{ [action]: { x, y } }（绝对像素，相对触屏控制容器）
+    // U2：新手教学标记（是否读完 3 张引导卡；四条情境提示各自的首次触发记录）。
+    flags: defaultFlags(),
     // 干员（P5）：只存 id，具体档案在 operators.js。未知 id 由 getOperator 回落默认，
     // 所以不需要在这里做白名单校验，也不会因为删掉某个干员就让旧档读不出来。
     operator: 'vulcan',
     // P15：风险分级。只存 id，参数表在 config.HUB.riskLevels。旧档没有该字段时
     // 由 loadSave 回落到 'routine'（不升 VERSION，缺字段即默认）。
     risk: 'routine',
+    // C2-01：行动模式只存 id（参数表在 config.MODES）。旧档缺字段回落常规撤离。
+    mode: DEFAULT_MODE,
     // P15：小队编成 —— 两名 AI 队友的干员 id。旧档没有该字段时按「除玩家外的前两名」
     // 补默认；未知 id 由 spawnSquad 侧过滤，不会因为删干员就读不出存档。
     squad: [],
@@ -285,9 +322,14 @@ export function loadSave() {
       upgrades: normalizeUpgrades(data.upgrades),
       // P10 生涯进度同样显式归一化：旧档缺字段补默认，坏值收敛，不覆盖其它存档字段。
       career: normalizeCareer(data.career),
+      // U2 教学标记：旧档没有 flags 时补默认；脏值/未知 hint key 收敛，绝不写入未知结构。
+      flags: normalizeFlags(data.flags),
       // P15 风险分级：只接受参数表里真实存在的 id，手改坏值/旧档一律回落常规。
       // 不做「未知 id 当成新难度」的宽容 —— 那会让手改存档白嫖到不存在的高倍率。
       risk: HUB.riskLevels.some((r) => r.id === data.risk) ? data.risk : base.risk,
+      // C2-01 行动模式：只接受 MODES 自有键，手改坏值/旧档回落常规撤离。
+      mode: typeof data.mode === 'string' && Object.prototype.hasOwnProperty.call(MODES, data.mode)
+        ? data.mode : base.mode,
       // P15 小队编成：只做结构归一化（字符串、去重、最多两席）；干员 id 是否有效
       // 由 spawnSquad 侧用 getOperator 过滤，避免 storage 反向依赖 operators.js。
       squad: Array.isArray(data.squad)

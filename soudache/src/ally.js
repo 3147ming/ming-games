@@ -13,7 +13,7 @@
  * "敌人的子弹会打玩家+队友"，所以不存在友军误伤。
  */
 
-import { ALLY, WEAPONS, TILE } from './config.js';
+import { ALLY, WEAPONS, TILE, MODES } from './config.js';
 import {
   moveWithCollision, hasLineOfSight, isSolidAt, getFlowField, flowDirection,
 } from './mapgen.js';
@@ -88,6 +88,9 @@ export class Ally {
     this.slotIndex = opts.slotIndex || 0;
     this.field = null;
     this.flowTile = -1;
+    // C2-01：护送目标标记（被动：只跟随不主动开火，倒地后走 ALLY.revive* 读条）。
+    this.escortTarget = false;
+    this.passive = Boolean(opts.passive);
   }
 
   /** 当前武器（combat.js 约定） */
@@ -174,6 +177,7 @@ export class Ally {
     const others = [];
     if (world.player && !world.player.dead) others.push(world.player);
     for (const a of (world.squad || [])) if (a && a !== this && !a.dead) others.push(a);
+    for (const a of (world.allies || [])) if (a && a !== this && !a.dead) others.push(a);
     for (const o of others) {
       const dx = this.x - o.x;
       const dy = this.y - o.y;
@@ -239,7 +243,8 @@ export class Ally {
     this.recoilOffset *= Math.max(0, 1 - dt * 6);
     updateWeapon(dt, this, world);
 
-    const target = this.acquireTarget(world);
+    // 被动友军（护送目标）只跟随不主动索敌，避免把"受保护对象"变成第三名火力手。
+    const target = this.passive ? null : this.acquireTarget(world);
     if (target) {
       this.state = AllyState.ENGAGE;
       this.currentTarget = target;
@@ -350,18 +355,55 @@ export function spawnSquad(player, map, rng, allyOps, weaponDef) {
 }
 
 /**
- * 每帧推进整个小队：更新存活队友 + 处理倒地队友的救援读条。
- * 倒地队友 dead=true（敌人不再锁它），但这里仍遍历它们做救援判定。
+ * C2-01 护送目标：复用 Ally 实例，但不占小队席位（进 world.allies）。
+ * - 血量单源：maxHp / hp 由 Ally 构造器取 ALLY.hp（MODES.escort.targetHp 也指向同一常量）；
+ * - 外观：现有 actor 模型 + 青绿功能色（MODES.escort.allyColor），不新增资产；
+ * - 被动：只跟随玩家，不主动索敌开火；倒地/救起走 ALLY 既有 revive* 常量。
+ * @param {object} [opts] { x, y, angle, operator, weaponDef, rng, color, callsign }
+ * @returns {Ally} 护送目标实例
+ */
+export function spawnEscortTarget(opts = {}) {
+  const op = opts.operator || OPERATORS[0];
+  const a = new Ally({
+    id: 'escort-target',
+    operator: op,
+    x: Number.isFinite(opts.x) ? opts.x : 0,
+    y: Number.isFinite(opts.y) ? opts.y : 0,
+    angle: Number.isFinite(opts.angle) ? opts.angle : 0,
+    weaponDef: opts.weaponDef,
+    rng: opts.rng || createRng(950),
+    slotIndex: 2,
+    passive: true,
+  });
+  a.escortTarget = true;
+  a.color = opts.color || MODES.escort.allyColor;
+  a.callsign = opts.callsign || '护送目标';
+  a.role = 'VIP';
+  return a;
+}
+
+/**
+ * 通用友方列表推进：存活走 Ally.update，倒地走 ALLY.revive* 读条（玩家靠近读条）。
+ * @param {Array<object>} list 友方列表（world.squad / world.allies）
  * @param {number} dt 帧间隔秒
  * @param {object} world 战局上下文
  */
-export function updateSquad(dt, world) {
-  const sq = world.squad;
-  if (!sq) return;
+function updateAllyList(list, dt, world) {
+  if (!list) return;
   const p = world.player;
-  for (const a of sq) {
+  const escortLost = Boolean(
+    world.modeState && world.modeState.escort && world.modeState.escort.lost,
+  );
+  for (const a of list) {
     if (!a) continue;
     if (a.dead) {
+      // 护送目标超时阵亡（modes.js 判定 lost）：不再允许救起，保持倒地态。
+      if (a.escortTarget && escortLost) {
+        a.reviving = false;
+        a.reviveT = 0;
+        a.state = AllyState.DOWNED;
+        continue;
+      }
       // 倒地：玩家靠近且存活则读条救援
       if (p && !p.dead) {
         const d = Math.hypot(a.x - p.x, a.y - p.y);
@@ -391,4 +433,23 @@ export function updateSquad(dt, world) {
     }
     a.update(dt, world);
   }
+}
+
+/**
+ * 每帧推进整个小队：更新存活队友 + 处理倒地队友的救援读条。
+ * 倒地队友 dead=true（敌人不再锁它），但这里仍遍历它们做救援判定。
+ * @param {number} dt 帧间隔秒
+ * @param {object} world 战局上下文
+ */
+export function updateSquad(dt, world) {
+  updateAllyList(world.squad, dt, world);
+}
+
+/**
+ * 每帧推进 world.allies（C2-01 护送目标）：与小队共用同一条更新/救援读条。
+ * @param {number} dt 帧间隔秒
+ * @param {object} world 战局上下文
+ */
+export function updateAllies(dt, world) {
+  updateAllyList(world.allies, dt, world);
 }

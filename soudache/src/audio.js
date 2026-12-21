@@ -669,12 +669,18 @@ export function createAudio() {
      * @returns {void}
      */
     hitConfirm(kind) {
-      if (kind === 'kill') {
+      if (kind === 'kill' || kind === 'bossKill') {
         // 击杀：低频落底 + 双音上扬。音量明显高于其他档，是"这波值了"的正反馈。
         tone({ type: 'sine', freq: 150, freq2: 70, dur: 0.14, gain: 0.2 });
         tone({ type: 'triangle', freq: 620, dur: 0.09, gain: 0.16 });
         tone({ type: 'triangle', freq: 930, dur: 0.14, gain: 0.16, delay: 0.07 });
         noise({ dur: 0.09, freq: 1800, freq2: 600, gain: 0.14, type: 'bandpass', q: 1.6 });
+        // U1：Boss 击杀在普通击杀之上再叠一层低沉坠落 + 高频裁决铃（听感独立，不混淆普通击杀）
+        if (kind === 'bossKill') {
+          tone({ type: 'sawtooth', freq: 74, freq2: 36, dur: 0.42, gain: 0.26 });
+          tone({ type: 'sine', freq: 1120, freq2: 1680, dur: 0.22, gain: 0.14, delay: 0.05 });
+          noise({ dur: 0.3, freq: 620, freq2: 140, gain: 0.18, type: 'lowpass' });
+        }
         return;
       }
       if (kind === 'blocked') {

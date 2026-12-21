@@ -1042,7 +1042,9 @@ export class Player {
         // V-02 起再按穿透比细分出 弹开 / 半穿 / 击穿 三档。
         const e = result.entity;
         const info = world.lastDamage;
-        const kind = hitKindFor(info, e.dead);
+        const baseKind = hitKindFor(info, e.dead);
+        // U1：Boss 击杀在普通击杀上再加一层（独立标记 + 独立音），不改 hitKindFor 既有档位。
+        const kind = baseKind === 'kill' && e.isBoss ? 'bossKill' : baseKind;
         if (info && info.zone === 'head') this.headshots = (this.headshots || 0) + 1;
         world.hitKind = kind;
         world.hitKindT = HUD.hit.life;
@@ -1053,7 +1055,7 @@ export class Player {
         // 是因为只有"玩家打出去的这一发"才该充能，敌人互射不应该给玩家攒大。
         if (world.addPlayerUlt) {
           world.addPlayerUlt('hit');
-          if (kind === 'kill') world.addPlayerUlt('kill');
+          if (baseKind === 'kill') world.addPlayerUlt('kill');
         }
       }
     }
@@ -1072,7 +1074,7 @@ export class Player {
   meleeAttack(world) {
     if (this.dead || !world) return false;
     if (!this.meleeDef) {
-      if (typeof world.toast === 'function') world.toast('未装备近战武器');
+      if (typeof world.toast === 'function') world.toast('未装备近战武器', { type: 'warn' });
       if (typeof world.audio?.error === 'function') world.audio.error();
       return false;
     }
@@ -1091,7 +1093,8 @@ export class Player {
       this.meleeHits = (this.meleeHits || 0) + 1;
       world.hitMarker = COMBAT.hitMarkerLife;
       const info = world.lastDamage;
-      const kind = hitKindFor(info, res.entity.dead);
+      const baseKind = hitKindFor(info, res.entity.dead);
+      const kind = baseKind === 'kill' && res.entity.isBoss ? 'bossKill' : baseKind;
       if (info && info.zone === 'head') this.headshots = (this.headshots || 0) + 1;
       world.hitKind = kind;
       world.hitKindT = HUD.hit.life;
@@ -1099,7 +1102,7 @@ export class Player {
       // 近战击杀同样给终结技能量（与枪击口径一致，玩家不会因为换刀就攒不到大）
       if (world.addPlayerUlt) {
         world.addPlayerUlt('hit');
-        if (kind === 'kill') world.addPlayerUlt('kill');
+        if (baseKind === 'kill') world.addPlayerUlt('kill');
       }
     }
     return true;
@@ -1593,14 +1596,22 @@ export class Player {
   pickUpGroundItem(world, item) {
     if (!item || item.taken) return false;
     if (!this.pickUp(item)) {
-      if (world.toast) world.toast(`背包空间不足：${item.name}`);
+      if (world.toast) world.toast(`背包空间不足：${item.name}`, { type: 'warn', key: 'pickup:fail' });
       if (world.audio) world.audio.error();
       return false;
     }
     item.taken = true;
     const idx = world.items.indexOf(item);
     if (idx >= 0) world.items.splice(idx, 1);
-    if (world.toast) world.toast(`拾取 ${item.name}`);
+    // U1 拾取反馈：稀有度色 toast（type:'ok'）+ 物品卡（rarity/item 由渲染层画图标卡）
+    if (world.toast) {
+      world.toast(`拾取 ${item.name}`, {
+        type: 'ok',
+        key: `pickup:${item.id}`,
+        rarity: item.rarity,
+        item: item.id,
+      });
+    }
     if (world.audio) world.audio.pickup();
     return true;
   }

@@ -2605,11 +2605,60 @@ export const VIEW3D = {
  * ±π = 正后方（画在底边），>0 偏右侧。
  */
 export const HITDIR = {
-  life: 0.6, // 总存活时间（秒），线性淡出
+  life: 0.8, // 总存活时间（秒），线性淡出（U1 从 0.6s 提到 0.8s）
+  sectors: 8, // 常规档：8 向扇区弧段
+  lowSectors: 4, // low 档：弧段减半为 4 向（只降频，不丢信息）
   radiusX: 0.27, // 提示椭圆半径（相对屏幕宽）
   radiusY: 0.30, // 提示椭圆半径（相对屏幕高）
-  span: 0.34, // 扇形张角（弧度，单侧）
+  span: 0.34, // 扇形张角（弧度，单侧；兼容旧口径）
   width: 9, // 扇形线宽（CSS 像素）
+};
+
+/**
+ * U2 新手教学（D4-A）：首次进图 3 张 L2 顺序卡（搜 → 打 → 撤）。
+ * 文案与图标只在这里维护；ui.js 只渲染，tutorial.js 只判状态与顺序。
+ * icon 走 icon-bitmap 的现有映射（有则位图，无则回退 ICON_SVG / 程序化矢量），不新增资产。
+ */
+export const TUTORIAL_CARDS = [
+  {
+    key: 'search',
+    title: '搜',
+    body: '靠近物资按 E 搜索容器，打开后把值钱的东西拖进背包。先看剩余格与负重，别贪。',
+    icon: 'crate',
+  },
+  {
+    key: 'fight',
+    title: '打',
+    body: '鼠标瞄准、左键开火。屏幕边缘的红弧指向中弹方向，先找掩体，再反击。',
+    icon: 'crosshair',
+  },
+  {
+    key: 'extract',
+    title: '撤',
+    body: '在倒计时结束前抵达已开放的撤离点，站定读条撤离。阵亡或超时，随身物资全部丢失。',
+    icon: 'exfil',
+  },
+];
+
+/**
+ * U2 四条首次触发的 H 级情境提示（≤2.4s、同时 1 条、每个 key 全生命周期只出现 1 次）。
+ * key 与触发点一一对应：hint.search（首次成功开容器）/ hint.hurt（首次被命中）/
+ * hint.overweight（首次跨过负重上限）/ hint.extractOpen（首个撤离点开放）。
+ */
+export const TUTORIAL_HINTS = [
+  { key: 'hint.search', ms: 2400, text: '首次搜刮：靠近物资按 E 搜索，打开容器后把物品拖进背包。' },
+  { key: 'hint.hurt', ms: 2400, text: '首次受击：屏幕边缘红弧指向伤害来源，先找掩体再还击。' },
+  { key: 'hint.overweight', ms: 2400, text: '首次超重：负重已超上限，移速与体力恢复下降，可丢弃低价值物资。' },
+  { key: 'hint.extractOpen', ms: 2400, text: '首个撤离点已开放：抵达后站定读条即可带出物资。' },
+];
+
+/** U2 引导卡的界面外壳文案（与卡片正文分离，正文只在 TUTORIAL_CARDS / TUTORIAL_HINTS）。 */
+export const TUTORIAL_UI = {
+  title: '新兵引导',
+  skip: '跳过',
+  next: '继续',
+  finish: '开始行动',
+  hint: '按 Esc 或点「跳过」可一次跳完剩余引导',
 };
 
 /**
@@ -2642,6 +2691,8 @@ export const HUD = {
   },
   hit: {
     life: 0.24,       // 分级命中标签存活时间
+    // U1：Boss 击杀在普通击杀之上再加一层标记（不放进 labels，既有键集合保持不变）
+    bossLabel: '首领击杀',
     labels: {
       normal: '命中', armor: '护甲', blocked: '弹开', partial: '半穿',
       penetrated: '击穿', head: '爆头', kill: '击杀',
@@ -2796,6 +2847,48 @@ export const HUB = {
   topbarHeight: 44,
   actionbarHeight: 64,
 };
+
+/**
+ * 行动模式（C2-01）：护送 / 限时突袭 / 常规撤离。
+ *
+ * 纪律：
+ * - 护送目标血量直接指向 ALLY.hp，不在模式层写第二份血量常量；
+ * - 所有玩法数字都必须在这里有名字，业务层不出现魔数；
+ * - `bonusScore` 是结算评分倍率，只在模式成功时生效（失败仍可撤离，只是没有加成）。
+ */
+export const MODES = {
+  raid: {
+    id: 'raid',
+    label: '常规撤离',
+    en: 'RAID',
+    desc: '标准撤离行动：搜刮、交火、带出物资，无额外限制与加成。',
+    bonusScore: 1,
+  },
+  escort: {
+    id: 'escort',
+    label: '护送行动',
+    en: 'ESCORT',
+    desc: '护送友军目标存活并撤离：目标可被击倒并限时救起，阵亡则取消模式评分加成。',
+    targetHp: ALLY.hp,
+    reviveGiveUpS: 90,
+    bonusScore: 1.25,
+    allyColor: '#5DAF7E',
+  },
+  blitz: {
+    id: 'blitz',
+    label: '限时突袭',
+    en: 'BLITZ',
+    desc: '抢点窗口内站定占点：每占 1 点开放 1 处撤离口，占满全部点并撤离获得评分加成。',
+    windowS: 300,
+    points: 3,
+    pointChannelS: 12,
+    pointRadius: 140,
+    bonusScore: 1.35,
+  },
+};
+
+/** 缺省行动模式（旧档 / 控制台 startRaid 均落回这里）。 */
+export const DEFAULT_MODE = 'raid';
 
 /**
  * 程序化 POI 名称池（P1 小地图标签用）。

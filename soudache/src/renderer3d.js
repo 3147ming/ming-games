@@ -669,7 +669,8 @@ export class Renderer3D {
       this._upgradeEnemyModel(model, ENEMY_GLB[e.typeId], null);
     }
     // P5-C2 本地 AI 队友：沿用敌人建模改色，按实体引用缓存，换局在 _teardownWorld 释放。
-    for (const a of (world.squad || [])) {
+    // C2-01：world.allies（护送目标）走同一套模型缓存 —— 现有 actor + 青绿功能色，不新增资产。
+    for (const a of [...(world.squad || []), ...(world.allies || [])]) {
       if (!a || a.isPlayer) continue;
       const model = buildAllyModel(a.color);
       this.handle.scene.add(model);
@@ -872,7 +873,9 @@ export class Renderer3D {
    */
   _syncAllies(world, dt = 0) {
     const flashColor = this._flashColor;
-    for (const a of (world.squad || [])) {
+    // C2-01：小队 + world.allies（护送目标）共用同一条模型同步路径。
+    const allyList = (world.squad || []).concat(world.allies || []);
+    for (const a of allyList) {
       if (!a || a.isPlayer) continue;
       let model = this.allyModels.get(a);
       if (!model) {

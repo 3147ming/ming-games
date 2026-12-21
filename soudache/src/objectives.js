@@ -20,6 +20,9 @@ export const OBJECTIVE_KIND = {
   HOTSPOT: 'hotspot',
   KILL: 'kill',
   EXTRACT: 'extract',
+  // C2-01 模式主目标：仍走同一套 progress/done 结构，不新造结算口径。
+  ESCORT: 'escort',
+  CAPTURE: 'capture',
 };
 
 export const OBJECTIVE_TIER = {
@@ -130,6 +133,17 @@ export function objectiveState(obj, ctx = {}) {
     case OBJECTIVE_KIND.EXTRACT:
       progress = success ? 1 : 0;
       break;
+    case OBJECTIVE_KIND.ESCORT: {
+      const ms = w.modeState;
+      const alive = ms && ms.mode === 'escort' && !(ms.escort && ms.escort.lost);
+      progress = alive && success ? 1 : 0;
+      break;
+    }
+    case OBJECTIVE_KIND.CAPTURE: {
+      const ms = w.modeState;
+      progress = ms && ms.mode === 'blitz' ? Math.min(obj.target, Number(ms.captured) || 0) : 0;
+      break;
+    }
     default:
       progress = 0;
   }

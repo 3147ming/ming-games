@@ -125,7 +125,7 @@ export function createLootUI(host, hooks = {}) {
     return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
   };
 
-  function toast(msg, type = 'info') { if (hooks.toast) hooks.toast(msg, type); }
+  function toast(msg, type = 'info', extra) { if (hooks.toast) hooks.toast(msg, type, extra); }
   function sound(kind) { if (hooks.sound) hooks.sound(kind); }
   function changed() { if (hooks.onChange) hooks.onChange(); }
 
@@ -134,7 +134,9 @@ export function createLootUI(host, hooks = {}) {
     const now = Date.now();
     if (reason === lastFail.reason && now - lastFail.t < TOAST_MS) return false;
     lastFail = { reason, t: now };
-    toast(REASON_TEXT[reason] || LOOT_REASON_TEXT[reason] || '操作失败', 'warn');
+    // 具体原因优先（未找到 / 位置被占 / 空间不足 / 已满）；确实查不到的才保留兜底，且兜底也标 warn。
+    const text = REASON_TEXT[reason] || LOOT_REASON_TEXT[reason] || '操作失败';
+    toast(text, 'warn', { key: `loot-fail:${reason}` });
     sound('error');
     return true;
   }
@@ -151,6 +153,7 @@ export function createLootUI(host, hooks = {}) {
       : action.kind === 'unequip'
         ? { ...action, hooks: { onRemoved: (sid) => (hooks.onUnequip ? hooks.onUnequip(sid) : { ok: true }) } }
         : action;
+    const picked = action.kind === 'quickPickup' && ctx ? findItemByUid(uid) : null;
     const r = transferItem(ctx, uid, runAction);
     if (r.ok) {
       sound(action.kind === 'equip' || action.kind === 'quickPickup' ? 'pickup' : 'ui');
@@ -160,6 +163,11 @@ export function createLootUI(host, hooks = {}) {
       if (!ctx) return r;
       reselectAfterAct(); // 先修焦点再重绘，避免 Enter 连按落到已消失的物品上
       render();
+      // U1 拾取反馈：快拾成功给稀有度色 toast（ok）+ 物品卡（rarity/item 交给 notify 渲染层）
+      if (action.kind === 'quickPickup' && picked && picked.item) {
+        const it = picked.item;
+        toast(`拾取 ${it.name}`, 'ok', { key: `pickup:${it.id}`, rarity: it.rarity, item: it.id });
+      }
       if (opts.okToast) toast(opts.okToast, 'info');
     } else {
       // 空间不足时给出"建议替换"提示（替代平淡的一句"空间不足"）
@@ -857,10 +865,10 @@ export function createLootUI(host, hooks = {}) {
   function takeAll() {
     if (!ctx) return;
     const c = activeContainer('src');
-    if (!c || !c.items.length) { toast('这里已经空了'); return; }
+    if (!c || !c.items.length) { toast('这里已经空了', 'warn'); return; }
     const r = transferItem(ctx, null, { kind: 'takeAll', cid: c.cid, atomic: true });
     if (r.ok) {
-      toast(`拾取 ${r.taken} 件`, 'info');
+      toast(`拾取 ${r.taken} 件`, 'ok', { key: 'pickup:all' });
       sound('pickup');
       changed();
       render();
