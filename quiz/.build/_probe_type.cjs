@@ -93,6 +93,14 @@ const MIX = [
   try {
     await s.open(APP);
     await s.ensureLoaded();
+    /* 抓素材的外网请求（百度联想/百科 JSONP、维基/Wikidata）在协议层封死，跨 reload 有效 */
+    try {
+      await s.send('Network.enable');
+      await s.send('Network.setBlockedURLs', { urls: [
+        '*suggestion.baidu.com*', '*baike.baidu.com*',
+        '*wikipedia.org*', '*wikidata.org*'
+      ] });
+    } catch (e) {}
     await s.eval("localStorage.clear();localStorage.setItem('bt_qa_quickjump','true');"
       + "localStorage.setItem('bt_qa_ai',JSON.stringify({url:'http://127.0.0.1:9/v1/chat/completions',key:'k',model:'m',proxy:''}));"
       + "localStorage.setItem('bt_qa_custom',JSON.stringify({混合试卷探测:" + JSON.stringify(MIX) + "}));1");
@@ -163,14 +171,22 @@ const MIX = [
     await s.waitFor("!!document.querySelector('#curOverlay input')", 8000);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学卷二';return 1;})()");
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return /AI/.test(x.textContent)})[0];if(b)b.click();return 1;})()");
-    /* gatherMaterial 走 JSONP，失败要等超时；给足 40 秒 */
-    let rows = [];
-    for (let i = 0; i < 20; i++) {
-      await sleep(2000);
-      rows = JSON.parse(await s.eval("JSON.stringify([].slice.call(document.querySelectorAll('#stage .list-row')).map(function(r){return r.textContent.replace(/\\s+/g,' ');}))"));
-      if (rows.length) break;
+    /* 队列化：点「AI 生成」→ 抓素材 → 任务条 → 跑完显示「已生成 N 题」→ 点任务条才出预览 */
+    let bar = '', rows = [];
+    for (let i = 0; i < 60; i++) {
+      await sleep(500);
+      bar = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+      if (/已生成 \d+ 题/.test(bar) || /失败/.test(bar)) break;
     }
-    ck('AI 预览列出题目', rows.length >= 5, 'rows=' + rows.length + ' | ' + (await txt('#stage .hud')));
+    if (/已生成 \d+ 题/.test(bar)) {
+      await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+      for (let i = 0; i < 20; i++) {
+        await sleep(300);
+        rows = JSON.parse(await s.eval("JSON.stringify([].slice.call(document.querySelectorAll('#stage .list-row')).map(function(r){return r.textContent.replace(/\\s+/g,' ');}))"));
+        if (rows.length) break;
+      }
+    }
+    ck('AI 预览列出题目', rows.length >= 5, 'rows=' + rows.length + ' | bar=' + bar.slice(0, 60) + ' | ' + (await txt('#stage .hud')));
     const labels = rows.map(r => (r.match(/〔(单选|填空|计算|实验)〕/) || [])[1]).filter(Boolean);
     ck('预览每题带题型标签', labels.length === rows.length, labels.join(',') + ' rows=' + rows.length);
     ck('预览里出现填空/计算/实验三类非单选', ['填空', '计算', '实验'].every(t => labels.indexOf(t) >= 0), labels.join(','));

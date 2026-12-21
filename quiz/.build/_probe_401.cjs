@@ -62,13 +62,16 @@ ck('ACADEMIC_RE 不误伤普通主题（三角洲/咖啡）', !P.isAcademic('三
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='文学';return 1;})()");
     const t0 = Date.now();
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return /快速出题/.test(x.textContent)})[0];if(b)b.click();return 1;})()");
-    let hit = false, waited = 0;
+    /* 队列化后：快速出题不再在 #stage 画卡，而是立刻在书架顶部挂任务条 #aijobbar。
+       断言口径不变（3 秒内进入出题态），只把观察点从 #stage 换成任务条。 */
+    let hit = false, waited = 0, barTxt = '';
     for (let i = 0; i < 25; i++) {
       await sleep(200); waited = Date.now() - t0;
-      const t = await txt('#stage');
-      if (/快速出题/.test(t)) { hit = true; break; }
+      barTxt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+      if (/快速出题/.test(barTxt)) { hit = true; break; }
     }
-    ck('点「快速出题」后不发百科/维基请求，直接进入出题态', hit && waited < 3000, '耗时 ' + waited + 'ms');
+    ck('点「快速出题」后不发百科/维基请求，直接进入出题态', hit && waited < 3000,
+      '耗时 ' + waited + 'ms | bar=' + barTxt.replace(/\s+/g, ' ').slice(0, 50));
     const fbTxt = await txt('#stage');
     ck('不再出现「学科类主题」拦截提示', !/学科类主题/.test(fbTxt), fbTxt.replace(/\s+/g, ' ').slice(0, 90));
     const urls = await s.eval("window.__probe_urls||[]");

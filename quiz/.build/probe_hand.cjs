@@ -139,6 +139,14 @@ function nodeChecks() {
 
   try {
     await s.open(APP);
+    /* 抓素材的外网请求（百度联想/百科 JSONP、维基/Wikidata）在协议层封死，跨 reload 有效 */
+    try {
+      await s.send('Network.enable');
+      await s.send('Network.setBlockedURLs', { urls: [
+        '*suggestion.baidu.com*', '*baike.baidu.com*',
+        '*wikipedia.org*', '*wikidata.org*'
+      ] });
+    } catch (e) {}
     await s.waitFor('!!document.querySelector(".book")', 15000);
     await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return 1;}).catch(function(){return 0;})");
     await s.eval("localStorage.clear();localStorage.setItem('bt_qa_quickjump','true');"
@@ -231,11 +239,21 @@ function nodeChecks() {
     await s.waitFor("!!document.querySelector('#curOverlay input')", 8000);
     await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='Python';i.dispatchEvent(new Event('input'));return 1;})()");
     await clickText('#curOverlay .btn', 'AI 生成');
-    let rows = 0, rowTxt = [];
-    for (let i = 0; i < 40; i++) {
+    /* 队列化：先抓素材 → 任务条「已生成 N 题」→ 点任务条进预览；预览行数才是过滤后的结果 */
+    let bar = '';
+    for (let i = 0; i < 60; i++) {
       await sleep(500);
-      rows = await s.eval("document.querySelectorAll('#stage .list-row').length");
-      if (rows > 0) break;
+      bar = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''");
+      if (/已生成 \d+ 题/.test(bar) || /失败/.test(bar)) break;
+    }
+    let rows = 0, rowTxt = [];
+    if (/已生成 \d+ 题/.test(bar)) {
+      await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+      for (let i = 0; i < 20; i++) {
+        await sleep(300);
+        rows = await s.eval("document.querySelectorAll('#stage .list-row').length");
+        if (rows > 0) break;
+      }
     }
     /* 取真正发给模型的 prompt（body 里的 messages[0].content） */
     const rawPrompt = await s.eval("(function(){try{return JSON.parse(window.__aiPrompt).messages[0].content||'';}catch(e){return '';}})()");
@@ -243,7 +261,7 @@ function nodeChecks() {
     ck('出题 prompt 保留禁令（百科词条/书目元信息题）', /严禁出的题/.test(rawPrompt) && /补全词条/.test(rawPrompt) && /出版社/.test(rawPrompt), '');
     ck('出题 prompt 仍要求禁止政治敏感内容', /禁止政治敏感/.test(rawPrompt), '');
     ck('出题 prompt 要求返回 exp/src 字段（C0 硬过滤依赖）', /"exp"/.test(rawPrompt) && /"src"/.test(rawPrompt), '');
-    ck('AI 返回 8 题（3 中文合规 + 2 缺解析 + 2 英文 + 1 英文选项）→ 只入库 3 道', rows === 3, 'rows=' + rows);
+    ck('AI 返回 8 题（3 中文合规 + 2 缺解析 + 2 英文 + 1 英文选项）→ 只入库 3 道', rows === 3, 'rows=' + rows + ' | bar=' + bar.slice(0, 60));
     rowTxt = JSON.parse(await s.eval("JSON.stringify([].slice.call(document.querySelectorAll('#stage .list-row')).map(function(x){return x.textContent.slice(0,30);}))"));
     ck('入库题目全是中文题干', rowTxt.length > 0 && rowTxt.every(x => /[\u4e00-\u9fa5]/.test(x)) && !rowTxt.some(x => /Which|What does|mutable type/.test(x)), rowTxt.join(' | ').slice(0, 120));
 

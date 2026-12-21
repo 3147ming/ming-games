@@ -5203,6 +5203,17 @@ function offlineBlock(card,sp,what){
   var back=h('button','btn ghost','← 返回书架');back.onclick=function(){renderShelf();};card.appendChild(back);
   return true;
 }
+/* 离线统一提示卡：hud 说明入口，正文交给 offlineBlock，保证文案口径一致 */
+function showOfflineCard(hud, what){
+  showView('stage');clearNode(stageEl);
+  var card=h('div','qcard');
+  card.appendChild(ht('div','hud',hud));
+  var sp=ht('div','hint','');
+  card.appendChild(sp);
+  stageEl.appendChild(card);
+  offlineBlock(card,sp,what);
+  return card;
+}
 /* ---------- AI 出题任务队列（可挂起） ----------
    设计：目标 N 题拆成每批 6 题，逐批请求。每批完成即写 localStorage，
    用户可随时离开书架/刷新页面，回来续跑剩余批次。
@@ -5270,7 +5281,8 @@ function aiJobRun(){
       return;
     }
     var seen={};cur.got.forEach(function(x){seen[x.q]=1;});
-    res.forEach(function(x){if(x&&x.q&&!seen[x.q]){seen[x.q]=1;cur.got.push(x);}});
+    /* 队列三：恢复队列化前 aiBuild 的 examLike 过滤 —— 缺解析/来源的题不进预览 */
+    res.forEach(function(x){if(x&&x.q&&!seen[x.q]&&examLike(x)){seen[x.q]=1;cur.got.push(x);}});
     if(cur.got.length>cur.want)cur.got=cur.got.slice(0,cur.want);
     cur.ts=Date.now();
     if(cur.got.length>=cur.want||cur.batch>=Math.ceil((cur.want||AIJOB_WANT)/AIJOB_BATCH)+1){
@@ -5358,7 +5370,7 @@ function aiJobResume(){
 }
 function freeBuild(name){
   var cfg=loadAICfg();
-  if(navigator.onLine===false){alert('当前离线，无法出题');return;}
+  if(navigator.onLine===false){showOfflineCard('🆓 快速出题：'+name,'出题');return;}
   if(!cfg||!cfg.url||(!isFreeAI(cfg.url)&&!cfg.key)){
     showView('stage');clearNode(stageEl);
     var card=h('div','qcard');
@@ -5463,7 +5475,7 @@ function makeQuizPrompt(name,count,items){
 }
 function aiBuild(name){
   var cfg=loadAICfg();
-  if(navigator.onLine===false){alert('当前离线，无法出题');return;}
+  if(navigator.onLine===false){showOfflineCard('🌐 AI 生成：'+name,'出题');return;}
   showView('stage');clearNode(stageEl);
   var card=h('div','qcard');
   card.appendChild(ht('div','hud','🌐 AI 生成：'+name));
