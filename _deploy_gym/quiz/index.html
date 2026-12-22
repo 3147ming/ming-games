@@ -5281,13 +5281,27 @@ function aiJobRun(){
       return;
     }
     var seen={};cur.got.forEach(function(x){seen[x.q]=1;});
-    /* 队列三：恢复队列化前 aiBuild 的 examLike 过滤 —— 缺解析/来源的题不进预览 */
-    res.forEach(function(x){if(x&&x.q&&!seen[x.q]&&examLike(x)){seen[x.q]=1;cur.got.push(x);}});
+    /* 队列三：恢复队列化前 aiBuild 的 examLike 过滤 —— 缺解析/来源的题不进预览；
+       同时记下被过滤条数，收尾时告知用户（旧 aiBuild 有「已过滤 N 道」提示，队列化时丢了） */
+    var dropped=0;
+    res.forEach(function(x){
+      if(!x||!x.q)return;
+      if(examLike(x)){if(!seen[x.q]){seen[x.q]=1;cur.got.push(x);}}
+      else dropped++;
+    });
+    if(dropped)cur.filt=(cur.filt||0)+dropped;
     if(cur.got.length>cur.want)cur.got=cur.got.slice(0,cur.want);
     cur.ts=Date.now();
     if(cur.got.length>=cur.want||cur.batch>=Math.ceil((cur.want||AIJOB_WANT)/AIJOB_BATCH)+1){
+      /* 队列四：全部批次都没捞到合规题 —— 不能报「已生成 0 题」，直接判失败并说明原因 */
+      if(!cur.got.length){
+        cur.state='fail';cur.err='AI 未返回符合考试标准的题目（缺解析/来源），请重试';
+        aiJobSave(cur);aiJobBar();
+        toast('⚠️ 「'+cur.topic+'」'+cur.err);
+        return;
+      }
       cur.state='done';aiJobSave(cur);aiJobBar();
-      toast('✅ 「'+cur.topic+'」已生成 '+cur.got.length+' 题，点书架顶部查看');
+      toast('✅ 「'+cur.topic+'」已生成 '+cur.got.length+' 题'+(cur.filt?('（已过滤 '+cur.filt+' 道不合规题）'):'')+'，点书架顶部查看');
       return;
     }
     aiJobSave(cur);aiJobBar();

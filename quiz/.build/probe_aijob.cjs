@@ -49,6 +49,23 @@ function installPaidMock() {
     return 1;})()`;
 }
 
+/* 0 题完成态守卫 mock：返回 6 道「有题干有答案但无 exp 无 src」的题，
+   examLike 的「缺解析/来源」闸会全部过滤 → got 空 → 收尾转 fail。 */
+function installNoExpSrcMock() {
+  return `(function(){
+    window.__realFetch=window.fetch;window.__aiCalls=0;
+    window.fetch=function(u,o){
+      if(o&&String(o.method||'').toUpperCase()==='POST'&&String(u).indexOf('/quiz/api/ai')>=0){
+        window.__aiCalls++;
+        var c=window.__aiCalls,arr=[];
+        for(var i=0;i<6;i++)arr.push({q:'无解析题'+c+'_'+i,a:'选项A'+i,opts:['选项A'+i,'选项B'+i,'选项C'+i,'选项D'+i]});
+        return new Promise(function(res){setTimeout(function(){res({ok:true,status:200,json:function(){return Promise.resolve({choices:[{message:{content:JSON.stringify(arr)}}]});}});},300);});
+      }
+      return window.__realFetch.apply(window,arguments);
+    };
+    return 1;})()`;
+}
+
 (async () => {
   const srv = USE_LOCAL ? spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' }) : null;
   if (USE_LOCAL) await sleep(700);
@@ -133,6 +150,25 @@ function installPaidMock() {
     let paid = '';
     for (let i = 0; i < 90; i++) { await sleep(500); paid = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/已生成 24 题/.test(paid)) break; }
     ck('付费通道 want=24 能跑满 24 题', /已生成 24 题/.test(paid), paid);
+
+    // ---------- 10：0 题完成态守卫 —— 缺 exp/src 的题全被过滤 → 转失败且不进空预览 ----------
+    await s.eval("localStorage.setItem('bt_qa_aijob','');1");
+    await s.eval("localStorage.setItem('bt_qa_ai', JSON.stringify({url:'/quiz/api/ai',key:'',model:'quiz-mini',proxy:''}));1");
+    await s.eval("navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister();}));}).then(function(){return 1;})");
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval(installNoExpSrcMock());
+    await s.eval("(function(){var a=[].slice.call(document.querySelectorAll('.act')).filter(function(x){return x.textContent.indexOf('新建')>=0;})[0];a.click();return 1;})()");
+    await sleep(300);
+    await s.eval("(function(){var i=document.querySelector('#curOverlay input');i.value='化学';return 1;})()");
+    await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('快速出题')>=0;})[0];if(b)b.click();return 1;})()");
+    await s.waitFor('!!document.getElementById("aijobbar")', 8000);
+    let guardTxt = '';
+    for (let i = 0; i < 50; i++) { await sleep(400); guardTxt = await s.eval("(document.getElementById('aijobbar')||{}).textContent||''"); if (/失败/.test(guardTxt)) break; }
+    await s.eval("(function(){var b=document.getElementById('aijobbar');if(b)b.click();return 1;})()");
+    await sleep(500);
+    const guardRows = await s.eval("document.querySelectorAll('#stage .list-row').length");
+    ck('0 题完成态守卫：缺解析/来源全过滤 → 转失败且不进空预览', /未返回符合考试标准/.test(guardTxt) && !/已生成 0 题/.test(guardTxt) && guardRows === 0, 'bar=' + guardTxt.replace(/\s+/g, ' ').slice(0, 80) + ' | rows=' + guardRows);
 
     const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));
     ck('无 JS 异常', errs.length === 0, errs.slice(0, 2).join(' | '));
