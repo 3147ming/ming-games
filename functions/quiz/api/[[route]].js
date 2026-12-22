@@ -74,13 +74,8 @@ const AI_TASKS = {
 const AI_MODELS = {
   'quiz-fast': { provider: 'workers-ai', id: '@cf/zai-org/glm-4.7-flash', inN: 5500, outN: 36364 },
   'quiz-mini': { provider: 'workers-ai', id: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', inN: 4119, outN: 34868 },
-  'quiz-pro':  { provider: 'workers-ai', id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', inN: 26668, outN: 204805 },
-  /* 阶段二评测期专用，选型结束后删除 */
-  'bench-oss120':  { provider: 'workers-ai', id: '@cf/openai/gpt-oss-120b', inN: 31818, outN: 68182 },
-  'bench-dsflash': { provider: 'workers-ai', id: '@cf/deepseek-ai/deepseek-v4.1-flash-1214', inN: 27273, outN: 109091 },
-  'bench-scout':   { provider: 'workers-ai', id: '@cf/meta/llama-4-scout-17b-16e-instruct', inN: 24545, outN: 77373 }
+  'quiz-pro':  { provider: 'workers-ai', id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', inN: 26668, outN: 204805 }
 };
-const AI_BENCH = ['bench-oss120','bench-dsflash','bench-scout'];
 const AI_DAILY = 10000;
 const AI_SAFE = 9000;
 const AI_CACHE_TTL = 24 * 3600 * 1000;
@@ -138,7 +133,7 @@ async function aiServe(env, request) {
   if (task === 'ping') {
     mkey = spec.model;
   } else if (task === 'gen') {
-    mkey = (body.model === 'quiz-mini' || body.model === 'quiz-pro' || AI_BENCH.indexOf(body.model) >= 0) ? body.model : spec.model;
+    mkey = (body.model === 'quiz-mini' || body.model === 'quiz-pro') ? body.model : spec.model;
   } else {
     mkey = AI_MODELS[body.model] ? body.model : spec.model;
   }
