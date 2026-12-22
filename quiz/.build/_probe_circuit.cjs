@@ -12,14 +12,14 @@ const pools = JSON.parse(read('data/pools.json'));
 ok(Object.prototype.hasOwnProperty.call(pools, 'circuit'), 'pools.json 有 circuit 顶层 key');
 const cq = pools.circuit;
 ok(cq && Object.keys(cq).sort().join(',') === '0,1,2,3,4', 'circuit 分 0~4 五档', cq ? Object.keys(cq).join(',') : '无');
-const expect = [70, 141, 165, 117, 170];
+const expect = [92, 154, 192, 89, 69];
 let tot = 0;
 if (cq) expect.forEach((n, d) => {
   const arr = cq[String(d)];
   ok(Array.isArray(arr) && arr.length === n, '档' + d + ' 题量 ' + n, arr ? String(arr.length) : '缺');
   tot += arr ? arr.length : 0;
 });
-ok(tot === 663, 'circuit 合计 663 题（原507+本地扩容106+远端真题50）', String(tot));
+ok(tot === 596, 'circuit 合计 596 题（按本学期进度收口：移出 179 道超纲题 + 补 109 道会考章节题）', String(tot));
 
 // 数据质量：每题 4 元数组、干扰项恰好 3 项不含答案、同档题干不重复
 let shapeErr = [], dupErr = [];
@@ -46,17 +46,17 @@ ok(dupErr.length === 0, 'circuit 无重复题干', dupErr.slice(0, 6).join('; ')
 const core = read('src/engine_core.js');
 ok(/var QA_DIFFS_CIRCUIT\s*=\s*\[/.test(core), 'QA_DIFFS_CIRCUIT 已定义');
 ok(/circuit:\s*\{name:'电路与模拟电子'/.test(core), 'circuit 已注册进 QA_TYPES');
-ok(/sub:\['code','circuit'(,'de')?\]/.test(core), 'SUBJECT_GROUPS tech 组含 circuit');
+ok(/sub:\['code','circuit'/.test(core), 'SUBJECT_GROUPS tech 组含 circuit');
 ok(core.indexOf('genStdPool(\'circuit\')') >= 0, 'circuit 用 genStdPool 生成器');
 
 // ---------- 3. UI 六处 ----------
 const ui = read('src/quiz-ui.js');
 const uiChecks = [
-  [/if\(!bk\|\|bk==='math'\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?\)return Infinity;/, 'stdAvail 含 circuit'],
-  [/function diffMatters\(bk\)\{return bk==='math'\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?;\}/, 'diffMatters 含 circuit'],
+  [/if\(!bk\|\|bk==='math'\|\|bk==='code'\|\|bk==='circuit'/, 'stdAvail 含 circuit'],
+  [/function diffMatters\(bk\)\{return bk==='math'\|\|bk==='code'\|\|bk==='circuit'/, 'diffMatters 含 circuit'],
   ["if(bk==='circuit')return circuitCount()", 'shelfCount 有 circuit 分支'],
   ["'🔌 按学习进度出题", 'pickDiffPanel hint 含 circuit'],
-  [/if\(!bk\|\|bk==='code'\|\|bk==='circuit'(\|\|bk==='de')?\|\|bk==='online'\)return;/, 'autoRefill guard 含 circuit'],
+  [/if\(!bk\|\|bk==='code'\|\|bk==='circuit'/, 'autoRefill guard 含 circuit'],
 ];
 uiChecks.forEach(([needle, name]) => ok(needle instanceof RegExp ? needle.test(ui) : ui.indexOf(needle) >= 0, name));
 // shelfCount circuit 分支：题量由 circuitCount() 封装累加 POOLS.circuit 各档（远端真题提交后的实现）
@@ -66,8 +66,8 @@ ok(/function circuitCount\(\)/.test(ui) && /POOLS\.circuit\[d\]\.length/.test(ui
 const poolTool = read('.build/_pools.cjs');
 ok(/k === 'circuit'/.test(poolTool) || /k==='circuit'/.test(poolTool), '_pools.cjs 校验器给 circuit 开标签白名单');
 const probePools = read('.build/_probe_pools.cjs');
-ok(/subjects === 13/.test(probePools), '_probe_pools 分类数更新为 13');
-ok(/questions === 1574/.test(probePools), '_probe_pools 题量更新为 1574');
+ok(/subjects === 15/.test(probePools), '_probe_pools 分类数更新为 15');
+ok(/questions === 1878/.test(probePools), '_probe_pools 题量更新为 1878');
 
 // ---------- 5. 构建注入 ----------
 const html = read('index.html');

@@ -5,7 +5,7 @@
     var EC = window.ExamCore;
     var $ = function (id) { return document.getElementById(id); };
     var DAY = 86400000;
-    var SUBJECTS = {de: '数字电子技术', circuit: '电路与模拟电子', code: '编程'};
+    var SUBJECTS = {de: '数字电子技术', circuit: '电路与模拟电子', dm: '离散数学', prob: '概率论与数理统计', code: '编程'};
     var TYPE_NAMES = {choice: '选择题', fill: '填空题', judge: '判断题', essay: '大题'};
     var LV_NAMES = {1: '基础', 2: '中档', 3: '难题'};
     var SECTIONS = ['home', 'setup', 'paper', 'grade', 'result', 'wrong', 'cards', 'review', 'sprint', 'trend', 'scan'];
@@ -163,7 +163,7 @@
     }
     function syncLearned() {
         var prog = load('bt_qa_learn_prog', {}) || {}, learned = load(K.learned, {}) || {};
-        ['de', 'circuit', 'code'].forEach(function (subj) {
+        ['de', 'circuit', 'dm', 'prob', 'code'].forEach(function (subj) {
             var ids = learned[subj] || [], seen = {}; ids.forEach(function (id) { seen[id] = true; });
             course(subj).lessons.forEach(function (l) {
                 var p = prog[l.id];
@@ -205,6 +205,7 @@
             };
             chips.appendChild(c);
         });
+        if (!course(setupCfg.subj).lessons.length) { card.appendChild(txt('div', 'ex-tag', '该科目暂无微课章节，将直接从整本题库按五档难度组卷。')); }
         card.appendChild(chips); rootEl.appendChild(card);
         var specCard = h('div', 'ex-card');
         [['std', '标准卷（100 分 · 90 分钟 · 选择20+填空10+判断10+大题4）'],
@@ -245,6 +246,7 @@
         var card = h('div', 'ex-card');
         card.appendChild(txt('div', '', '第 ' + item.idx + ' 题 · ' + TYPE_NAMES[item.type] + '（' + item.pts + ' 分）· ' + LV_NAMES[item.lv] + ' · ' + item.tag));
         card.appendChild(txt('div', 'ex-q', item.q));
+        if (item.img) { var qi = h('img'); qi.src = item.img; qi.alt = '题图'; qi.style.cssText = 'display:block;max-width:100%;margin:6px auto;background:#fff;border-radius:8px;padding:4px'; card.appendChild(qi); }
         if (item.type === 'choice') {
             item.opts.forEach(function (opt) {
                 var b = txt('button', 'ex-opt ' + (String(answers[item.idx]) === String(opt) ? 'sel' : ''), opt);
@@ -335,7 +337,8 @@
         rootEl.appendChild(list);
         paper.items.filter(function (x) { return x.type === 'essay'; }).forEach(function (item) {
             var card = h('div', 'ex-card'); card.appendChild(txt('b', '', '第 ' + item.idx + ' 题 · ' + item.pts + ' 分'));
-            card.appendChild(txt('div', 'ex-q', item.q)); card.appendChild(txt('div', '', '你的作答：' + (answers[item.idx] || '（未答）')));
+            card.appendChild(txt('div', 'ex-q', item.q));
+        if (item.img) { var qi = h('img'); qi.src = item.img; qi.alt = '题图'; qi.style.cssText = 'display:block;max-width:100%;margin:6px auto;background:#fff;border-radius:8px;padding:4px'; card.appendChild(qi); } card.appendChild(txt('div', '', '你的作答：' + (answers[item.idx] || '（未答）')));
             card.appendChild(txt('div', '', '参考答案：' + item.a)); card.appendChild(txt('div', '', '得分点：' + (item.keys || []).join('；')));
             var score = essayScores[item.idx];
             var row = h('div', 'ex-score-row');
@@ -446,7 +449,7 @@
     function renderWrong() {
         var pool = wrongPool(); rootEl.appendChild(txt('h2', '', '错题回收 · 共 ' + pool.length + ' 条'));
         var chips = h('div');
-        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['code', '编程']].forEach(function (x) {
+        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['dm', '离散'], ['prob', '概率论'], ['code', '编程']].forEach(function (x) {
             var c = txt('button', 'ex-chip ' + (wrongFilter === x[0] ? 'on' : ''), x[1]);
             c.onclick = function () { wrongFilter = x[0]; goto('wrong'); }; chips.appendChild(c);
         });
@@ -512,7 +515,7 @@
         var known = cards.filter(function (c) { return schedule[c.uid] && schedule[c.uid].stage > 0; }).length;
         rootEl.appendChild(txt('h2', '', '🧠 背诵卡片'));
         var chips = h('div');
-        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['code', '编程']].forEach(function (x) {
+        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['dm', '离散'], ['prob', '概率论'], ['code', '编程']].forEach(function (x) {
             var b = txt('button', 'ex-chip ' + (cardFilter === x[0] ? 'on' : ''), x[1]);
             b.onclick = function () { cardFilter = x[0]; cardCurrent = null; cardFlipped = false; goto('cards'); }; chips.appendChild(b);
         });
@@ -600,7 +603,7 @@
     function renderTrend() {
         rootEl.appendChild(txt('h2', '', '📈 成绩趋势'));
         var chips = h('div');
-        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['code', '编程']].forEach(function (x) {
+        [['all', '全部'], ['de', '数电'], ['circuit', '电路'], ['dm', '离散'], ['prob', '概率论'], ['code', '编程']].forEach(function (x) {
             var b = txt('button', 'ex-chip ' + (trendFilter === x[0] ? 'on' : ''), x[1]);
             b.onclick = function () { trendFilter = x[0]; goto('trend'); }; chips.appendChild(b);
         });

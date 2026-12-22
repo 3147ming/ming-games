@@ -156,7 +156,7 @@ function stdCount(key){return (POOLS[key]&&POOLS[key].length)?POOLS[key].length:
    pickDiffPanel 用它标注「本类仅 N 题」，doStartType 用它做整局提示。
    math / code 是现生成，不受题量限制 → 返回 Infinity。 */
 function stdAvail(bk){
-  if(!bk||bk==='math'||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm')return Infinity;
+  if(!bk||bk==='math'||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='prob')return Infinity;
   var man=POOLS[bk]||[],seen={},n=0;
   man.forEach(function(it){var q=it&&it[0];if(!q)return;q=String(q);if(seen[q])return;seen[q]=1;n++;});
   extraPool(bk).forEach(function(x){if(!x||!x.q)return;var q=String(x.q);if(seen[q])return;if(!validItem(x))return;seen[q]=1;n++;});
@@ -164,17 +164,19 @@ function stdAvail(bk){
 }
 /* C4：档位是否真的改变题目难度。math 按学业阶段生成、code 按知识点×难度矩阵生成；
    其余分类是扁平题库（pickPoolByDiff 对数组不分档），换档只改题量与扣分 → 不能说「实力：困难」 */
-function diffMatters(bk){return bk==='math'||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm';}
+function diffMatters(bk){return bk==='math'||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='prob';}
 function codeCount(){var n=0;for(var d in POOLS.code){if(POOLS.code.hasOwnProperty(d))n+=POOLS.code[d].length;}return n;}
 function circuitCount(){var n=0;for(var d in POOLS.circuit){if(POOLS.circuit.hasOwnProperty(d))n+=POOLS.circuit[d].length;}return n;}
 function deCount(){var n=0;for(var d in POOLS.de){if(POOLS.de.hasOwnProperty(d))n+=POOLS.de[d].length;}return n;}
 function dmCount(){var n=0;for(var d in POOLS.dm){if(POOLS.dm.hasOwnProperty(d))n+=POOLS.dm[d].length;}return n;}
+function probCount(){var n=0;for(var d in POOLS.prob){if(POOLS.prob.hasOwnProperty(d))n+=POOLS.prob[d].length;}return n;}
 function shelfCount(bk,cn){
   if(bk==='math')return '动态生成';
   if(bk==='code'){var e=codeEstimate();return (e>=10000?Math.floor(e/10000)+'万+':e)+' 题（模板生成，理论组合数）';}
   if(bk==='circuit')return circuitCount()+' 题（人工精编·五档）';
   if(bk==='de')return deCount()+' 题（人工精编·五档）';
   if(bk==='dm')return dmCount()+' 题（人工精编·五档）';
+  if(bk==='prob')return probCount()+' 题（人工精编·五档）';
   if(bk)return stdCount(bk)+' 题';
   var p=custom[cn]||[];return p.length+' 题';
 }
@@ -301,7 +303,7 @@ function pickDiffPanel(bk,cb){
   /* C4：上次选的档位若本类一题都出不了（如题库被清空），默认回到自动匹配 */
   if(defSel>0&&ds[defSel-1]&&isFinite(stdAvail(bk))&&stdAvail(bk)<=0)defSel=0;
   var ov=overlayPanel((T.icon||'')+' '+T.name+' · 选择难度','diff');
-  ov.p.appendChild(ht('div','hint',(bk==='math'?'🎓 按学业阶段出题：':(bk==='code'?'💻 按学习进度出题（已按你掌握的语言过滤）：':(bk==='de'?'🔣 按学习进度出题：数制 → 逻辑代数 → 门电路 → 组合逻辑 → 时序与转换：':(bk==='circuit'?'🔌 按学习进度出题：电路基础 → 器件 → 放大 → 频响/电源 → 高频与 IC 设计：':(bk==='dm'?'🧩 按学习进度出题：集合论 → 命题逻辑 → 谓词逻辑：':'⚙️ 选择难度，题量与扣分随档位变化')))))+'也可选「🤖 自动匹配」无限刷题、难度实时跟着你走'));
+  ov.p.appendChild(ht('div','hint',(bk==='math'?'🎓 按学业阶段出题：':(bk==='code'?'💻 按学习进度出题（已按你掌握的语言过滤）：':(bk==='de'?'🔣 按学习进度出题：数制 → 逻辑代数 → 门电路 → 组合逻辑 → 时序与转换：':(bk==='circuit'?'🔌 按学习进度出题（第1、2章+3.1~3.3+第5~9章）：电路基础 → 器件 → 放大 → 频响 → 电源与振荡：':(bk==='dm'?'🧩 按学习进度出题：集合论 → 命题逻辑 → 谓词逻辑：':(bk==='prob'?'🎲 按学习进度出题：基本概念 → 条件概率 → 随机变量 → 数字特征 → 统计推断：':'⚙️ 选择难度，题量与扣分随档位变化'))))))+'也可选「🤖 自动匹配」无限刷题、难度实时跟着你走'));
   /* 块4：语言状态三态可见 —— only 保留检测结果；unset 红字警示可点进问卷；all 灰字说明可改 */
   if(bk==='code'){
     var _st=codeLangState();
@@ -699,6 +701,8 @@ function showQuestion(){
     if(Q.fillin)qbox.appendChild(ht('div','hint','✍️ 把空缺处该填的代码写进下面的输入框'));
   }else{qbox.textContent=Q.q;}
   card.appendChild(qbox);
+  /* 题图：题干需要电路图/卡诺图/波形时由题库 meta.img 提供（data URI，离线可用） */
+  if(Q&&Q.img){var _qimg=h('img','qimg');_qimg.src=Q.img;_qimg.alt='题图';_qimg.style.cssText='display:block;max-width:100%;max-height:36vh;margin:8px auto 0;background:#fff;border-radius:10px;padding:6px;box-shadow:0 1px 4px rgba(0,0,0,.12)';card.appendChild(_qimg);}
   // P0-5：AI 生成的题标注「未审核」，提醒答案未经人工核对
   if(Q&&Q.ai)card.appendChild(ht('div','hint','🤖 AI 生成题 · 未审核（答案未经人工核对，书架「🗑 清空 AI 补充题」可删）'));
   // 选项 / 手写输入 / 填空
@@ -3531,7 +3535,7 @@ function autoRefill(cn){
 var BUILTIN_EXTRA_TARGET=30;
 var builtinRefillBusy=false;
 function autoRefillBuiltin(bk,diff){
-  if(!bk||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='online')return;
+  if(!bk||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='prob'||bk==='online')return;
   if(builtinRefillBusy||refillBusy)return;
   var T=QA_TYPES[bk];if(!T)return;
   var ds=qaDiffs(bk),cnt=(ds&&diff>=0&&ds[diff])?ds[diff].cnt:20;

@@ -19,10 +19,10 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 15000);
 
-    // A. 书架里 circuit 分类存在，显示 507 题（人工精编）
+    // A. 书架里 circuit 分类存在，显示 596 题（人工精编）
     const shelf = await s.eval(`(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){var t=bs[i].textContent||'';if(t.indexOf('电路与模拟电子')>=0)return t.replace(/\\s+/g,' ').trim();}return '';})()`);
     ck('书架显示「电路与模拟电子」分类', shelf.length > 0, shelf);
-    ck('书架卡片显示 507 题', /507/.test(shelf), shelf);
+    ck('书架卡片显示 596 题', /596/.test(shelf), shelf);
     ck('书架卡片标注「人工精编」', /人工精编/.test(shelf), shelf);
 
     // B. 点开分类 → 板块选择 → 难度面板（5 档 + circuit hint）
@@ -31,7 +31,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.waitFor('!!document.querySelector(".secbtn")', 6000);
     await s.eval(`(function(){var b=document.querySelector('.secbtn');if(b)b.click();return 1;})()`); // 选「选择题」板块
     await s.waitFor('!!document.querySelector(".diffbtn")', 8000);
-    const diffPanel = await s.eval(`(function(){var ov=document.querySelector('#curOverlay')||document.body;var t=ov.textContent.replace(/\\s+/g,' ');var bs=document.querySelectorAll('.diffbtn');return JSON.stringify({n:bs.length,hint:(t.indexOf('模拟 IC')>=0||t.indexOf('电路基础到')>=0),labels:Array.prototype.map.call(bs,function(b){return b.textContent.trim();}),txt:t.slice(0,200)});})()`);
+    const diffPanel = await s.eval(`(function(){var ov=document.querySelector('#curOverlay')||document.body;var t=ov.textContent.replace(/\\s+/g,' ');var bs=document.querySelectorAll('.diffbtn');return JSON.stringify({n:bs.length,hint:(t.indexOf('按学习进度出题（第1、2章')>=0||t.indexOf('电路基础 →')>=0),labels:Array.prototype.map.call(bs,function(b){return b.textContent.trim();}),txt:t.slice(0,200)});})()`);
     const dp = JSON.parse(diffPanel);
     ck('难度面板含 5 档 circuit 难度', dp.n >= 5 && dp.labels.filter(x => /入门|基础|进阶|熟练|精通/.test(x)).length === 5, JSON.stringify(dp.labels));
     ck('难度面板含 circuit 专属 hint', dp.hint, dp.txt);

@@ -150,6 +150,7 @@
             if (raw.opts) { item.opts = raw.opts.slice(); }
             if (raw.keys) { item.keys = raw.keys.slice(); }
             if (raw.kind) { item.kind = raw.kind; }
+            if (raw.img) { item.img = raw.img; }
             if (item.lv === 1 || item.lv === 2 || item.lv === 3) { byType[type][item.lv].push(item); }
         }
         var fillAll = [];
@@ -162,7 +163,7 @@
                 var fourCandidates = subj === 'code' && parts.length === 4 && parts.indexOf(it[1]) >= 0;
                 var hasDistractors = threeDistractors || fourCandidates;
                 var lv = lvOfTier(tier), meta = it[4] || {};
-                var base = {q: it[0], a: it[1], tag: it[2], exp: meta.exp || '', src: meta.src || ''};
+                var base = {q: it[0], a: it[1], tag: it[2], exp: meta.exp || '', src: meta.src || '', img: meta.img || ''};
                 if (hasDistractors) {
                     add('choice', Object.assign({}, base, {opts: fourCandidates ? parts : [it[1]].concat(parts)}), lv);
                 }
