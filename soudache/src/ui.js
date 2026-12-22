@@ -1,6 +1,6 @@
 import { hudLayout } from './ui-hud.js';
 export { hudLayout };
-import { EXTRACT_TUNING } from './extract.js';
+import { EXTRACT_TUNING, EXTRACT_MOD_LABEL, extractPlanCosts } from './extract.js';
 import {
   notify, attachNotifySink, configureNotify, resetNotify, dismissNotify, clearNotify,
 } from './notify.js';
@@ -146,9 +146,19 @@ export function createUI(root, handlers, opts) {
     conduit: [[32, 30], [48, 62], [70, 34]],
     ridge: [[26, 72], [55, 28], [76, 52]],
     wasteland: [[16, 28], [44, 70], [72, 42]],
+    // C1-01：三张新图各用一套独立图钉布局（不与既有四图重复，避免「复制粘贴占位」）。
+    yard: [[20, 30], [50, 70], [82, 44]],
+    ward: [[30, 22], [58, 50], [82, 78]],
+    grove: [[14, 50], [40, 26], [72, 64]],
   };
   const mapCards = Object.values(MAPS).map((m) => {
     const pois = (POI_NAMES[m.id] || []).slice(0, 3);
+    // C1-01：撤离代价分支在地图卡上可读（近/中/远三个点各自的代价来自 config.MAPS.extractPlan）。
+    // 没有 extractPlan 的旧图保持原卡面（代价由局内出口网络决定，HUD/进图情报照旧）。
+    const costs = extractPlanCosts(m);
+    const costLine = costs.length
+      ? `<span class="map-card-extract">撤离代价 · ${costs.map((c) => `${c.slotLabel} ${c.label}`).join(' / ')}</span>`
+      : '';
     const layout = MAP_PIN_LAYOUT[m.id] || MAP_PIN_LAYOUT.depot;
     const pins = pois.map((p, i) => {
       const left = layout[i] ? layout[i][0] : 40;
@@ -166,6 +176,7 @@ export function createUI(root, handlers, opts) {
       <span class="map-card-tag">${m.tagline}</span>
       <span class="map-card-topo">${pins}</span>
       <span class="map-card-desc">${m.desc}</span>
+      ${costLine}
       <span class="map-card-foot">撤离点 ${MATCH.extractTotal} · 命名区域 ${(POI_NAMES[m.id] || []).length}</span>
       <span class="map-card-trait">${m.vehicles ? '载具' : '无载具'} · 平台 ${m.platformCount || 0} · ${m.cols}×${m.rows}</span>
     </button>`;
@@ -2413,6 +2424,26 @@ export function createUI(root, handlers, opts) {
       statsHost.appendChild(node);
     }
 
+    // C1-02：首领击杀行 —— 只在真的击倒本图首领且立绘解码成功时插入；缺图整行不显示。
+    if (result.bossKill && result.bossKill.portrait) {
+      const img = new Image();
+      img.onload = () => {
+        const row = el('div', 'stat big result-boss-kill');
+        row.dataset.role = 'result-boss-kill';
+        const label = el('span', 'k', '首领击杀');
+        const val = el('span', 'v', result.bossKill.name || '首领');
+        const face = el('img', 'result-boss-portrait');
+        face.src = result.bossKill.portrait;
+        face.width = 96;
+        face.height = 128;
+        face.alt = result.bossKill.name || '首领';
+        row.append(label, val, face);
+        statsHost.appendChild(row);
+      };
+      img.onerror = () => {}; // 缺失时整行不显示
+      img.src = result.bossKill.portrait;
+    }
+
     q('result-loot-title').textContent = result.lootTitle;
     const lootHost = q('result-loot');
     lootHost.innerHTML = '';
@@ -4080,6 +4111,19 @@ export function createUI(root, handlers, opts) {
    * @param {number} dt 帧间隔（秒）
    * @param {boolean} paused 是否暂停
    */
+  // C1-02 首领立绘缓存：按 def.portrait 懒加载；解码失败缓存 null 并静默跳过（不抛错、不留破图框）。
+  const bossPortraitCache = new Map();
+  function bossPortrait(path) {
+    if (!path || typeof Image === 'undefined') return null;
+    if (bossPortraitCache.has(path)) return bossPortraitCache.get(path);
+    const img = new Image();
+    img.onload = () => bossPortraitCache.set(path, img);
+    img.onerror = () => bossPortraitCache.set(path, null);
+    img.src = path;
+    bossPortraitCache.set(path, null); // 未解码完成前不画
+    return null;
+  }
+
   // 首领血条：顶部居中，独立于普通敌人的世界空间血条（P9）。
   function drawBossBar(ctx, world, W, L) {
     const boss = world.boss;
@@ -4093,6 +4137,16 @@ export function createUI(root, handlers, opts) {
     // 横屏/桌面布局都从 L 读真值；touch 横屏没有独立 exfilBar，罗盘底 90 也够放。
     const by = L && L.compass ? L.compass.y + L.compass.h + 48 : 132;
     const bh = 16;
+    // C1-02：血条左侧 32×43 头像（按 boss.def.portrait 映射，无 map.id 硬分支）。
+    const portrait = bossPortrait(boss.def.portrait);
+    if (portrait && portrait.complete && portrait.naturalWidth > 0) {
+      const px = bx - 4 - 32;
+      const py = by - 8;
+      ctx.drawImage(portrait, px, py, 32, 43);
+      ctx.strokeStyle = dfAlpha(DF.line, 0.9);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px, py, 32, 43);
+    }
     ctx.fillStyle = dfAlpha(DF.bg, 0.58);
     ctx.fillRect(bx - 4, by - 4, bw + 8, bh + 12);
     ctx.fillStyle = dfAlpha(DF.text, 0.10);
@@ -4779,6 +4833,10 @@ export function createUI(root, handlers, opts) {
         let sub = '撤离点';
         if (kind === 'paid') sub = `付费撤离 · 手续费 ${money(e.cost || 0)}`;
         else if (kind === 'guarded') sub = '守点撤离 · 有精英守卫';
+        // C1-01：代价分支（限时 / 需携带物资 / 轻装 / 高危读条 / 需拉闸…）必须让玩家站到点位上
+        // 就能读到，不能只靠进图 toast 或地图卡；常规点（none）不加尾巴，旧文案逐字不变。
+        const modLabel = (e.modifier && e.modifier !== 'none') ? (EXTRACT_MOD_LABEL[e.modifier] || '') : '';
+        if (modLabel) sub += ` · ${modLabel}`;
         prompt = { title: '按 E 撤离', sub };
       } else {
         // 多目标堆叠：容器 + 散落物堆合成一张表，滚轮切换高亮，E 确认搜当前项。

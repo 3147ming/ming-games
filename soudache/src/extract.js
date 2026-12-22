@@ -100,6 +100,37 @@ export const EXTRACT_MOD_LABEL = {
   random: '随机出口',
 };
 
+/**
+ * C1-01：配置驱动的撤离代价分支（每张图在 MAPS 里用一行 extractPlan 描述"近/中/远"三个点的代价）。
+ *
+ * 为什么不写 if (map.id === 'xxx')：代价组合是数据，生成侧只按「离出生点由近到远」把
+ * near / mid / far 三个 token 套到三个撤离点上 —— 不抽随机、不进 GOLDEN、未知 token 直接抛错。
+ */
+export const EXTRACT_PLAN_SLOTS = ['near', 'mid', 'far'];
+export const EXTRACT_PLAN_SLOT_LABEL = { near: '近点', mid: '中点', far: '远点' };
+/** 'paid' 不是 modifier，但同样是一种代价（手续费）；地图卡需要它的中文标签。 */
+export const EXTRACT_COST_LABEL = { paid: '付费撤离' };
+
+/**
+ * 把地图定义里的 extractPlan 翻译成 UI 可读的代价列表（地图卡与单测共用同一口径）。
+ * @param {object} def 地图定义（MAPS[id]）或 { extractPlan }
+ * @returns {Array<{slot:string, slotLabel:string, token:string, label:string}>}
+ */
+export function extractPlanCosts(def) {
+  const plan = def && def.extractPlan;
+  if (!plan || typeof plan !== 'object') return [];
+  const out = [];
+  for (const slot of EXTRACT_PLAN_SLOTS) {
+    const token = plan[slot];
+    if (!token) continue;
+    const label = token === 'paid'
+      ? EXTRACT_COST_LABEL.paid
+      : (EXTRACT_MOD_LABEL[token] || EXTRACT_MOD_LABEL.none);
+    out.push({ slot, slotLabel: EXTRACT_PLAN_SLOT_LABEL[slot] || slot, token, label });
+  }
+  return out;
+}
+
 /** 状态文案。 */
 export const EXTRACT_STATUS_LABEL = {
   locked: '未开放',
@@ -192,6 +223,124 @@ export const EXTRACT_LAYOUT = {
 };
 
 /**
+ * C1-01：把一个撤离点重置并按 token 套用代价（plan 路径与单测的唯一写入口）。
+ * token 属于 none / paid / highrisk / conditional / heavy / temp / switch / dropbag / random。
+ * 未知 token 直接抛错（不静默回落成"免费"—— 那会让分支失效且没人发现）。
+ * @param {object} ex 撤离点
+ * @param {string} token 代价 token
+ * @param {object} [opts] { duration }
+ * @returns {object} 同一个 ex
+ */
+export function applyExtractCost(ex, token, opts = {}) {
+  if (!ex) return ex;
+  const duration = Number(opts.duration) > 0 ? Number(opts.duration) : (MATCH.duration || 480);
+  const tk = String(token || 'none');
+  // 先统一清空：配置路径不走哈希池，不能残留 buildExtractPlan 第 2 步写过的旧 modifier。
+  ex.kind = EXTRACT_KIND.FREE;
+  ex.openAt = MATCH.extractFirstOpen;
+  ex.cost = 0;
+  ex.modifier = EXTRACT_MOD.NONE;
+  ex.window = null;
+  ex.require = null;
+  ex.weightCap = 0;
+  ex.highRisk = false;
+  ex.requiresSwitch = false;
+  ex.switchPulledAt = null;
+  ex.requiresDrop = false;
+  ex.capacity = 0;
+  ex.channelTime = null;
+  ex.unlockedEarly = false;
+  switch (tk) {
+    case 'none':
+      ex.kind = EXTRACT_KIND.STANDARD;
+      ex.openAt = 0;
+      break;
+    case 'paid':
+      ex.kind = EXTRACT_KIND.PAID;
+      ex.openAt = Math.max(0, duration - MATCH.extractOpenAt);
+      ex.cost = MATCH.extractFee;
+      break;
+    case 'highrisk':
+      ex.modifier = EXTRACT_MOD.HIGH_RISK;
+      ex.highRisk = true;
+      break;
+    case 'conditional':
+      ex.modifier = EXTRACT_MOD.CONDITIONAL;
+      ex.require = { items: EXTRACT_TUNING.conditionalItems };
+      break;
+    case 'heavy':
+      ex.modifier = EXTRACT_MOD.HEAVY;
+      ex.weightCap = EXTRACT_TUNING.heavyWeightRatio;
+      break;
+    case 'temp': {
+      const from = Math.max(0, MATCH.extractFirstOpen);
+      ex.modifier = EXTRACT_MOD.TEMP;
+      ex.window = { from, to: Math.min(duration, from + EXTRACT_TUNING.tempWindow) };
+      break;
+    }
+    case 'switch':
+      ex.modifier = EXTRACT_MOD.SWITCH;
+      ex.requiresSwitch = true;
+      ex.switchPulledAt = null;
+      break;
+    case 'dropbag':
+      ex.modifier = EXTRACT_MOD.DROP_BAG;
+      ex.requiresDrop = true;
+      break;
+    case 'random':
+      ex.modifier = EXTRACT_MOD.RANDOM;
+      ex.random = true;
+      break;
+    default:
+      throw new Error('未知撤离代价: ' + tk);
+  }
+  return ex;
+}
+
+/**
+ * C1-01 配置路径：按「离出生点由近到远」把 plan.near / plan.mid / plan.far 套到撤离点上。
+ * 不抽随机、不挪点；最远点应在配置里写 'none'（常规硬路），漏写时兜底降级并记 issues。
+ * @param {object} map 地图（读 playerSpawn）
+ * @param {Array<object>} list 撤离点
+ * @param {object} plan { near, mid, far }
+ * @param {number} duration 整局秒数
+ * @returns {{ok:boolean, paid:?object, switchPoint:?object, issues:Array<string>, configured:boolean}}
+ */
+export function applyConfiguredExtractPlan(map, list, plan, duration) {
+  const issues = [];
+  const dur = Number(duration) > 0 ? Number(duration) : (MATCH.duration || 480);
+  const sp = (map && map.playerSpawn) || { x: 0, y: 0 };
+  const dist = (e) => Math.hypot(e.x - sp.x, e.y - sp.y);
+  // 稳定排序：距离相同按原 id，保证同 seed 永远同一映射。
+  const order = list.slice().sort((a, b) => dist(a) - dist(b) || (a.id - b.id));
+  const tokens = EXTRACT_PLAN_SLOTS.map((slot) => (plan && plan[slot] != null ? plan[slot] : 'none'));
+  let anchorFound = false;
+  for (let i = 0; i < order.length; i += 1) {
+    applyExtractCost(order[i], tokens[i], { duration: dur });
+    if (order[i].kind === EXTRACT_KIND.STANDARD) anchorFound = true;
+  }
+  // 兜底：任何配置都必须留一条无附加条件的常规硬路（软锁比文案失准更糟）。
+  if (!anchorFound && order.length) {
+    applyExtractCost(order[order.length - 1], 'none', { duration: dur });
+    issues.push('plan-missing-standard');
+  }
+  const nearest = order[0];
+  if (nearest && nearest.modifier === EXTRACT_MOD.NONE && nearest.kind !== EXTRACT_KIND.PAID) {
+    issues.push('plan-free-nearest');
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      if (Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y) < EXTRACT_LAYOUT.minSeparation) {
+        issues.push('too-close:' + list[i].id + '-' + list[j].id);
+      }
+    }
+  }
+  const paid = list.find((e) => e.kind === EXTRACT_KIND.PAID) || null;
+  const switchPoint = list.find((e) => e.requiresSwitch) || null;
+  return { ok: true, paid, switchPoint, issues, configured: true };
+}
+
+/**
  * M-03：在 generateMap **之后**重排出口角色。不进 GOLDEN 快照，不改几何坐标。
  *
  * 出口角色由「地图事实」决定，而不是随机：
@@ -207,6 +356,10 @@ export const EXTRACT_LAYOUT = {
  * @returns {{ok:boolean, paid:?object, switchPoint:?object, issues:Array<string>}}
  */
 export function applyExtractLayout(map, list, anchor, duration) {
+  // C1-01：配置了 extractPlan 的地图走代价分支路径；未配置的旧图逐位走下面的 M-03 老路。
+  if (map && map.extractPlan && typeof map.extractPlan === 'object') {
+    return applyConfiguredExtractPlan(map, list, map.extractPlan, duration);
+  }
   const issues = [];
   const others = list.filter((e) => e !== anchor);
   if (!others.length) return { ok: false, paid: null, switchPoint: null, issues: ['no-candidate'] };

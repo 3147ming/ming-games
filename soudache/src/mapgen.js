@@ -804,13 +804,40 @@ export function generateMap(seed, mapId, opts = {}) {
   // 抽签决定哪些叶子是"露天广场"（不盖顶、不留围墙）。抽签用独立子流，
   // 不动主 rng 序列：改了 roomSkipChance 也不该让房间尺寸/容器位置跟着漂。
   const plazaRng = rng.fork(0x9e3779b1);
-  for (const leaf of leaves) {
-    const skip = def.roomSkipChance || 0;
-    // 先取随机数再判尺寸：抽签顺序与叶子大小无关，改尺寸阈值不会让整图 rng 漂移。
-    const roll = plazaRng.chance(skip);
+  const skip = def.roomSkipChance || 0;
+  // 先按原顺序把抽签全部摇完（每个叶子恰好一次）：抽签顺序与叶子大小无关。
+  // plazaMin/plazaMax（C1-01，可选配置）只在这批结果上做筛选、不增减 rng 调用次数，
+  // 因此未配置这两个字段的旧图与历史实现逐位一致；新图用它强制"室内图也保留 1~2 个中庭"。
+  const plazaRolls = leaves.map(() => plazaRng.chance(skip));
+  const plazaCandidate = (leaf) => skip > 0 && leaf.w >= 6 && leaf.h >= 5;
+  const plazaSet = new Set();
+  for (let i = 0; i < leaves.length; i += 1) {
     // 小叶子不做广场：屋顶要外扩盖住墙顶（约 1 格），太小的空地会被两侧屋檐挤成天窗，
     // 既不像广场也不像院子，反而把"能看见天空"的面积浪费掉。
-    leaf.plaza = roll && skip > 0 && leaf.w >= 6 && leaf.h >= 5;
+    if (plazaRolls[i] && plazaCandidate(leaves[i])) plazaSet.add(i);
+  }
+  if (def.plazaMin != null || def.plazaMax != null) {
+    // 候选按面积降序、原序升序 —— 纯确定性，不碰 rng。
+    const bySize = leaves
+      .map((leaf, i) => ({ i, area: leaf.w * leaf.h }))
+      .filter(({ i }) => plazaCandidate(leaves[i]))
+      .sort((a, b) => b.area - a.area || a.i - b.i);
+    const max = def.plazaMax == null ? Infinity : Math.max(0, def.plazaMax);
+    const min = def.plazaMin == null ? 0 : Math.max(0, def.plazaMin);
+    if (plazaSet.size > max) {
+      const keep = new Set(bySize.map((x) => x.i).filter((i) => plazaSet.has(i)).slice(0, max));
+      for (const i of [...plazaSet]) if (!keep.has(i)) plazaSet.delete(i);
+    }
+    if (plazaSet.size < min) {
+      for (const { i } of bySize) {
+        if (plazaSet.size >= min) break;
+        plazaSet.add(i);
+      }
+    }
+  }
+  for (let li = 0; li < leaves.length; li += 1) {
+    const leaf = leaves[li];
+    leaf.plaza = plazaSet.has(li);
     leaf.room = leaf.plaza
       ? carvePlaza(grid, cols, rows, leaf)
       : carveRoom(grid, cols, rows, leaf, rng, def.roomFillMin);
@@ -874,6 +901,9 @@ export function generateMap(seed, mapId, opts = {}) {
     name: def.name,
     tagline: def.tagline,
     desc: def.desc,
+    // C1-01：配置驱动的撤离代价分支（near/mid/far 按离出生点由近到远套用，见 extract.js）。
+    // 只在 buildExtractPlan 之后生效，不进 GOLDEN 快照、不消耗 rng。
+    extractPlan: def.extractPlan || null,
     seed: seed >>> 0,
     cols, rows, tile: TILE,
     // 尺寸由 cols/rows 派生：换画面尺寸时不再需要同步改全局常量。

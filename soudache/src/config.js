@@ -215,6 +215,158 @@ export const MAPS = {
     enemyCountMax: MATCH.enemyCountMax,
   },
   /**
+   * C1-01 第四张图：集装箱堆场（室外垂直 + 箱体迷宫）。
+   * 与既有图的差别：分区最大（depth 4 → ~15 个 20×16 格大区）、走廊最宽（3 格，载具可穿行）、
+   * 掩体箱最密（plazaCrateMax 20 / crateAreaDiv 9），但植被为零。箱阵把长枪线切成折线，
+   * 露天货场靠叠箱遮蔽而不是靠距离；不像 depot 那样"一眼望穿"，也不像 ward 那样被墙围死。
+   */
+  yard: {
+    id: 'yard',
+    name: '集装箱堆场',
+    tagline: '箱体迷宫 · 折线视线 · 载具可用',
+    desc: '露天堆场：分区大、通道宽，密集的集装箱把长枪线切成折线；没有植被，地面转移只能贴着箱阵走。堆场大到能开车转移；最近的一号门读条最久，中门要带够货，远端的常规口永远兜底。',
+    cols: MAP_COLS,
+    rows: MAP_ROWS,
+    // --- 房间切分 ---
+    bspDepth: 4, // 大分区：深度 4 只切 15 个左右大区，货场才"大"
+    leafMin: 10, // 叶子最小 10 格：单区净宽 ≥8 格，才摆得下成排集装箱
+    roomFillMin: 0.56, // 比 depot 略稀：留出箱阵之间的折线通道
+    // 堆场要有大片露天货场（~30%）：箱阵在露天/大仓里才像堆场
+    roomSkipChance: 0.3,
+    // 单层仓库占 78%、两层办公/闸口楼占 16%：以单层为主，少量楼撑起垂直层次
+    heightFloors: [0.78, 0.16, 0.06],
+    corridorWidth: 3, // 3 格宽主通道：载具可穿行，地面转移能借通道横向切位
+    loopCorridors: 4, // 大分区只有树状连接，补 4 条环路让箱阵不是死胡同
+    // --- 掩体 / 植被 ---
+    crateCountMin: 2, // 每区至少 2 组箱子：空地太开阔就退化成对枪场
+    crateCountMax: 6, // 大区最多 6 组：再多会把 3 格通道挤死
+    crateAreaDiv: 9, // 每 9 格尝试 1 组箱子（depot 12）：箱体迷宫密度
+    crateWideChance: 0.5, // 一半 2 格宽箱：当半身掩体/转角
+    crateTallChance: 0.9, // 90% 单格纵深：扁长箱列排开，不堵死通道
+    plazaCrateMax: 20, // 露天货场最多 20 组集装箱（16~24 区间）：室外转移有遮蔽但不空旷
+    bushMax: 0, // 堆场全是水泥/沥青：没有植被，隐蔽只靠箱体
+    // --- 物资 ---
+    // 密度推算（三角面预算 350k）：15 个区 × containerMax 2 封顶 ≈ 26~30 个容器；
+    // 按最坏单个写实木箱 6576 面算 ≈ 197k，加上墙体/箱体/地面/角色 ≈ 90k，整图 < 350k。
+    containerAreaDiv: 90, // 与 depot 同口径：大区面积大但 containerMax 2 封顶
+    containerRoomRate: 1, // 每区都有容器：箱区搜刮是核心循环
+    containerMax: 2, // 单区上限 2：15 区封顶 ~30 个，守住三角面预算
+    // --- 撤离 / 出生 ---
+    extractSpread: 760, // 出口间距约 19 格：选哪个门上缴税才是决策
+    spawnMinExtractDist: 640, // 出生点离最近出口 ≥640（16 格）：扛着物资走一段才有风险
+    // --- 立体 / 机动 ---
+    platformCount: 3, // 3 处架高平台（装卸台）：占高地才能越箱压制（2~3 区间）
+    vehicles: true, // 场区够宽，越野车可用
+    // --- 撤离代价分支（按离出生点由近到远）---
+    // 近点=高危读条（读条 ×1.6=4.8s，离出生最近却最容易被打断）；
+    // 中点=需携带 3 件物资（空手不能走）；远点=无代价常规（开局即开的保底硬路）。
+    extractPlan: { near: 'highrisk', mid: 'conditional', far: 'none' },
+    // --- 敌人（沿用既有数量区间，不借新图做难度）---
+    enemyCountMin: MATCH.enemyCountMin,
+    enemyCountMax: MATCH.enemyCountMax,
+  },
+  /**
+   * C1-01 第五张图：旧院区（多层室内 + 中庭）。
+   * 与 conduit 的"管廊 2.0"划清界限：走廊 2 格宽（管廊 1 格）、环路 14 条（管廊 10 条）防死胡同、
+   * 2~3 层楼占 85%（管廊 92% 单层）；并用 plazaMin/plazaMax 强制保留 1~2 个露天中庭。
+   */
+  ward: {
+    id: 'ward',
+    name: '旧院区',
+    tagline: '多层室内 · 中庭天井 · 回廊互通',
+    desc: '老医院院区：七层切分出几十间诊室与病房，多数是两三层小楼；两格宽走廊配 14 条环路，几乎没有死胡同，楼间嵌着 1~2 个露天中庭。物资密集但无载具：最近的门要先拉闸，中段只收轻装，最远常规口保底。',
+    cols: MAP_COLS,
+    rows: MAP_ROWS,
+    // --- 房间切分 ---
+    bspDepth: 7, // 七层切分：60~80 间小诊室/病房，室内纵深最长
+    leafMin: 6, // 叶子最小 6 格：房间 3~7 格宽，刚好一间病房/CQB 遭遇
+    roomFillMin: 0.72, // 小房间填得满（同 conduit）：把空间挤给 2 格回廊
+    roomSkipChance: 0.08, // 露天只留中庭天井：其余全是室内
+    // 室内图也要有透光的内院：中庭配额 1~2（中庭=露天 plaza，配置驱动，不改旧图 rng 抽签次数）
+    plazaMin: 1,
+    plazaMax: 2,
+    // 2~3 层占 85%：多层室内是这张图的名片，不像 depot/ridge 以单层为主
+    heightFloors: [0.15, 0.6, 0.25],
+    corridorWidth: 2, // 2 格宽回廊：双向能错身，但不给载具，仍比 depot 的 3 格窄
+    loopCorridors: 14, // 14 条环路：高密度隔间最怕死胡同，井字回廊才敢往里钻
+    // --- 掩体 / 植被 ---
+    crateCountMin: 1,
+    crateCountMax: 3, // 小房间最多 3 组箱子：打断长视线即可，不堵门
+    crateAreaDiv: 12, // 每 12 格尝试 1 组：密度同 depot
+    crateWideChance: 0.4, // 以立柱为主：窄房间里大箱子容易堵门
+    crateTallChance: 0.5, // 宽窄各半：走廊两侧有不同轮廓可躲
+    plazaCrateMax: 6, // 中庭只摆 6 组，留出穿行视线
+    bushMax: 2, // 荒置庭院杂草：中庭与天井里的贴边隐蔽（室内占比高，实际数量少）
+    // --- 物资 ---
+    // 密度推算（三角面预算 350k）：60~80 间房若沿用 rate 1 会堆到 70~80 个容器（~400k+ 超预算）；
+    // 用 0.55 收敛到 ~40 个（与 depot/conduit 同量级），密度靠房间数量分布而非单房堆箱。
+    containerAreaDiv: 60, // 小隔间 40~70 格 → 约 1 个/间
+    containerRoomRate: 0.55, // 55% 房间有容器：40± 个，守预算
+    containerMax: 2, // 大诊室/中庭最多 2 个
+    // --- 撤离 / 出生 ---
+    extractSpread: 820, // 出口间距保持拉开，院区大、回廊绕
+    spawnMinExtractDist: 700, // 出生点离最近出口 ≥700：满载穿回廊才像"背货"
+    // --- 立体 / 机动 ---
+    platformCount: 2, // 2 处天桥/设备平台：立体只是点缀，主战场在楼层与回廊
+    vehicles: false, // 院内无载具：撤离只能靠腿穿过回廊
+    // --- 撤离代价分支（按离出生点由近到远）---
+    // 近点=需先拉闸（闸刀在出口外约 2.8~7.6 倍半径处，拉闸广播暴露位置）；
+    // 中点=轻装（负重 ≤ 上限 60%，满载不能走）；远点=无代价常规（开局即开的保底硬路）。
+    extractPlan: { near: 'switch', mid: 'heavy', far: 'none' },
+    // --- 敌人（沿用既有数量区间，不借新图做难度）---
+    enemyCountMin: MATCH.enemyCountMin,
+    enemyCountMax: MATCH.enemyCountMax,
+  },
+  /**
+   * C1-01 第六张图：林线农庄（自然遮蔽 + 少掩体）。
+   * 差异化：45% 叶子塌成露天田垄（大量露天），掩体箱最少（crateCountMax 2 / plazaCrateMax 4），
+   * 遮蔽交给 bushMax 16 的成片灌木；撤离点间距与出生点推离都拉到最大，靠"跑得远"制造风险。
+   */
+  grove: {
+    id: 'grove',
+    name: '林线农庄',
+    tagline: '林线遮蔽 · 稀疏掩体 · 撤离分散',
+    desc: '林线农庄：近一半分区塌成露天田垄，室内只是散落的农舍；掩体箱全图最少，隐蔽全靠高草与灌木——远处看得到人，但看不清。最近的出口只在限时窗口开，中段路口只收轻装，最远端常规口永久保底。',
+    cols: MAP_COLS,
+    rows: MAP_ROWS,
+    // --- 房间切分 ---
+    bspDepth: 6, // 六层切分：约 35~45 个分区，半数是露天田块
+    leafMin: 8, // 叶子最小 8 格：露天田垄要够宽，才有"林线"纵深
+    roomFillMin: 0.58, // 农舍稀疏：房间只占叶子 58%
+    roomSkipChance: 0.45, // 近一半叶子是露天（depot 0.3 / ridge 0.36）：田垄与林带
+    // 86% 单层农舍：天际线低，远处看的是灌木线不是楼
+    heightFloors: [0.86, 0.11, 0.03],
+    corridorWidth: 2, // 2 格乡道：不长不窄，田埂间可错身
+    loopCorridors: 5, // 5 条田埂环路：露天多但不能让人被一条沟堵死
+    // --- 掩体 / 植被 ---
+    crateCountMin: 1, // 每区仅 1~2 组掩体箱：少掩体是这张图的性格
+    crateCountMax: 2,
+    crateAreaDiv: 18, // 每 18 格才尝试 1 组（depot 12）：稀疏
+    crateWideChance: 0.55, // 半数宽箱：农具/草垛轮廓
+    crateTallChance: 0.65,
+    plazaCrateMax: 4, // 露天田垄最多 4 组：不能把植被遮蔽换成箱体遮蔽
+    bushMax: 16, // 每区 0~16 丛灌木（12~20 区间）：主遮蔽来源
+    // --- 物资 ---
+    // 密度推算（三角面预算 350k）：35~45 区 × rate 0.7 ≈ 30~40 个容器（~220k 最坏），
+    // 植被 250~370 丛 × 60 面 ≈ 22k，箱体稀疏，整图 < 350k。
+    containerAreaDiv: 110, // 大区面积大，110 才落到 1~2 个/区
+    containerRoomRate: 0.7, // 七成房间有容器：30~40 个，居中
+    containerMax: 2,
+    // --- 撤离 / 出生 ---
+    extractSpread: 980, // 出口间距最大（约 25 格）：农庄大、撤离点更分散
+    spawnMinExtractDist: 1000, // 出生点离最近出口 ≥1000（25 格）：满载要跑最长的一段田埂
+    // --- 立体 / 机动 ---
+    platformCount: 2, // 2 处谷仓高台/粮垛：少量制高点，不抢植被遮蔽的主题
+    vehicles: true, // 乡道可开车：但引擎噪音在空旷田垄里更容易卖位置
+    // --- 撤离代价分支（按离出生点由近到远）---
+    // 近点=限时窗口（T+2:30~4:30 开放，窗口一过永久关闭）；
+    // 中点=轻装（负重 ≤ 上限 60%）；远点=无代价常规（开局即开的保底硬路）。
+    extractPlan: { near: 'temp', mid: 'heavy', far: 'none' },
+    // --- 敌人（沿用既有数量区间，不借新图做难度）---
+    enemyCountMin: MATCH.enemyCountMin,
+    enemyCountMax: MATCH.enemyCountMax,
+  },
+  /**
    * W8 大地图：荒原哨站（400×400m）。
    *
    * 250×250 tile = 500m 见方，对标三角洲级大地图。管线先在 200×200(400m) 上
@@ -425,7 +577,7 @@ export const WEAPONS = {
     rarity: 'common',
     auto: false,
     damage: 22,
-    rpm: 420,
+    rpm: 520, // C1-02 TTK 对齐：chest 5~6 发在 0.35~0.70 档（原 420 使 chest 0.714~0.857 超档）
     magSize: 12,
     reloadTime: 1.7,
     spread: 0.010,
@@ -453,7 +605,7 @@ export const WEAPONS = {
     rarity: 'epic',
     auto: true,
     damage: 25,
-    rpm: 720,
+    rpm: 680, // C1-02 TTK 对齐：chest 4~5 发（原 720 使 chest 0.333 低于下限）
     magSize: 30,
     reloadTime: 2.3,
     spread: 0.013,
@@ -537,8 +689,8 @@ export const WEAPONS = {
     rarity: 'epic',
     auto: false,
     damage: 42,
-    rpm: 360,
-    magSize: 20,
+    rpm: 300, // C1-02 TTK 对齐：sniper 档 0.60~1.10（原 360 使 chest 0.5 低于下限）
+    magSize: 5,
     reloadTime: 2.6,
     spread: 0.006,
     spreadPerShot: 0.010,
@@ -594,8 +746,8 @@ export const WEAPONS = {
     auto: false,
     pellets: 9, // 每发喷出 9 枚弹丸，近距离总伤极高，远距迅速衰减
     damage: 8, // 每枚弹丸伤害（独头弹会乘 ammo.damageMul 大幅抬高）
-    rpm: 75,
-    magSize: 6,
+    rpm: 150, // C1-02 TTK 对齐：shotgun 档 0.40~0.80（原 75 使 chest 1.6 严重超档）
+    magSize: 2,
     reloadTime: 3.2,
     spread: 0.09, // 每弹丸散布极大
     spreadPerShot: 0.0,
@@ -623,7 +775,7 @@ export const WEAPONS = {
     rarity: 'epic',
     auto: false, // 栓动：每发手动上膛，节奏由 rpm 表达
     damage: 62, // 高单发伤害：两枪躯干/一枪爆头，远距压制
-    rpm: 48,
+    rpm: 110, // C1-02 TTK 对齐：sniper 档 0.60~1.10（原 48 使 chest 2.5 严重超档）
     magSize: 5,
     reloadTime: 3.0,
     spread: 0.004, // 极高精度
@@ -1749,6 +1901,131 @@ export const BOSSES = {
       range: 1100, noiseRadius: 1000, ammoItem: 'ammo556',
     },
   },
+  // C1-02：yard 机械首领「吊臂」——锚定塔吊不追人，靠落箱警示圈压制（与既有三条零数值改动）
+  yard: {
+    id: 'boss_yard', // 起点指定：实例 id 与图 id 分开，createBoss 仍按 map.id 查表
+    mapId: 'yard', // 起点指定：与 MAPS.yard 对应
+    name: '吊臂', // 起点指定：HUD 血条随图变化，不能再显示「钢铁壁垒」
+    behavior: 'crane', // 起点指定：actBoss 新分支，只做落箱 / 横扫 / 转向
+    theme: '落箱压制', // 起点指定：HUD 血条主题标签
+    portrait: 'assets/art/bosses/crane.jpg', // 美术侧已产出的 512×683 立绘，加载失败静默隐藏
+    canThrow: false, // 起点指定：机械体不投掷手雷，压制靠落箱而非爆炸物
+    grenadeInterval: 0, // 起点未给；既有字段必须对齐，0 = 永不投掷（canThrow 已关）
+    hp: 3000, // 起点指定：三图最高血量，锚定塔吊的持久战定位
+    armor: 150, // 起点指定：高甲让正面强攻代价大，逼玩家用落箱间隙绕侧
+    armorLevel: 5, // 起点指定：五级甲，与低穿弹种形成明确取舍
+    speed: 62, // 起点指定：机械体移动慢，靠 leash 守塔吊而非追人
+    radius: 22, // 起点指定：塔吊体型最大，碰撞半径相应放大
+    color: '#B4622B', // 起点指定：锈蚀橙，港区机械的识别色
+    visionRange: 440, // 起点指定：中距发现，比 depot 略远但远小于 hunter
+    visionAngle: (110 * Math.PI) / 180, // 起点 110°，按既有三条的弧度表示法写入（数值等价）
+    hearing: 560, // 起点指定：机械传感器听觉中等，不靠听声追人
+    reactionTime: 0.6, // 起点指定：反应偏慢，给玩家警示与规避窗口
+    accuracy: 0.42, // 起点指定：压制精度低，伤害主要来自定时落箱而非枪线
+    fireDelay: [0.9, 1.5], // 起点指定：点射间隔长，留出落箱读条时间
+    burst: [8, 12], // 起点指定：长点射制造持续压制感
+    preferredRange: 260, // 起点指定：保持中距，太近会触发横扫
+    holdsPosition: true, // 起点指定：锚定塔吊，不主动追击
+    leash: 300, // 起点指定：离出生点超过 300 就拉回，守住塔吊区
+    score: 1000, // 起点指定：比旧三条 800 高，机械首领风险更高
+    lootBonus: 5, // 起点指定：比旧三条 4 高，专属掉落更值钱
+    // 起点未给 weapon：既有三条都有且 createWeaponState 必需，按「中距压制机械」补一套
+    weapon: {
+      id: 'boss_crane_mg', name: '塔吊压制机枪', auto: true, // 长点射压制，不是精准狙杀
+      damage: 8, rpm: 420, magSize: 60, reloadTime: 4.2, // 单发低伤 + 大弹匣：伤害重心在落箱
+      spread: 0.022, spreadPerShot: 0.011, spreadMax: 0.15, recoil: 0.030, // 散布随点射张开，逼玩家换位
+      range: 540, noiseRadius: 900, ammoItem: 'ammo556', // 噪声大：开火会惊动整片港区
+    },
+    // 起点新增能力参数：落箱警示 → 定时砸落 → 临时掩体
+    dropInterval: 6, // 起点指定：每 6s 一次落箱，血量 <50% 时 ×0.7 加速
+    dropWarn: 1.2, // 起点指定：1.2s 地面警示圈，玩家有明确规避窗口
+    dropRadius: 90, // 起点指定：警示圈半径 90 逻辑单位，覆盖一个箱阵
+    dropDamage: 34, // 起点指定：圈内玩家吃 34 点，中血量威胁但不秒杀
+    dropCoverS: 4, // 起点指定：落点留 4s 临时掩体视觉，玩家可借机换位
+    slamInterval: 5, // 起点指定：近身横扫每 5s 一次
+    slamRadius: 55, // 起点指定：进 55 才触发横扫，近身惩罚
+    slamKnockback: 180, // 起点指定：击退距离，拉开近身玩家且不夺控制权
+  },
+  // C1-02：ward 人形首领「值夜人」——走廊巡逻 + 听枪声冲刺 + 贴脸抓取
+  ward: {
+    id: 'boss_ward', // 起点指定：实例 id 与图 id 分开
+    mapId: 'ward', // 起点指定：与 MAPS.ward 对应
+    name: '值夜人', // 起点指定：HUD 血条随图变化
+    behavior: 'warden', // 起点指定：actBoss 新分支，巡逻 / 追击 / 抓取
+    theme: '走廊追猎', // 起点指定：HUD 血条主题标签
+    portrait: 'assets/art/bosses/warden.jpg', // 美术侧立绘，加载失败静默隐藏
+    canThrow: true, // 起点指定：保留投掷能力，走廊里可逼玩家离开掩体
+    grenadeInterval: 18, // 起点指定：投掷间隔长于旧三条，避免走廊被雷淹没
+    hp: 2200, // 起点指定：介于 depot 与 conduit 之间，人形追猎的耐久
+    armor: 90, // 起点指定：中等护甲，贴脸风险靠抓取而非硬吃
+    armorLevel: 3, // 起点指定：三级甲，与旧 conduit 同档
+    speed: 96, // 起点指定：常规移速略高于 depot，追击时才提速
+    radius: 16, // 起点指定：标准人形碰撞半径
+    color: '#3E4A56', // 起点指定：值夜人深灰蓝制服色
+    visionRange: 380, // 起点指定：走廊视距短，靠听觉补足
+    visionAngle: (100 * Math.PI) / 180, // 起点 100°，按既有弧度表示法写入
+    hearing: 700, // 起点指定：听觉最灵，枪声是触发追击窗口的核心信号
+    reactionTime: 0.4, // 起点指定：听到枪声后反应快
+    accuracy: 0.5, // 起点指定：中距精度一般，威胁来自贴脸抓取
+    fireDelay: [0.55, 1.05], // 起点指定：短点射，保持走廊压迫
+    burst: [4, 7], // 起点指定：中长点射
+    preferredRange: 120, // 起点指定：偏好近距，利于抓取
+    score: 1000, // 起点指定：高于旧三条
+    lootBonus: 5, // 起点指定：高于旧三条
+    // 起点未给 weapon：按「走廊追猎 · 近距霰弹」补一套
+    weapon: {
+      id: 'boss_warden_sg', name: '值夜人霰弹枪', auto: true, // 近距霰弹，配合抓取的贴脸定位
+      damage: 11, rpm: 300, magSize: 12, reloadTime: 2.4, // 弹匣小、换弹快：鼓励打完就贴脸
+      spread: 0.055, spreadPerShot: 0.022, spreadMax: 0.24, recoil: 0.022, // 大散布限定近距
+      range: 200, noiseRadius: 580, ammoItem: 'ammo9mm', // 射程短但噪声足以触发周围 AI
+    },
+    // 起点新增能力参数：听枪声追击 + 贴脸抓取
+    chaseWindowS: 6, // 起点指定：听到枪声后 6s 提速窗口，过后回到常规巡逻
+    chaseSpeedMul: 1.55, // 起点指定：窗口内 ×1.55，只在听觉触发后生效
+    grabRange: 80, // 起点指定：进 80 才抓取，比 preferredRange 更近
+    grabDamage: 28, // 起点指定：抓取掉血，叠加短暂拉向自己
+    grabCd: 9, // 起点指定：9s CD，避免连续抓取锁死玩家
+  },
+  // C1-02：grove 人形首领「守林人」——林线蹲守 + 远程高伤 + 打两发换位
+  grove: {
+    id: 'boss_grove', // 起点指定：实例 id 与图 id 分开
+    mapId: 'grove', // 起点指定：与 MAPS.grove 对应
+    name: '守林人', // 起点指定：HUD 血条随图变化
+    behavior: 'hunter', // 起点指定：actBoss 新分支，静止开火 / 换位 / 脱战侧翼回归
+    theme: '林线狙杀', // 起点指定：HUD 血条主题标签
+    portrait: 'assets/art/bosses/hunter.jpg', // 美术侧立绘，加载失败静默隐藏
+    canThrow: false, // 起点指定：狙击手不投掷，威胁全在枪线
+    grenadeInterval: 0, // 起点未给；既有字段对齐，0 = 永不投掷
+    hp: 2000, // 起点指定：低于 yard/ward，靠距离与换位而非硬吃伤害
+    armor: 60, // 起点指定：轻甲，远距离交战为主
+    armorLevel: 2, // 起点指定：二级甲，与旧三条拉开
+    speed: 88, // 起点指定：常规移速，换位时短时加速
+    radius: 15, // 起点指定：标准人形碰撞半径
+    color: '#4A5236', // 起点指定：苔绿迷彩，林线伪装色
+    visionRange: 640, // 起点指定：最远视距，林线狙杀的核心
+    visionAngle: (60 * Math.PI) / 180, // 起点 60°，窄视野换取远距，按既有弧度表示法写入
+    hearing: 420, // 起点指定：听觉偏弱，靠视野蹲守
+    reactionTime: 0.5, // 起点指定：开火前留预警窗口
+    accuracy: 0.78, // 起点指定：高命中，远程高伤需要可预警来对冲
+    fireDelay: [1.6, 2.4], // 起点指定：慢速单发，每发都有预警
+    burst: [1, 1], // 起点指定：单发，打完就换位
+    preferredRange: 420, // 起点指定：远高于玩家常用交战距离
+    score: 1000, // 起点指定：高于旧三条
+    lootBonus: 5, // 起点指定：高于旧三条
+    // 起点未给 weapon：按「远距离高伤单发」补一套
+    weapon: {
+      id: 'boss_hunter_rifle', name: '守林人精确步枪', auto: false, // 单发精确射击
+      damage: 48, rpm: 30, magSize: 5, reloadTime: 3.6, // 高伤慢射，3 发致死但换位打断连击
+      spread: 0.002, spreadPerShot: 0.004, spreadMax: 0.01, recoil: 0.08, // 极低散布，预警后枪线可读
+      range: 1100, noiseRadius: 1000, ammoItem: 'ammo556', // 远射程 + 大噪声，开火即暴露自己
+    },
+    // 起点新增能力参数：两发换位 + 近身脱战侧翼回归
+    relocateAfterShots: 2, // 起点指定：每 2 发换位一次，玩家可用节奏预判
+    relocateS: 3, // 起点指定：换位耗时 3s，期间不开火且不可被锁定
+    warnMs: 700, // 起点指定：开火前 700ms 红光预警，公平性窗口
+    disengageDist: 200, // 起点指定：玩家进 200 立刻脱战，近身不是它的强项
+    reentryS: 2, // 起点指定：2s 后从侧翼回归，不是原地复活
+  },
 };
 
 /**
@@ -1899,8 +2176,21 @@ export const ENEMY_SPAWN_WEIGHTS = {
  * 不直接改武器/护甲数值 —— 拍板前改数值会让整局手感与既有平衡测试全变。
  */
 export const TTK_TARGET = {
-  raid: { min: 0.35, max: 0.70 },
+  raid: { min: 0.35, max: 0.70 }, // 基准区间：AR/SMG/手枪/机枪的 chest 基准（历史口径，不删）
   warfare: { min: 0.50, max: 0.95 }, // 大战场跳过（硬约束），仅占位备查
+  // C1-02 数值手感对齐：按 wclass 分层。只锁 chest（3 甲），head/limb 用部位容差带。
+  // 为什么分层：部位倍率 head 1.9× / limb 0.85× 使同枪 shots 跨度达 2.2×，
+  // 而 0.35~0.70 只有 2.0× 宽——全组塞进单区间在数学上无解（多数武器可行 rpm 集合为空）。
+  byClass: {
+    ar: { min: 0.35, max: 0.70 },      // 突击步枪：中 TTK，主力枪械基准
+    smg: { min: 0.35, max: 0.70 },     // 冲锋枪：同档但靠高射速而非单发伤害
+    pistol: { min: 0.35, max: 0.70 },  // 手枪：与主力同档，避免副武器变激光枪
+    lmg: { min: 0.35, max: 0.70 },     // 机枪：靠弹匣持续压制，单发 TTK 同档
+    sniper: { min: 0.60, max: 1.10 },  // 狙击：高单发伤害 + 慢射速，慢节奏是武器个性
+    shotgun: { min: 0.40, max: 0.80 }, // 霰弹：近距离一发定生死，但两次开火间隔要可感知
+  },
+  // head 允许快到基准下限 ×0.5（爆头奖励），limb 允许慢到上限 ×1.4（打腿惩罚）
+  zoneTolerance: { head: 0.5, limb: 1.4 },
 };
 
 export const COMBAT = {
@@ -2436,9 +2726,11 @@ export const VIEW3D = {
   minPixelRatioFallback: 1, // 自适应降级第 3 级：帧率仍不足时把像素比压到 1
 
   // --- 光照与氛围 ---
-  // 0.005/m：0.012 时 60m 外就被雾吃掉（192×144m 的图只剩眼前一团），
+  // 0.0042/m：0.012 时 60m 外就被雾吃掉（192×144m 的图只剩眼前一团），
   // 缩到 0.005 后 100m 仍能辨认轮廓 —— 大地图的"远"必须看得见才成立。
-  fogDensityPerMeter: 0.005,
+  // v2 基调修正：0.005 → 0.0042（去灰去暗，让 100m 外的轮廓与冷/暖色温对比能透出来）；
+  // 每图可用 MAP_LOOK.<id>.fogDensity 覆盖，本值是 DEFAULT_LOOK(wasteland) 的基准。
+  fogDensityPerMeter: 0.0042,
   // #24 暗色光照小幅调优：夜战氛围不变，但暗部不再死黑、可读性更稳。
   // hemi 抬天光填充、ambient 抬阴影底色、dir 维持主光不变量；三值均小幅上调。
   // #P0-2（2026-10-31）夜战可见性：原暗部过黑导致 30m 外敌人/物资难辨。
@@ -2449,9 +2741,12 @@ export const VIEW3D = {
   // 入射光拉平，N·L 失去意义，墙面、箱体、加强筋全变成同一亮度 —— 这才是"塑料玩具感"的根因。
   // 现在 ACES 真正生效（曝光可调），暗部靠曝光而不是靠环境光托，方向性才回得来。
   // 6/4/9 是 A/B 实测定档：广场 mean 0.278、死黑 5%，室内 mean 0.24、死黑 8.8%（夜战该有暗角）。
+  // v2 基调修正（去冷/去死暗）：按旧刻度 17→19 / 26 保持 / 2.1→2.3 的**相对涨落**折算到
+  // W5 现行刻度（hemi 3 / ambient 2.2 / dir 5.2）：ambient ×(19/17)=2.46、hemi 不变、
+  // dir ×(2.3/2.1)=5.70——直接写 19/26/2.3 会推翻 W5 配比（主光 < 填充×0.6，塑料感复活）。
   hemiIntensity: 3,
-  ambientIntensity: 2.2,
-  dirIntensity: 5.2, // 主光：唯一产生明暗与投影的光源，必须压过填充光
+  ambientIntensity: 2.46,
+  dirIntensity: 5.7, // 主光：唯一产生明暗与投影的光源，必须压过填充光
   dirLightOffset: { x: 620, y: 760, z: 420 }, // 平行光相对聚焦点的偏移（单位）
   shadowRadius: 32, // 阴影视锥半径（米）
   shadowNear: 1,
@@ -2482,7 +2777,7 @@ export const VIEW3D = {
   // --- 画面质量（色调映射 / 环境反射 / 气氛） ---
   // ACES 色调映射是"从能看变成能看"的关键一步：没有它，Standard 材质在强光下会直接
   // 过曝成一片死白，整体观感发灰发平。
-  toneMappingExposure: 0.78, // ACES 曝光基准（与 GRADE3D.exposure 同口径，两条渲染路径必须一致）
+  toneMappingExposure: 0.95, // ACES 曝光基准（与 GRADE3D.exposure 同口径，两条渲染路径必须一致；v2 0.78→0.95 提亮中间调）
   envIntensity: 0.85, // 程序化环境贴图强度（给 Standard 材质提供天光反射）
   envMapSize: 128, // 环境贴图（PMREM）分辨率，越大越细腻但生成越慢
   skyTop: '#26344A', // 天空渐变顶部（P0-2 提亮：夜空不再是死黑，env 贴图随之变亮）
@@ -2501,7 +2796,7 @@ export const VIEW3D = {
   // W8 白板感修复：墙与平台台面的顶点色在夜战灯光区偏亮（A/B 实测 mean 0.368，
   // 压到 0.6 后 0.301、观感明显更夜间军事且不死黑）。统一乘这个系数压反照率，
   // 不碰已验证过的地面专享参数与光区。env/metal 与白板无关（A/B 关掉几乎无变化）。
-  wallAlbedoScale: 0.72,
+  wallAlbedoScale: 0.80, // v2：0.72→0.80（墙/平台反照率回抬一档去死暗，仍低于白板阈值）
   metalness: 0.06, // 非金属表面的基础金属度（略微给一点，增加反射层次）
 
   // --- 敌人模型 ---
@@ -2902,6 +3197,9 @@ export const POI_NAMES = {
   conduit: ['PUMP', 'TUNNEL', 'RELAY', 'MAINT', 'VENT', 'SILO', 'JUNCTION', 'CONTROL'],
   ridge: ['RADAR', 'CLIFF', 'RELAY', 'WATCH', 'RIDGE', 'TOWER', 'BUNKER', 'SLOPE'],
   wasteland: ['OUTPOST', 'SILO', 'DEPOT', 'CHECK', 'TOWER', 'BRIDGE', 'QUARRY', 'RELAY'],
+  yard: ['GATE', 'STACK', 'CRANE', 'YARD', 'RAIL', 'SHED', 'OFFICE', 'BERTH'],
+  ward: ['CLINIC', 'WARD', 'COURT', 'SURG', 'PHARM', 'LAB', 'LOBBY', 'MORGUE'],
+  grove: ['FARM', 'ORCHARD', 'BARN', 'LINE', 'CREEK', 'SILO', 'SHED', 'TRACK'],
 };
 
 /**
@@ -3028,12 +3326,12 @@ export const PBR3D = {
  * 曝光 / 对比 / 饱和三值可在暂停面板调，经 `src/grade3d.js` 钳制后写入存档。
  */
 export const GRADE3D = {
-  exposure: 0.78, // ACES 下的夜战基准（1.0 = 中性；>1 偏白天）
+  exposure: 0.95, // v2：0.78→0.95 提亮中间调（夜战基调不变：>1.0 仍会读成阴天，1.0 上限内）；与 VIEW3D.toneMappingExposure 同值
   contrast: POST3D.contrast, // 单一来源：对比的真值仍在 POST3D，这里只是默认读口
-  saturation: 0.88, // <1 = 低饱和；1 = 不改色
-  splitTone: 0.45, // P3-C3 色彩分级强度：暗部推向冷阴影色、亮部推向暖高光色（保亮度只改色相）
-  shadowTint: '#6E93BE', // 冷蓝阴影色（后处理 split-tone 的暗部读口）
-  highlightTint: '#FFD9A6', // 暖琥珀高光色（后处理 split-tone 的亮部读口，呼应 C1 暖白灯）
+  saturation: 0.98, // v2：0.88→0.98（去"太统一/太冷"的低饱和灰膜，仍略低于原色）
+  splitTone: 0.34, // v2：0.45→0.34（削弱全局冷阴影染色，把冷暖对比让位给各图主光与点缀灯）
+  shadowTint: '#8FA0B8', // v2：#6E93BE→#8FA0B8（降蓝饱和，保留冷感但不发紫）
+  highlightTint: '#FFD9A6', // 暖琥珀高光色（后处理 split-tone 的亮部读口，v2 不变）
   ranges: {
     // ACES 上线后曝光才真正生效（旧区间是给"没有色调映射"那条链路定的，
     // 1.10 的下限在 ACES 下等于把整帧乘 1.8，怎么调都是过曝）。
@@ -3085,6 +3383,156 @@ export const LIGHT_ZONES = {
     zoneAmbientMul: 0.92,
     zoneLerp: 3.2, // 指数平滑速率（帧率无关）
   },
+};
+
+
+/**
+ * 每图视觉标签（C1-01 美术基调修正 v2）：七张地图各自的天空 / 雾 / 主光 / 点缀色。
+ *
+ * 为什么是表驱动：用户验收指出「整体色调太冷、太单调、太统一、没有变化、太暗」。
+ * 基调仍是夜战写实（D1=A 不变），只做三件事——提亮中间调、加暖色人工光源做对比、
+ * 每张图给独立的视觉标签。任何地方都不许写 map.id === 'xxx' 来分支配色：
+ * scene3d.applyMapLook(mapId) 只查这张表；未知 id / wasteland 一律回落 DEFAULT_LOOK。
+ *
+ * 字段说明（每图全部必填，值均为「起点值经真浏览器截图实测校准后回写」，见 docs/TONE-BASELINE.md §2）：
+ *   skyTop / skyMid / skyBottom  天空 equirect 三段渐变色（上/中/下），沿用 scene3d 既有 canvas 实现
+ *   fog / fogDensity             指数雾颜色与密度（单位 1/米，与 VIEW3D.fogDensityPerMeter 同口径）
+ *   keyColor / keyIntensity      主平行光颜色与强度（强度已按 W5 现行刻度折算，基准 5.7 ≈ 旧刻度 2.3）
+ *   hemiSky / hemiGround / ambient  半球光天/地反射色与环境光色（强度仍由 VIEW3D 全局值供给）
+ *   accentWarm / accentCool      两处点缀点光：暖主色（人工光源）+ 冷对照色
+ *   accentRadius                 点缀点光作用半径（米，建模时 × metersToUnits）
+ *   accentIntensity              点缀点光强度（与 LIGHT_ZONES.interior.lampIntensity 同口径，decay=0）
+ *   groundTint                   地面材质 albedo 乘色（建图时乘一次；低风险的变化感来源，#FFFFFF=不染色）
+ */
+export const DEFAULT_LOOK = {
+  skyTop: '#26344A', // 旧冷蓝夜空最高处（P0-2 基线）：wasteland 不单列，直接继承
+  skyMid: '#3E5168', // 旧夜空地平线过渡色：与 skyTop 相距一档保持深度
+  skyBottom: '#5A6E82', // 旧地平线亮带：保留夜空到地面的雾接缝
+  fog: '#33465C', // 旧冷蓝雾色（与 PALETTE3D.fog 同源）：DEFAULT_LOOK 不做色相倾向
+  fogDensity: 0.0042, // 全局提亮后的基准密度（= VIEW3D.fogDensityPerMeter）
+  keyColor: '#FFF7ED', // 旧暖白月光（与 PALETTE3D.dirLight 同源）：不偏暖也不偏紫
+  keyIntensity: 5.7, // 与 VIEW3D.dirIntensity 同值：全局主光标定，未知图不另立标准
+  hemiSky: '#A7BBD1', // 旧天光蓝（PALETTE3D.hemiSky）
+  hemiGround: '#475569', // 旧地面反射灰蓝（PALETTE3D.hemiGround）
+  ambient: '#3C4C66', // 旧环境冷色（PALETTE3D.ambient）
+  accentWarm: '#FFC98A', // 默认暖点缀（钠灯琥珀）：给灰蓝大图一点人气与方向感
+  accentCool: '#6E93BE', // 默认冷对照（旧阴影蓝）：与暖灯形成冷暖对位
+  accentRadius: 24, // 24m 半径：够覆盖一个街区又不会把全图洗成同色
+  accentIntensity: 7, // 7 与室内灯 12 同刻度但略低：点缀而非主光，暗部靠它不再死黑
+  groundTint: '#FFFFFF', // 默认不染色：wasteland 地面参数一字不动
+};
+
+export const MAP_LOOK = {
+  // depot 港区钠灯 + 箱体冷蓝：暖主光压冷雾，老库区的"港口作业灯"辨识度
+  depot: {
+    skyTop: '#2A3038', // 港区夜空被钠灯映暖：比纯蓝夜空更灰更亮，去冷第一层
+    skyMid: '#4A4A46', // 工业区雾霾把地平线压成中性灰：冷暖过渡带
+    skyBottom: '#706E62', // 近地钠灯散射：暖灰收口，和下方 #4E4C44 雾色衔接
+    fog: '#4E4C44', // 灰色雾：保留夜战低饱和，让暖灯与冷箱形成对比而不是一片蓝
+    fogDensity: 0.0042, // 与全局提亮后的 0.0042 同档：192m 仍能看清箱阵轮廓
+    keyColor: '#FFC98A', // 钠灯暖主光（琥珀）：全图唯一暖色方向光，切出暖亮/冷暗面
+    keyIntensity: 5.95, // 旧刻度 2.4（比全局 2.3 高 4%）：港口照明比月光更硬一档
+    hemiSky: '#B6C2CE', // 天光偏冷灰蓝：与暖主光对位，保住箱体背光面的冷
+    hemiGround: '#5E5448', // 地面反射带暖棕：箱底/墙脚不再发青
+    ambient: '#4A5570', // 环境光蓝紫压到中灰蓝：去"太冷"同时保留夜色
+    accentWarm: '#FF9E45', // 钠灯橙：POI 附近点上人工暖光，画面出现暖色锚点
+    accentCool: '#2E6C9E', // 港务冷蓝：与暖灯错位摆放做冷暖对照
+    accentRadius: 26, // 26m：覆盖一个集装箱堆区，箱体切面能接到点光
+    accentIntensity: 8, // 8：比默认 7 略高，钠灯压场
+    groundTint: '#C9BFA8', // 微暖灰地面乘色：中和旧地面冷绿，低风险引入暖底
+  },
+  // conduit 锈红铜绿：地下管廊的氧化金属与铜锈，暖锈对冷绿
+  conduit: {
+    skyTop: '#2E2420', // 管廊顶部锈红暗棕：地下工业区的封闭暖顶
+    skyMid: '#4A3A30', // 中层锈暖过渡：比 depot 更红更沉
+    skyBottom: '#6A5446', // 近地暖棕亮带：呼应锈蚀金属反射
+    fog: '#4A3A32', // 锈棕雾：让远处走廊带锈色空气感，与铜绿点缀拉开色相
+    fogDensity: 0.0046, // 地下空间略浓（0.0046）：管廊本就该有粉尘感，但不过遮蔽
+    keyColor: '#FFD2A0', // 钨丝灯暖白主光：比 depot 钠灯淡一点，突出锈红材质
+    keyIntensity: 5.45, // 旧刻度 2.2：略低于全局，暗处交给铜绿点缀灯跳出来
+    hemiSky: '#C0B2A6', // 天光暖灰：管廊没有真天光，取锈壁反射的暖灰
+    hemiGround: '#584838', // 地面反射深棕：锈铁地坪的固有色
+    ambient: '#4C4238', // 环境光暖棕：洗掉旧管廊的冷蓝塑料感
+    accentWarm: '#FF7A3C', // 铜锈橙红：管廊检修灯的颜色，暖主点缀
+    accentCool: '#3FA88F', // 铜绿（青绿偏蓝）：与锈红互为补色，一眼认出"锈红铜绿"
+    accentRadius: 20, // 20m：管廊走廊窄，半径太大两盏灯会互相洗掉
+    accentIntensity: 8, // 8：暗走廊里暖/冷对撞才看得见铜绿
+    groundTint: '#B8A08C', // 暖锈地面乘色：地坪带旧铜/锈水渍感
+  },
+  // ridge 高原冷紫月（唯一冷图，做对照）：冷紫月光 + 远处橙色灯光反差
+  ridge: {
+    skyTop: '#2A2C4E', // 高原夜空冷紫：七图里唯一的紫调天空，做冷暖对照的锚
+    skyMid: '#3E4266', // 紫蓝过渡：地平线仍冷但更亮，避免死黑
+    skyBottom: '#5A5F80', // 紫灰近地亮带：月光晕染，和蓝灰雾衔接
+    fog: '#3E4260', // 冷紫雾：全图唯一的冷紫标签，与其余六图区分
+    fogDensity: 0.0040, // 最稀（0.0040）：高山视野最远，体现"高地立体视野"
+    keyColor: '#E8EBFF', // 冷白月光：唯一冷主光图，色相 232° 对标影子蓝 215°（差 17°≥15°）
+    keyIntensity: 4.96, // 旧刻度 2.0：月光比人工灯弱，保持高原清冷感
+    hemiSky: '#AEB4D6', // 紫蓝天光：让受光面罩一层冷紫而非旧灰蓝
+    hemiGround: '#4E4C60', // 地面反射紫灰：山岩的暗紫固有色
+    ambient: '#444A6A', // 环境光蓝紫：保留冷调但抬高亮度，不再死黑
+    accentWarm: '#FFB05E', // 远处营火橙：冷紫图里唯一的暖锚点，制造距离感
+    accentCool: '#6FC8E8', // 冰蓝冷光：与紫月同调但更亮，勾出平台边缘
+    accentRadius: 28, // 28m：山脊开阔，半径大一点才不至于只剩一个点亮斑
+    accentIntensity: 7, // 7：冷图里暖点不宜过强，避免把冷紫基调洗掉
+    groundTint: '#A9AFC0', // 冷灰紫地面乘色：岩面/平台统一罩冷紫，强化"唯一冷图"
+  },
+  // yard 码头钠灯压倒性暖：堆场强钠灯，暖亮 + 阴影偏青蓝冷对照
+  yard: {
+    skyTop: '#222834', // 码头夜空仍偏深（被强钠灯压住，上部不能太亮）
+    skyMid: '#3A4048', // 中层蓝灰：与暖地面拉开明度层次
+    skyBottom: '#5C5A52', // 近地暖灰：钠灯把地平线染暖
+    fog: '#4A4A46', // 中性暖灰雾：吊机/箱阵上的钠灯散射感
+    fogDensity: 0.0042, // 与 depot 同密度：堆场纵深靠箱阵遮挡而非雾
+    keyColor: '#FFB468', // 钠灯强暖主光：六图里最暖的主光，堆场标签色
+    keyIntensity: 7.9, // 旧刻度 2.6（六图最高）："钠灯压倒性暖"靠主光强度立住
+    hemiSky: '#7FB2CC', // 天光偏冷青蓝：堆场水泥顶/墙面阴影接冷色，与暖地面形成冷暖对照
+    hemiGround: '#3F6A92', // 地面反射冷钢蓝：朝下的顶棚/箱底接冷，和金色地面拉开
+    ambient: '#424A56', // 环境光中性冷灰：去掉暖底一味发棕，把冷阴影托出来
+    accentWarm: '#FF9A3C', // 码头钠灯橙：堆场灯柱，暖主点缀
+    accentCool: '#2C8C9E', // 冷青蓝：与强暖形成"暖压冷"的阴影对照（集装箱背光侧）
+    accentRadius: 30, // 30m：钠灯铺满一个箱阵，暖区做大
+    accentIntensity: 10, // 10（六图最高）：钠灯压倒性暖，需要有分量的点光
+    groundTint: '#F4DAB0', // 暖沙灰地面乘色：提亮并偏暖的水泥地，拉高整图中间调
+  },
+  // ward 病院青绿 + 走廊暖窗：冷青绿院区里透出病房暖灯窗
+  ward: {
+    skyTop: '#1C2C2C', // 院区夜空偏青黑：室内为主，天空只作天井背景
+    skyMid: '#2E4A46', // 青绿过渡：旧院区的消毒水/釉面砖色
+    skyBottom: '#44635A', // 青灰近地亮带：与雾色衔接
+    fog: '#2F5448', // 青绿雾：院区标签色，与青绿功能色体系同向但不抢信息层
+    fogDensity: 0.0044, // 中庭天井略浓（0.0044）：室内回廊要一点空气透视
+    keyColor: '#CDF0D8', // 偏青绿的冷白主光：医院日光灯的冷白，实测推绿把主色相拉离橙
+    keyIntensity: 4.7, // 旧刻度 2.1：室内日光灯稳定但不过曝
+    hemiSky: '#8FD0B0', // 青绿天光：把墙/天花板洗出病院青
+    hemiGround: '#3A5A4A', // 地面反射深灰绿：水磨石地坪
+    ambient: '#2F5A48', // 环境光青灰绿：与雾色同调，消灭旧冷蓝
+    accentWarm: '#FFCB8F', // 走廊暖窗灯：病房里透出的暖黄，唯一暖源
+    accentCool: '#3FD08A', // 青绿（医疗功能色同色相但仅作环境光）：病院标签
+    accentRadius: 28, // 28m：青绿灯铺开回廊，让画面主色相真正落在绿区
+    accentIntensity: 9, // 9：室内暖窗是点缀，不抢日光灯主光
+    groundTint: '#8FB79A', // 青灰绿地面乘色：水磨石/环氧地坪的医院绿
+  },
+  // grove 月光蓝绿 + 农舍暖灯：林线冷绿月光，农舍窗口一点暖橙
+  grove: {
+    skyTop: '#1E2A28', // 林线夜空深蓝绿：七图最暗的顶部，突出萤火/农舍灯
+    skyMid: '#2E4038', // 林冠过渡青绿：树叶反光的夜空
+    skyBottom: '#46564A', // 地平线冷绿亮带：田垄尽头的月光晕
+    fog: '#33463C', // 蓝绿雾：林间水汽的颜色，与 ward 的青绿拉开明度
+    fogDensity: 0.0048, // 最浓（0.0048）：林线该有雾气，同时遮住远处稀疏掩体的空
+    keyColor: '#CFE6D6', // 冷绿月光：透过林冠的月色，色相 138° 对影子蓝 215°（差 77°）
+    keyIntensity: 4.96, // 旧刻度 2.0：林间月光被树冠削弱，最弱档
+    hemiSky: '#AEBFB2', // 冷绿天光：树叶反射的漫射光
+    hemiGround: '#4A5040', // 地面反射深苔绿：泥地与草皮
+    ambient: '#3E4A40', // 环境光深苔绿：把全图底色从蓝扭到绿
+    accentWarm: '#FFB25E', // 农舍暖灯橙：田垄间唯一的暖色人工光
+    accentCool: '#6FA8C8', // 溪水冷蓝：林间水洼/月光的冷点缀
+    accentRadius: 30, // 30m：露天农田开阔，半径大才铺得开
+    accentIntensity: 8, // 8：暖灯要在深绿底上站得住
+    groundTint: '#9E9A7C', // 枯草土黄地面乘色：田垄/枯草的低饱和土黄
+  },
+  // wasteland 不单列：只吃全局提亮，配色走 DEFAULT_LOOK（参数一字不动）
+  wasteland: DEFAULT_LOOK,
 };
 
 

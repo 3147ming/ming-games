@@ -7,7 +7,7 @@
  */
 
 import {
-  GRADE3D, LIGHT_ZONES, VIEW3D, WORLD_W, WORLD_H,
+  GRADE3D, LIGHT_ZONES, VIEW3D, WORLD_W, WORLD_H, MAP_LOOK, DEFAULT_LOOK,
 } from './config.js';
 
 /** 默认调色：只从 config 读，避免这里再抄一遍数字 */
@@ -48,6 +48,52 @@ export function resolveGrade(save) {
     merged.exposure = GRADE3D.exposure;
   }
   return clampGrade(merged);
+}
+
+/**
+ * 地图视觉标签查表（C1-01 v2）：只查 config.MAP_LOOK，未知 / 空 id 回落 DEFAULT_LOOK。
+ * 表驱动唯一入口 —— 渲染层与地面材质都经这里取色，禁止任何地方写 map.id === 'xxx' 分支。
+ * @param {string} mapId 地图 id
+ * @returns {object} 视觉标签（MAP_LOOK 条目或 DEFAULT_LOOK）
+ */
+export function lookForMap(mapId) {
+  if (typeof mapId === 'string' && Object.prototype.hasOwnProperty.call(MAP_LOOK, mapId)) {
+    const look = MAP_LOOK[mapId];
+    if (look && typeof look === 'object') return look;
+  }
+  return DEFAULT_LOOK;
+}
+
+/**
+ * 从本图 POI 里挑点缀光落点：第一个点给暖灯，第二个点取离它最远的（两盏灯要拉开距离才叫对位）；
+ * 只有 1 个 POI 时退化为 1 个落点（调用方据此只建暖灯），0 个 POI 返回空数组。
+ * 纯函数、零 rng —— 同图每次调用落点一致，不进 GOLDEN。
+ * @param {object} map 地图对象（读 map.pois）
+ * @param {number} [cap=2] 最多取几个落点（受设备档钳制，1~2）
+ * @returns {Array<{x:number,y:number,name:string}>} 点缀光落点
+ */
+export function accentSites(map, cap = 2) {
+  const limit = Math.max(0, Math.min(2, Math.floor(Number(cap) || 0)));
+  const pois = map && Array.isArray(map.pois) ? map.pois : [];
+  const valid = [];
+  for (const p of pois) {
+    if (!p) continue;
+    const x = Number(p.x); const y = Number(p.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    valid.push({ x, y, name: typeof p.name === 'string' ? p.name : '' });
+  }
+  if (!limit || !valid.length) return [];
+  const first = valid[0];
+  const out = [first];
+  if (limit >= 2) {
+    let best = null; let bd = -1;
+    for (let i = 1; i < valid.length; i += 1) {
+      const d = Math.hypot(valid[i].x - first.x, valid[i].y - first.y);
+      if (d > bd) { bd = d; best = valid[i]; }
+    }
+    if (best && bd > 0) out.push(best);
+  }
+  return out;
 }
 
 /** '#RRGGBB' → [r,g,b]（0..1）。坏值 / 非字符串回落中性白，保证纯函数可测、不抛异常 */

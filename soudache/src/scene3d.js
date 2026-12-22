@@ -6,8 +6,8 @@
  */
 
 import * as THREE from '../vendor/three.module.js';
-import { VIEW3D, PALETTE3D, GRADE3D, LIGHT_ZONES, WORLD_W, WORLD_H } from './config.js';
-import { clampGrade, defaultGrade, smoothZoneMix } from './grade3d.js';
+import { VIEW3D, PALETTE3D, GRADE3D, LIGHT_ZONES, WORLD_W, WORLD_H, DEFAULT_LOOK } from './config.js';
+import { clampGrade, defaultGrade, smoothZoneMix, lookForMap, accentSites } from './grade3d.js';
 
 /**
  * 检测 WebGL 是否可用。
@@ -93,17 +93,20 @@ export function createScene3D(canvas, device) {
   /**
    * 生成一张竖直渐变的等距柱状投影（equirect）贴图。
    * 既当天空背景，也用来烘环境反射 —— 零外部资源，纯 Canvas 绘制。
+   * palette 缺省取 DEFAULT_LOOK：v2 起天空三段色由 MAP_LOOK 表驱动，这里只换色不换实现。
+   * @param {object} [palette] { skyTop, skyMid, skyBottom }
    * @returns {THREE.CanvasTexture} 天空贴图
    */
-  function makeSkyTexture() {
+  function makeSkyTexture(palette) {
+    const pal = palette || DEFAULT_LOOK;
     const c = document.createElement('canvas');
     c.width = 16;
     c.height = 256;
     const ctx = c.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, 0, c.height);
-    g.addColorStop(0, VIEW3D.skyTop);
-    g.addColorStop(0.55, VIEW3D.skyMid);
-    g.addColorStop(1, VIEW3D.skyBottom);
+    g.addColorStop(0, pal.skyTop || VIEW3D.skyTop);
+    g.addColorStop(0.55, pal.skyMid || VIEW3D.skyMid);
+    g.addColorStop(1, pal.skyBottom || VIEW3D.skyBottom);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, c.width, c.height);
     const tex = new THREE.CanvasTexture(c);
@@ -112,7 +115,7 @@ export function createScene3D(canvas, device) {
     return tex;
   }
 
-  const skyTex = makeSkyTexture();
+  let skyTex = makeSkyTexture(DEFAULT_LOOK);
   scene.background = skyTex;
   // 手机降档：缩短视距 + 加密雾，既保帧率又避免远处被裁出后露出空洞边界
   // （必须在 scene.fog 之前声明：fog 与 camera 都要用它们）
@@ -366,6 +369,88 @@ export function createScene3D(canvas, device) {
     return zoneMix;
   }
 
+  /* ---------------- C1-01 v2 每图视觉标签 ---------------- */
+
+  /** 当前生效的地图视觉标签（只读快照用） */
+  let currentLook = DEFAULT_LOOK;
+  /** 当前点缀点光（scene 里 name = accentWarm / accentCool） */
+  let accentLights = [];
+
+  /** 移除上一局点缀光：换图重建，避免每局各留两盏把材质光循环撑爆 */
+  function clearAccentLights() {
+    for (const l of accentLights) {
+      scene.remove(l);
+      if (l && typeof l.dispose === 'function') l.dispose();
+    }
+    accentLights = [];
+  }
+
+  /**
+   * 套用某张图的视觉标签（C1-01 v2）：只做配置表驱动的一次性设置，不进每帧。
+   * 职责边界（只做这些，不做新后处理 / 体积光 / GI）：
+   *   1) 按 MAP_LOOK 重建天空 equirect 渐变贴图（沿用 makeSkyTexture 的 canvas 实现）；
+   *   2) 写 scene.fog 的 color / density；
+   *   3) 写 hemi / ambient / sun 的 color 与 intensity（hemi/ambient 强度仍取 VIEW3D 全局值）；
+   *   4) 建 accentWarm / accentCool 两盏 PointLight，落点取本图 POI 的两个不同点（不足两点退化为 1 盏）；
+   *   5) 手机 lowQ 档只留 accentWarm（冷光跳过），数量受 LIGHT_ZONES 既有设备钳制约束；
+   *   6) 未知 mapId 经 lookForMap 回落 DEFAULT_LOOK，不抛错。
+   * @param {string} mapId 地图 id（unknown → DEFAULT_LOOK）
+   * @param {object} [map] 地图对象（取 map.pois 放点缀灯；缺省则不放点缀灯）
+   * @returns {object} 生效的视觉标签
+   */
+  function applyMapLook(mapId, map) {
+    const look = lookForMap(mapId);
+    currentLook = look;
+
+    // 1) 天空渐变贴图：先建新图再换引用，旧图 dispose（scene.background 与 dispose 读同一引用）
+    const nextSky = makeSkyTexture(look);
+    const prevSky = scene.background;
+    scene.background = nextSky;
+    skyTex = nextSky;
+    if (prevSky && prevSky !== nextSky && typeof prevSky.dispose === 'function') prevSky.dispose();
+
+    // 2) 雾：密度与 VIEW3D.fogDensityPerMeter 同口径（每米 → 场景单位，lowQ 仍有 1.9× 加密）
+    if (scene.fog) {
+      scene.fog.color.set(look.fog);
+      if ('density' in scene.fog) {
+        scene.fog.density = (Number(look.fogDensity) || VIEW3D.fogDensityPerMeter) * (lowQ ? 1.9 : 1) / VIEW3D.metersToUnits;
+      }
+    }
+
+    // 3) 全局三盏光：颜色来自本图标签，强度维持全局标定（hemi/ambient 由 setZoneMix 每帧按同一基准重写）
+    hemi.color.set(look.hemiSky);
+    hemi.groundColor.set(look.hemiGround);
+    hemi.intensity = VIEW3D.hemiIntensity;
+    ambient.color.set(look.ambient);
+    ambient.intensity = VIEW3D.ambientIntensity;
+    sun.color.set(look.keyColor);
+    sun.intensity = Number.isFinite(Number(look.keyIntensity)) ? Number(look.keyIntensity) : VIEW3D.dirIntensity;
+    zoneMix = 0;
+    if ('toneMappingExposure' in renderer) renderer.toneMappingExposure = grade.exposure;
+
+    // 4) 点缀点光：high=2（暖+冷）/ mid=1（仅暖）/ low=1（仅暖，冷光跳过）
+    clearAccentLights();
+    const deviceCap = LIGHT_ZONES.interior.counts[quality];
+    const cap = lowQ ? 1 : Math.max(1, Math.min(2, Number.isFinite(deviceCap) ? deviceCap : 2));
+    const sites = map ? accentSites(map, cap) : [];
+    const colors = [look.accentWarm, look.accentCool];
+    const names = ['accentWarm', 'accentCool'];
+    const intensity = Number.isFinite(Number(look.accentIntensity)) ? Number(look.accentIntensity) : 7;
+    const radius = (Number(look.accentRadius) || 24) * VIEW3D.metersToUnits;
+    const height = (VIEW3D.wallHeight - 1.0) * VIEW3D.metersToUnits;
+    for (let i = 0; i < sites.length; i += 1) {
+      // lowQ：只保留 warm（i=0），冷光直接跳过；mid 的 cap=1 也自然只剩 warm
+      if (lowQ && i > 0) break;
+      const light = new THREE.PointLight(new THREE.Color(colors[i] || colors[0]), intensity, radius, 0);
+      light.name = names[i] || 'accentWarm';
+      light.castShadow = false;
+      light.position.set(sites[i].x, height, sites[i].y);
+      scene.add(light);
+      accentLights.push(light);
+    }
+    return look;
+  }
+
   function resize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
@@ -389,6 +474,13 @@ export function createScene3D(canvas, device) {
     resize,
     setGrade,
     setZoneMix,
+    applyMapLook,
+    get mapLook() {
+      return currentLook;
+    },
+    get accentLights() {
+      return accentLights.map((l) => ({ name: l.name, intensity: l.intensity, distance: l.distance, x: l.position.x, y: l.position.y, z: l.position.z }));
+    },
     get grade() {
       return { ...grade };
     },
@@ -421,6 +513,7 @@ export function createScene3D(canvas, device) {
       return bufferScale;
     },
     dispose() {
+      clearAccentLights();
       if (dust) {
         dust.geometry.dispose();
         dust.material.dispose();

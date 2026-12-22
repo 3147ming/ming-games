@@ -16,6 +16,8 @@ import { bakeSurface, normalFromHeight, bytesChecksum } from './surfaces.js';
 import { loadGLB, glbLambert, assetUrl } from './assets.js';
 // W7：地面顶点高程读同一份地形真值，避免"渲染起伏"与"逻辑高程"各算一套而漂移。
 import { terrainHeightAt } from './mapgen.js';
+// C1-01 v2：地面乘色查 MAP_LOOK（纯函数，零 THREE），建图时乘一次
+import { lookForMap } from './grade3d.js';
 // 尺寸真值单独成文件（零 three 依赖）：3D 枪模与战前改枪台的 2D 线稿读同一份，避免两表漂移
 import { VM_PARAMS, resolvedBarrel } from './vmparams.js';
 
@@ -870,6 +872,12 @@ export function buildGround(map) {
     bumpMap: detail && !detail.normalMap ? detail.bumpMap : null,
     roughnessMap: detail ? detail.roughnessMap : null,
   });
+  // C1-01 v2：地面材质 albedo 乘本图 groundTint —— 只在建图时乘一次，绝不每帧改材质。
+  // 乘在材质 color（基色 #FFFFFF）上：顶点色斑驳与分缝贴图仍是主变化源，乘色只调色温。
+  const groundLook = lookForMap(map && map.id);
+  if (groundMat && groundMat.color && groundLook && groundLook.groundTint) {
+    groundMat.color.multiply(new THREE.Color(groundLook.groundTint));
+  }
 
   const useChunks = GROUND3D.enabled && (cols * rows) > GROUND3D.chunkThreshold;
   if (!useChunks) {

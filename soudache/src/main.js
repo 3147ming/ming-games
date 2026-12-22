@@ -1047,6 +1047,9 @@ function startRaid(seedInput, opts) {
   world.risk = risk;
   // P20：补货用的基准幸运倍率（风险档），区域层级倍率在触发时再乘上去。
   world.lootLuck = lootLuck;
+  // C1-01 v2：进图时套用本图视觉标签（天空 / 雾 / 主光 / 点缀点光；地面乘色在 buildGround 建图时完成）。
+  // 表驱动，未知图由 lookForMap 回落 DEFAULT_LOOK；WebGL 不可用时 sceneHandle 为 null，跳过。
+  if (sceneHandle && typeof sceneHandle.applyMapLook === 'function') sceneHandle.applyMapLook(map.id, map);
 
   // C2-01：行动模式 —— 与风险档同一原则，只认本次部署显式传入的 id，其次读存档，
   // 未知/缺省由 resolveMode 回退常规撤离。状态由地图几何唯一决定，零 rng 消耗。
@@ -1454,6 +1457,10 @@ function endRaid(reason) {
     emptyText: success ? '这次什么都没带出来。' : '没有可损失的物资。',
     items: success ? broughtOut : lost,
     stats,
+    // C1-02：结算行由击杀真值 + 立绘路径驱动；ui 侧解码失败则不显示该行
+    bossKill: world.boss && world.boss.dead
+      ? { name: world.boss.name, portrait: world.boss.def.portrait }
+      : null,
   });
   world.result = reason;
   // P11：过场层是纯视觉覆盖，结果屏仍在同一帧同步就位（探针读 result DOM 不受影响）。

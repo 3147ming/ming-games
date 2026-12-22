@@ -173,6 +173,20 @@ export class Enemy {
     this.reinforceTimer = def.reinforceInterval || 0; // 距下次呼叫增援的秒数
     this.flankCd = 0; // 距下次重选侧翼突进点的秒数
     this.flankPoint = null; // 当前侧翼突进目标
+    // --- C1-02 三首领专属能力状态（只挂 Enemy 实例，绝不挂 world 做全局状态）---
+    this.dropCd = def.dropInterval || 6; // crane：距下次落箱的秒数
+    this.dropWarn = null; // crane：{x,y,t,decal} 警示圈，纯 VFX 不阻挡
+    this.dropCover = null; // crane：{x,y,t,decal} 落点临时掩体视觉
+    this.slamCd = def.slamInterval || 5; // crane：横扫冷却
+    this.chaseTimer = 0; // warden：听枪声后的追击窗口剩余秒数
+    this.grabCd = def.grabCd || 9; // warden：抓取冷却
+    this.relocating = false; // hunter：换位中（不开火、不可被队友锁定）
+    this.relocateTimer = 0; // hunter：换位剩余秒数
+    this.relocatePoint = null; // hunter：侧翼换位目标
+    this.disengageTimer = 0; // hunter：脱战到侧翼回归的剩余秒数
+    this.shotsSinceRelocate = 0; // hunter：本次换位前已射发数
+    this.warnFired = false; // hunter：本发已出红光预警（边沿）
+    this.hunterCanFire = true; // hunter：换位/脱战期间 false，通用尾部据此跳过 updateFiring
     this.home = null; // 出生点（bulwark 锚定用）
 
     // --- 通用 AI 协作 / 投掷字段（P9：感知协同 + 敌投掷物）---
@@ -301,6 +315,11 @@ export class Enemy {
     if (this.dead) return;
     const dist = Math.hypot(x - this.x, y - this.y);
     if (dist > radius) return;
+    // C1-02 warden：复用既有听觉事件，枪声（半径 ≥400，脚步 150/340 不会触发）开启追击窗口。
+    // 只写实例字段，不改感知 / 状态机：追击的移动决策仍由 actBoss 统一做。
+    if (this.behavior === 'warden' && radius >= 400 && this.def.chaseWindowS) {
+      this.chaseTimer = this.def.chaseWindowS;
+    }
     const cfg = AI.perception;
     const clarity = 1 - dist / Math.max(1, radius);
     // P9 听声辨位精度：误差随距离平方增长，并按兵种听觉半径缩放（耳朵越灵定位越准）。
@@ -1093,6 +1112,27 @@ export class Enemy {
       }
       if (dist > 90) moveTarget = this.flankPoint;
       else this.flankPoint = null; // 已贴脸，直接开火
+    } else if (this.behavior === 'crane') {
+      // 机械：锚定塔吊不追人，定时落箱压制 + 近身横扫击退
+      this.tryDropContainer(dt, world, player, dist);
+      this.trySlam(dt, world, player, dist);
+      if (this.home) {
+        const hd = Math.hypot(this.home.x - this.x, this.home.y - this.y);
+        if (hd > (this.leash || 300)) moveTarget = { x: this.home.x, y: this.home.y };
+      }
+      if (!moveTarget && visible && dist > pref * 1.2) moveTarget = this.lastKnown;
+    } else if (this.behavior === 'warden') {
+      // 人形：听枪声追击窗口内提速；无目标时沿走廊向最近撤离点靠；贴脸抓取
+      const chase = this.updateChase(dt, world, player, dist, visible);
+      moveTarget = chase.target;
+      speed = this.def.speed * chase.speedMul;
+      this.tryGrab(dt, world, player, dist);
+    } else if (this.behavior === 'hunter') {
+      // 人形：远距离静止开火；两发换位；近身脱战侧翼回归
+      const r = this.tryRelocate(dt, world, player, dist, visible, this.weapon.ammo);
+      if (r.target) moveTarget = r.target;
+      speed = this.def.speed * r.speedMul;
+      this.hunterCanFire = r.canFire;
     } else if (this.behavior === 'sniper') {
       // 狙击：抢高地、远距离吊射，近了就撤
       const plats = world.map.platforms || [];
@@ -1123,7 +1163,191 @@ export class Enemy {
       this.wantsMove = false;
     }
     this.separate(dt, world);
-    this.updateFiring(dt, world, player, visible);
+    if (this.behavior === 'hunter') this.hunterWarn(dt, world);
+    if (this.hunterCanFire !== false) this.updateFiring(dt, world, player, visible);
+  }
+
+  /**
+   * C1-02 crane：落箱警示圈 → 到时判伤 → 落点留临时掩体视觉。
+   * 警示圈是纯 VFX（world.decals 的 scorch 贴花 + 粒子），不参与碰撞 / 寻路；
+   * 计时器都挂在 Enemy 实例上，world 只存 VFX 条目本身。
+   * 落点抖动用 world.rng（确定性），禁 Math.random。
+   * @returns {object|null} 本次开出的警示圈（供测试观察）
+   */
+  tryDropContainer(dt, world, player, dist) {
+    const d = this.def;
+    if (!d.dropInterval || this.state !== EnemyState.COMBAT || !this.lastKnown) return null;
+    // 血量 <50% 时落箱间隔 ×0.7（残血狂暴）
+    const interval = d.dropInterval * (this.hp < this.maxHp * 0.5 ? 0.7 : 1);
+    const dropDecal = (x, y, r) => {
+      if (!world.decals || world.decals.length >= 200) return null;
+      const decal = { x, y, r, kind: 'scorch', rot: 0, life: 1, maxLife: 1 };
+      world.decals.push(decal);
+      return decal;
+    };
+    const removeDecal = (decal) => {
+      if (!decal || !world.decals) return;
+      const i = world.decals.indexOf(decal);
+      if (i >= 0) world.decals.splice(i, 1);
+    };
+    if (this.dropWarn) {
+      this.dropWarn.t -= dt;
+      if (this.dropWarn.t > 0) return null;
+      const w = this.dropWarn;
+      removeDecal(w.decal);
+      this.dropWarn = null;
+      if (!player.dead && Math.hypot(player.x - w.x, player.y - w.y) <= d.dropRadius) {
+        applyDamage(world, player, d.dropDamage, this, player.x, player.y, U * 1.0);
+      }
+      if (world.spawnImpact) world.spawnImpact(w.x, w.y, this.rng.float(0, Math.PI * 2), U * 0.6);
+      this.dropCover = { x: w.x, y: w.y, t: d.dropCoverS, decal: dropDecal(w.x, w.y, d.dropRadius * 0.28) };
+      this.dropCd = interval;
+      return w;
+    }
+    if (this.dropCover) {
+      this.dropCover.t -= dt;
+      if (this.dropCover.t <= 0) { removeDecal(this.dropCover.decal); this.dropCover = null; }
+    }
+    this.dropCd -= dt;
+    if (this.dropCd > 0) return null;
+    const jr = d.dropRadius * 0.35;
+    const x = this.lastKnown.x + world.rng.float(-jr, jr);
+    const y = this.lastKnown.y + world.rng.float(-jr, jr);
+    this.dropWarn = { x, y, t: d.dropWarn, decal: dropDecal(x, y, d.dropRadius * 0.5) };
+    if (world.spawnImpact) world.spawnImpact(x, y, this.rng.float(0, Math.PI * 2), U * 0.4);
+    if (world.addDamageNumber) world.addDamageNumber(x, y, '落箱预警', '#FF3B30', U * 1.2);
+    return this.dropWarn;
+  }
+
+  /**
+   * C1-02 crane：玩家进 slamRadius 时按 slamInterval 横扫击退。
+   * 只做物理位移（moveWithCollision），不改玩家输入控制权、不造成伤害。
+   */
+  trySlam(dt, world, player, dist) {
+    const d = this.def;
+    if (!d.slamInterval) return null;
+    this.slamCd = Math.max(0, this.slamCd - dt);
+    if (dist > d.slamRadius || this.slamCd > 0 || player.dead) return null;
+    this.slamCd = d.slamInterval;
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const next = moveWithCollision(world.map, player.x, player.y,
+      (dx / len) * d.slamKnockback, (dy / len) * d.slamKnockback, player.radius);
+    player.x = next.x;
+    player.y = next.y;
+    if (world.spawnImpact) world.spawnImpact(player.x, player.y, Math.atan2(dy, dx), U * 0.8);
+    return { x: next.x, y: next.y };
+  }
+
+  /**
+   * C1-02 warden：听枪声后的追击窗口内提速；无目标时沿走廊向最近撤离点靠。
+   * 直线寻路仍走既有 moveToward（由 actBoss 统一调用）。
+   */
+  updateChase(dt, world, player, dist, visible) {
+    const d = this.def;
+    if (!d.chaseWindowS) return { target: null, speedMul: 1 };
+    this.chaseTimer = Math.max(0, this.chaseTimer - dt);
+    if (this.chaseTimer > 0 && !player.dead) {
+      return {
+        target: visible ? { x: player.x, y: player.y } : this.lastKnown,
+        speedMul: d.chaseSpeedMul || 1,
+      };
+    }
+    // 无目标：既有巡逻路线优先；没有路点就缓慢向最近撤离点靠
+    let target = this.patrolRoute && this.patrolRoute[this.patrolIndex] ? this.patrolRoute[this.patrolIndex] : null;
+    if (!target) {
+      let best = null;
+      let bestD = Infinity;
+      for (const ex of (world.map.extracts || [])) {
+        const dd = Math.hypot(ex.x - this.x, ex.y - this.y);
+        if (dd < bestD) { bestD = dd; best = ex; }
+      }
+      target = best;
+    }
+    return { target, speedMul: 0.55 };
+  }
+
+  /** C1-02 warden：进 grabRange 且 CD 就绪 → 抓取伤害 + 短暂拉向自己（不改玩家控制权）。 */
+  tryGrab(dt, world, player, dist) {
+    const d = this.def;
+    if (!d.grabRange) return false;
+    this.grabCd = Math.max(0, this.grabCd - dt);
+    if (dist > d.grabRange || this.grabCd > 0 || player.dead || this.state !== EnemyState.COMBAT) return false;
+    this.grabCd = d.grabCd;
+    applyDamage(world, player, d.grabDamage, this, player.x, player.y, U * 1.0);
+    const dx = this.x - player.x;
+    const dy = this.y - player.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const pull = Math.min(40, Math.max(0, len - this.radius));
+    if (pull > 0) {
+      const next = moveWithCollision(world.map, player.x, player.y,
+        (dx / len) * pull, (dy / len) * pull, player.radius);
+      player.x = next.x;
+      player.y = next.y;
+    }
+    return true;
+  }
+
+  /**
+   * C1-02 hunter：统计实发弹数 → 每 N 发换位（期间不开火、不可被锁定）；
+   * 玩家进 disengageDist 立刻脱战，reentryS 秒后从侧翼回归。
+   * @returns {{target:object|null, speedMul:number, canFire:boolean}}
+   */
+  tryRelocate(dt, world, player, dist, visible, ammoBefore) {
+    const d = this.def;
+    const fired = Math.max(0, ammoBefore - this.weapon.ammo);
+    if (fired > 0) this.shotsSinceRelocate += fired;
+    const sidePoint = () => {
+      const dx = player.x - this.x;
+      const dy = player.y - this.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const side = world.rng.chance(0.5) ? 1 : -1;
+      return {
+        x: player.x + (-dy / len) * d.preferredRange * 0.6 * side,
+        y: player.y + (dx / len) * d.preferredRange * 0.6 * side,
+      };
+    };
+    if (this.relocateTimer > 0) {
+      this.relocateTimer = Math.max(0, this.relocateTimer - dt);
+      if (this.relocateTimer <= 0) {
+        this.relocating = false;
+        this.shotsSinceRelocate = 0;
+        this.relocatePoint = null;
+      }
+      return { target: this.relocatePoint, speedMul: 1.1, canFire: false };
+    }
+    if (this.disengageTimer > 0) {
+      this.disengageTimer = Math.max(0, this.disengageTimer - dt);
+      if (this.disengageTimer <= 0) { this.relocating = false; this.relocatePoint = null; }
+      return { target: this.relocatePoint, speedMul: 1.1, canFire: false };
+    }
+    if (!player.dead && dist < d.disengageDist) {
+      this.disengageTimer = d.reentryS || 2;
+      this.relocating = true;
+      this.relocatePoint = sidePoint();
+      return { target: this.relocatePoint, speedMul: 1.1, canFire: false };
+    }
+    if (this.shotsSinceRelocate >= d.relocateAfterShots) {
+      this.relocating = true;
+      this.relocateTimer = d.relocateS || 3;
+      this.relocatePoint = sidePoint();
+      return { target: this.relocatePoint, speedMul: 1.1, canFire: false };
+    }
+    return { target: null, speedMul: 1, canFire: true };
+  }
+
+  /** C1-02 hunter：开火前 warnMs 内走既有受击/飘字通道给一次红光预警。 */
+  hunterWarn(dt, world) {
+    const d = this.def;
+    if (!d.warnMs || this.state !== EnemyState.COMBAT) return;
+    const w = d.warnMs / 1000;
+    if (this.fireTimer > 0 && this.fireTimer <= w && !this.warnFired) {
+      this.warnFired = true;
+      this.hurtFlash = Math.max(this.hurtFlash, 0.18);
+      if (world.addDamageNumber) world.addDamageNumber(this.x, this.y, '瞄准', '#FF3B30', U * 2.2);
+    }
+    if (this.fireTimer > w) this.warnFired = false;
   }
 
   /**

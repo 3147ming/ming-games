@@ -123,6 +123,7 @@ export class Ally {
     let bestD = Infinity;
     for (const e of (world.enemies || [])) {
       if (e.dead) continue;
+      if (e.relocating) continue; // C1-02 hunter 换位期间不可被队友锁定
       const d = Math.hypot(e.x - this.x, e.y - this.y);
       if (d > ALLY.visionRange) continue;
       if (!hasLineOfSight(world.map, this.x, this.y, e.x, e.y)) continue;
