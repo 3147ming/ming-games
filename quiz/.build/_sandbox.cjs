@@ -88,7 +88,7 @@ const exportLine = ';globalThis.__exp={POOLS:POOLS,mkFromPool:mkFromPool,validIt
   + 'getHandUsed:function(){return _handUsed;},getToast:function(){var t=document.getElementById("toast");return t&&t.textContent?t.textContent:"";},'
   + 'setToast:function(m){var t=document.getElementById("toast");if(t)t.textContent=m;},'
   + 'setSection:function(k){qaSection=k;},getSection:function(){return qaSection;},'
-  + 'setAutoMode:function(v){autoMode=!!v;},setSelfRank:function(r){selfRank=r;}};';
+  + 'setAutoMode:function(v){autoMode=!!v;},setSelfRank:function(r){selfRank=r;},normAnswer:normAnswer,examLike:examLike};';
 ui = ui.slice(0, iEnd) + exportLine + ui.slice(iEnd);
 /* 追加导出：书架分组 / 存储迁移 / 备份清单（A1 回灌后的新增能力） */
 ui = ui.replace("getSection:function(){return qaSection;}", "getSection:function(){return qaSection;},SUBJECT_GROUPS:SUBJECT_GROUPS,migrateStore:migrateStore,STORE_REG:STORE_REG,BACKUP_KEYS:BACKUP_KEYS,backupKeys:backupKeys,renderShelf:renderShelf,STORE_SCHEMA:STORE_SCHEMA");

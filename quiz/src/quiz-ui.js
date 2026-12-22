@@ -3242,6 +3242,7 @@ function aiJobRun(){
     var dropped=0;
     res.forEach(function(x){
       if(!x||!x.q)return;
+      normAnswer(x);
       if(examLike(x)){if(!seen[x.q]){seen[x.q]=1;cur.got.push(x);}}
       else dropped++;
     });
@@ -3416,6 +3417,18 @@ function examLike(q){
   /* 4.0.1-1：填空/计算/实验不要求四选项，但元信息 + 解析来源两道闸照旧 */
   if(isNonChoiceQ(q))return true;
   return validItem(q);
+}
+/* 答案字母归一化（自带 Key 场景加固）：AI 偶发用「字母答案」（a:"B"）而选项是纯文本，
+   会撞 validItem 的 opts.indexOf(String(a)) 判空；这里把 A-D 映射成 opts[i] 的文本。
+   只在收题/入库两处校验前调用，不改 validItem / examLike 的判定逻辑。 */
+function normAnswer(q){
+  if(!q || !Array.isArray(q.opts) || q.opts.length!==4) return q;
+  var a=String(q.a==null?'':q.a).trim();
+  if(/^[A-Da-d]$/.test(a)){
+    var i=a.toUpperCase().charCodeAt(0)-65;
+    if(q.opts[i]!=null) q.a=String(q.opts[i]);
+  }
+  return q;
 }
 /* ---------- AI 出题 prompt（aiBuild 与「边刷边补」共用同一套要求） ---------- */
 function makeQuizPrompt(name,count,items){
@@ -3605,6 +3618,7 @@ function previewQuestions(name,qs,card,aiOk){
       var final=[],bad=0,filtered=0;
       qs.forEach(function(Q,i){
         if(Q==null||!keep[i])return;
+        normAnswer(Q);
         if(aiOk&&!examLike(Q)){filtered++;return;}
         if(Q.opts&&Q.opts.length){
           var u={};Q.opts.forEach(function(o){u[String(o)]=1;});
