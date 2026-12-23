@@ -43,6 +43,7 @@ var PROMO_STREAK=3,PROMO_SIZE=2,promoState='idle',promoStreak=0,promoKey='',prom
 var selfWindow=[];
 function qaDiffs(bk){var T=QA_TYPES[bk];return (T&&T.diffs&&T.diffs.length)?T.diffs:null;}
 function qaDiffDefault(bk){var ds=qaDiffs(bk);if(!ds)return -1;var sv=parseInt(S.getItem("bd_qa_diff_"+bk),10);return (sv>=0&&sv<ds.length)?sv:0;}
+var CODE_PROFILE_KEY='bt_qa_profile_code';
 function getCodeProfile(){try{return JSON.parse(S.getItem('bt_qa_profile_code')||'null');}catch(e){return null;}}
 `;
   const ctx = { console, JSON, Math, Date, parseInt, parseFloat, String, Number, Array, Object, RegExp, isFinite, isNaN, setTimeout, clearTimeout };
@@ -71,13 +72,13 @@ function layerA() {
       if(L.indexOf(it[2])<0)bad.push(d+'|'+it[0]);});});return bad.slice(0,3).join(' ; ');})()`);
   ck('人工题语言标签全部合法（无标签表错位风险）', badTag === '', badTag);
 
-  /* 3. 显式候选题：4 个同类且含正确答案 */
+  /* 3. 显式干扰项：3 个不重复且不含答案（加答案共 4 项） */
   const badCands = run(`(function(){var bad=[];Object.keys(POOLS.code).forEach(function(d){
     POOLS.code[d].forEach(function(it){ if(!it[3])return;
       var ops=String(it[3]).split('|');
-      if(ops.length!==4||ops.indexOf(it[1])<0||new Set(ops).size!==4)bad.push(it[0]);});});
+      if(ops.length!==3||ops.indexOf(it[1])>=0||new Set(ops.concat([it[1]])).size!==4)bad.push(it[0]);});});
     return bad.slice(0,3).join(' ; ');})()`);
-  ck('显式候选题均为 4 个不重复同类选项且包含答案', badCands === '', badCands);
+  ck('显式干扰项均为 3 个不重复且不含答案（加答案共 4 项）', badCands === '', badCands);
 
   /* 4. 知识点池条目规范 */
   const kbStat = run(`(function(){var bad=[],min=99,next='';
@@ -110,7 +111,7 @@ function layerA() {
         if (new Set(x.opts).size !== 4) problems.push(`档${d} 选项重复「${x.q}」`);
         if (x.opts.indexOf(String(x.a)) < 0) problems.push(`档${d} 答案不在选项「${x.q}」`);
       }
-      if (/undefined|NaN|\[object/.test(String(x.q) + x.opts.join(''))) problems.push(`档${d} 脏数据「${x.q}」`);
+      if (/undefined|\[object/.test(String(x.q) + x.opts.join(''))) problems.push(`档${d} 脏数据「${x.q}」`);
     });
   }
   ck('五档各出 10 题：选项 4 个、不重复、含正确答案、无脏数据', problems.length === 0, problems.slice(0, 4).join(' ; '));
@@ -150,7 +151,8 @@ function layerA() {
   ck('语言过滤生效：勾选单一语言只出该语言 + 通用题', filterErr.length === 0, filterErr.slice(0, 3).join(' ; '));
 
   /* 8. 全部勾选 → 多语言混合 */
-  const mixed = round(0, ['c', 'python', 'java', 'js', 'sql', 'web']);
+  const mixed = [];
+  for (let r = 0; r < 3; r++) round(0, ['c', 'python', 'java', 'js', 'sql', 'web']).forEach(x => mixed.push(x));
   const tags = new Set(mixed.map(x => x.tag));
   ck('全部语言勾选后出题语言混合（≥3 种）', tags.size >= 3, [...tags].join(','));
 

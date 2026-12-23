@@ -11,10 +11,10 @@ const v = P.validate(data);
 ok(v.errs.length === 0, '题库字段/选项/去重/标签校验全通过', v.errs.slice(0, 3).join('; '));
 ok(v.stats.subjects === 15, '15 个分类', String(v.stats.subjects));
 ok(v.stats.questions === 2236, '2236 道题（批次八去 de 重复题后）', String(v.stats.questions));
-ok(v.stats.withDistractors === 2170, '2170 道三干扰项题（含 code 22 去重复项）', String(v.stats.withDistractors));
+ok(v.stats.withDistractors === 2236, '2236 道三干扰项题（全库无定制干扰项归零）', String(v.stats.withDistractors));
 ok(v.stats.withCandidates === 0, '0 道四候选题（code 22 条已去重复答案项）', String(v.stats.withCandidates));
-ok(v.stats.plain === 66, '66 道走随机兜底', String(v.stats.plain));
-ok(v.stats.meta === 2009, '2009 道带解析/来源（电路 375 条补齐 + de 去重 1 条）', String(v.stats.meta));
+ok(v.stats.plain === 0, '0 道走随机兜底（人工同类错误干扰项全覆盖）', String(v.stats.plain));
+ok(v.stats.meta === 2236, '2236 道带解析/来源（批次九全库 noExp 归零）', String(v.stats.meta));
 
 /* code 分类的语言标签必须都在 UI 的 CODE_LANGS 白名单内 */
 const SB = require('./_sandbox.cjs');

@@ -87,7 +87,7 @@ function validate(data) {
         else {
           if (typeof w !== 'string' || !w.trim()) { errs.push(where + ' 干扰项不是字符串'); return; }
           const opts = w.split('|');
-          const uniq = {};
+          const uniq = Object.create(null);
           let dup = false;
           opts.forEach(function (o) { const key = String(o).trim(); if (uniq[key]) dup = true; uniq[key] = 1; });
           if (dup) errs.push(where + ' 选项重复');
