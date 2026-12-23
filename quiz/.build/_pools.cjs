@@ -49,6 +49,8 @@ function assertMatchesCore(coreText) {
 /* 普通分类的 tag 必须等于分类名；code 分类的 tag 是语言标记（白名单由 _probe_pools.cjs
    用沙箱里的 CODE_LANGS 交叉校验，这里只做格式约束，避免构建脚本反向依赖 UI 层）。 */
 const CODE_TAG_RE = /^[a-z]+$/;
+/* 去重键：题干归一化（全角转半角 + 去空白）+ 答案，防止空格或全半角差异绕过查重 */
+function normKey(s) { return String(s == null ? '' : s).normalize('NFKC').replace(/\s+/g, ''); }
 function validate(data) {
   const errs = [];
   const stats = { subjects: 0, questions: 0, withDistractors: 0, withCandidates: 0, plain: 0, meta: 0, byTag: {} };
@@ -77,8 +79,9 @@ function validate(data) {
             /* circuit / de / dm / prob 用中文知识点标签（电路基础、数制与码制、集合论…），与 code 同属自由标签分类 */
           } else if (tag !== k) errs.push(where + ' 标签与分类不一致: ' + tag + ' ≠ ' + k);
         }
-        if (seen[q]) errs.push(where + ' 题干重复: ' + q);
-        seen[q] = 1;
+        const dedupKey = normKey(q) + '\u0001' + normKey(a);
+        if (seen[dedupKey]) errs.push(where + ' 题干重复: ' + q);
+        seen[dedupKey] = 1;
         const w = it[3];
         if (w == null) { stats.plain++; }
         else {
@@ -133,4 +136,4 @@ if (require.main === module) {
   console.log('core 镜像与 data/pools.json 一致；产物将由 JSON 序列化注入');
 }
 
-module.exports = { load, validate, js, fromCore, coreBlock, assertMatchesCore, sync, DATA, CORE };
+module.exports = { load, validate, js, fromCore, coreBlock, assertMatchesCore, sync, normKey, DATA, CORE };
