@@ -59,7 +59,7 @@ const MARK = ['中国历史上第一个王朝是？', '牧野之战中击败商�
     /* ---------- C. 走完 20 题：选项唯一 + 题干不重复 + 答错必带来源 ---------- */
     const qs = [];
     let wrongWithSrc = 0, wrongTotal = 0, optBad = 0;
-    let oldWrong = 0, oldWrongAi = 0;   // 旧 18 题无 meta：按指令备注应走「💡 AI 解析」按钮
+    let oldWrong = 0, oldWrongWithSrc = 0;   // 批次九已补齐旧 18 题 exp/src，答错同样带解析与来源
     for (let i = 0; i < 20; i++) {
       await s.waitFor('!!document.querySelector("#stage .obtn")', 10000);
       const q = await curQ();
@@ -74,9 +74,9 @@ const MARK = ['中国历史上第一个王朝是？', '牧野之战中击败商�
       const fbTxt = await txt('#stage .fb');
       if (/❌/.test(fbTxt)) {
         if (OLD.indexOf(q) >= 0) {
-          /* 指令备注：history 旧题不带 meta，答错显示「💡 AI 解析」按钮属预期 */
+          /* 批次九起旧 18 题也带 exp/src，答错应显示常规解析与来源 */
           oldWrong++;
-          if (/💡 AI 解析/.test(fbTxt)) oldWrongAi++;
+          if (/💡 解析：/.test(fbTxt) && /📚 来源：/.test(fbTxt)) oldWrongWithSrc++;
         } else {
           wrongTotal++;
           if (/💡 解析：/.test(fbTxt) && /📚 来源：/.test(fbTxt)) wrongWithSrc++;
@@ -95,8 +95,8 @@ const MARK = ['中国历史上第一个王朝是？', '牧野之战中击败商�
     ck('扩容后的新题必然出场（≥2 道非旧题）', newCnt >= 2, '新题 ' + newCnt + '/20');
     ck('旧题占比符合 18/150 的比例（≤8/20）', oldHit.length <= 8, '旧题 ' + oldHit.length + '/20：' + oldHit.join(','));
     ck('新增题答错必带解析与来源', wrongTotal > 0 && wrongWithSrc === wrongTotal, wrongWithSrc + '/' + wrongTotal);
-    ck('旧题（18 道无 meta）答错走 AI 解析按钮，与本批指令一致',
-      oldWrong === oldWrongAi, oldWrongAi + '/' + oldWrong);
+    ck('旧题（18 道已补 meta）答错带解析与来源',
+      oldWrong === oldWrongWithSrc, oldWrongWithSrc + '/' + oldWrong);
     const hit = MARK.filter(m => qs.some(q => q.indexOf(m) >= 0));
     console.log('  · 本局命中的标志性新题：' + (hit.length ? hit.join(' / ') : '（无，属随机抽样波动）'));
 
