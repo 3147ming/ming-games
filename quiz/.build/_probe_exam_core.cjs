@@ -32,9 +32,9 @@ function env(subj) { return {pool, examData, course: courses[subj]}; }
     if (subj !== 'code') {
       eq(p.shortfall.length, 0, subj + ' ' + spec + ' 全课无需补题');
     } else {
-      /* 数据事实：code 填空只能取无候选串的题库条目，tier4 全部为四候选选择题，故 lv3=0。
-         按指令的“同题型其他难度借题”规则补满；这里显式锁定该数据缺口，绝不伪造 shortfall=[]。 */
-      eq(p.shortfall.filter(x => x.type === 'fill' && x.lv === 3).length, 1, 'code ' + spec + ' lv3 填空按规则跨难度补题');
+      /* 批次九 code 66 条无定制题补齐人工干扰项后，全库均为选择题+填空题双用，
+         故整库组卷 fill lv3 不再有数据缺口，shortfall 为 0。 */
+      eq(p.shortfall.filter(x => x.type === 'fill' && x.lv === 3).length, 0, 'code ' + spec + ' 填空各档已无数据缺口');
     }
     if (spec === 'std' && subj !== 'code') {
       const byLv = E.gradeObjective(p, {}, {}).byLv;
@@ -103,6 +103,38 @@ textbooks.books.forEach(book => {
   const ids = new Set(courses[book.subj].lessons.map(x => x.id));
   book.chapters.forEach(ch => ch.lessons.forEach(id => ok(ids.has(id), book.title + ' 章节映射存在：' + id)));
 });
+
+/* 批次十 A1/A2：自定义卷型 + 薄弱点定向卷 */
+const splitLv = n => ({1: Math.floor(n / 3) + (n % 3 > 0 ? 1 : 0), 2: Math.floor(n / 3) + (n % 3 > 1 ? 1 : 0), 3: Math.floor(n / 3)});
+function customSpecObj(counts) {
+  const points = {};
+  Object.keys(counts).forEach(t => { points[t] = E.POINT_DEFAULTS[t]; });
+  return {name: '自定义卷', minutes: 40, points, counts};
+}
+const cOnly30 = E.buildPaper(env('dm'), {subj: 'dm', lessons: [], spec: customSpecObj({choice: splitLv(30)})});
+eq(cOnly30.items.length, 30, 'A1 只开选择题 30 道 → 30 题');
+eq(cOnly30.total, 60, 'A1 只开选择题 30 道 → 总分 60');
+eq(cOnly30.shortfall.length, 0, 'A1 选择题 30 道 shortfall 为空');
+const eOnly4 = E.buildPaper(env('de'), {subj: 'de', lessons: [], spec: customSpecObj({essay: splitLv(4)})});
+eq(eOnly4.items.length, 4, 'A1 只开大题 4 道 → 4 题');
+eq(eOnly4.total, 40, 'A1 只开大题 4 道 → 总分 40（std 大题 10 分）');
+const combo = E.buildPaper(env('de'), {subj: 'de', lessons: [], spec: customSpecObj({choice: splitLv(20), fill: splitLv(10), judge: splitLv(10), essay: splitLv(4)})});
+eq(combo.items.length, 44, 'A1 20选+10填+10判+4大题 → 44 题');
+eq(combo.total, 100, 'A1 20选+10填+10判+4大题 → 总分 100');
+let errZero = null;
+try { E.buildPaper(env('de'), {subj: 'de', lessons: [], spec: customSpecObj({})}); } catch (e) { errZero = e.message; }
+eq(errZero, '请至少选择一种题型', 'A1 全 0 题明确报「请至少选择一种题型」');
+let errNoLv = null;
+try { E.buildPaper(env('de'), {subj: 'de', lessons: [], spec: customSpecObj({choice: {1: 0, 2: 0, 3: 0}})}); } catch (e) { errNoLv = e.message; }
+ok(/未设置题量档位/.test(errNoLv || ''), 'A1 points 出现的题型无 counts 档位时报错');
+const tagCand = E.candidates(Object.assign(env('dm'), {lessons: ['c01'], tags: ['图论']}));
+ok(tagCand.allowedTags && tagCand.allowedTags.size === 1 && tagCand.allowedTags.has('图论'), 'A2 tags 优先于 lessons 推导的标签');
+const tagPaper = E.buildPaper(env('dm'), {subj: 'dm', lessons: ['c01'], tags: ['图论']});
+ok(tagPaper.items.length > 0 && tagPaper.items.every(x => x.tag === '图论'), 'A2 定向卷全部来自目标标签「图论」');
+ok(/薄弱点补练 · 图论/.test(tagPaper.title), 'A2 定向卷标题标明标签');
+ok(tagPaper.shortfall.length > 0, 'A2 单标签题量不足时记录 shortfall 而不抛错');
+const noTagPaper = E.buildPaper(env('dm'), {subj: 'dm', lessons: [], tags: ['不存在的标签']});
+eq(noTagPaper.items.length, 0, 'A2 标签不存在时返回空卷而不抛异常');
 
 console.log('\n通过 ' + pass + '/' + total);
 process.exit(pass === total ? 0 : 1);

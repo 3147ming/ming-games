@@ -54,6 +54,16 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     }
     await s.eval("document.getElementById('examBtn').click();1");
     ck('examBtn 点击回考试首页', await s.eval("ExamUI.getState().view==='home' && !!document.querySelector('#exam .ex-home')"));
+    /* 批次十 A1/A2 真实 UI 冒烟 */
+    await s.eval("ExamUI.startExam({subj:'de',lessons:[],spec:{name:'自定义卷',minutes:40,points:{choice:2},counts:{choice:{1:10,2:10,3:10}}}});1");
+    const a1 = JSON.parse(await s.eval("JSON.stringify({n:ExamUI.getState().paper.items.length,total:ExamUI.getState().paper.total,cfg:JSON.parse(localStorage.getItem('bt_qa_exam_cfg')).spec})"));
+    ck('A1 自定义卷 30 题 60 分且对象 spec 已持久化', a1.n === 30 && a1.total === 60 && typeof a1.cfg === 'object', JSON.stringify(a1));
+    await s.eval('ExamUI.goto("setup");1');
+    ck('A1 重进组卷页自定义卷回填', await s.eval("!!document.querySelector('#exam .ex-score-row') && document.body.textContent.indexOf('总分 60 分')>=0"));
+    await s.eval("(function(){ExamUI.getState().paper.items.forEach(function(it){ExamUI.answer(it.idx,'__wrong__');});ExamUI.submit();ExamUI.finish();return 1;})()");
+    ck('A2 有薄弱点时成绩单出现定向补练按钮', await s.eval("Array.from(document.querySelectorAll('#exam button')).some(b=>b.textContent.indexOf('针对薄弱点补练')>=0)"));
+    await s.eval("Array.from(document.querySelectorAll('#exam button')).find(b=>b.textContent.indexOf('针对薄弱点补练')>=0).click();1");
+    ck('A2 点击按钮生成定向卷且题目全属所选标签', await s.eval("(function(){var p=ExamUI.getState().paper;return !!(p.specMeta && p.specMeta.tags.length && p.items.every(function(i){return p.specMeta.tags.indexOf(i.tag)>=0;}));})()"), await s.eval('JSON.stringify({v:ExamUI.getState().view,tag:ExamUI.getState().paper.specMeta&&ExamUI.getState().paper.specMeta.tags,n:ExamUI.getState().paper.items.length})'));
     const errs = s.errors.filter(e => !/favicon|sw\.js|SW /i.test(e));
     ck('全流程无 JS 异常', errs.length === 0, errs.slice(0, 3).join(' | '));
     console.log('\n=== 考试模式 UI 探针：' + pass.length + '/' + (pass.length + fail.length) + ' 项通过 ===');

@@ -60,6 +60,9 @@ const accountUI = fs.readFileSync(path.join(SRC, 'account-ui.js'), 'utf8');
 const examsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'exams.json'), 'utf8'));
 const textbooksData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'textbooks.json'), 'utf8'));
 const EXAM_GLOBAL = 'var EXAM_DATA=' + JSON.stringify(examsData) + ';\nvar EXAM_TEXTBOOKS=' + JSON.stringify(textbooksData) + ';';
+/* 批次十 A3：考前速览卡（一句话结论，不参与计分/SRS） */
+const cardsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'cards.json'), 'utf8'));
+const CARDS_GLOBAL = 'var CARDS_DATA=' + JSON.stringify(cardsData) + ';';
 
 // 全局框架：引擎核心(全局作用域)依赖这些符号，必须在引擎之前定义
 const FRAMEWORK = [
@@ -92,7 +95,7 @@ const IDB = [
 /* 写产物之前先跑语言标签断言：不合规直接阻断，绝不产出会让语言闸漏题的 index.html */
 require('./_guard_tags.cjs');
 
-const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + COURSE_GLOBAL + '\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
+const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + COURSE_GLOBAL + '\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
 const buf = Buffer.from(html, 'utf8');
 const md5 = crypto.createHash('md5').update(buf).digest('hex');
 /* Service Worker 版本号由产物内容自动生成，避免手工递增漏改让用户拿到旧缓存。

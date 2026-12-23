@@ -12,6 +12,29 @@
     var SRS_GAPS_MS = [DAY, 2 * DAY, 4 * DAY, 7 * DAY, 15 * DAY];
     var TYPES = ['choice', 'fill', 'judge', 'essay'];
     var LVS = [1, 2, 3];
+    var TYPE_LABELS = {choice: '选择题', fill: '填空题', judge: '判断题', essay: '大题'};
+    /* 分值口径严格取自 exams.json 的 std 卷：选择2 / 填空1 / 判断1 / 大题10，
+       故 20选+10填+10判+4大题 = 100 分，与标准卷题量、分值完全一致。 */
+    var POINT_DEFAULTS = {choice: 2, fill: 1, judge: 1, essay: 10};
+    var REMEDIAL_COUNTS = {choice: {1: 8, 2: 8, 3: 4}, fill: {1: 2, 2: 2, 3: 1}, judge: {1: 1, 2: 1, 3: 1}};
+    function customSpec(spec) {
+        if (!spec || typeof spec !== 'object' || !spec.points || !spec.counts) { return null; }
+        var points = spec.points, counts = spec.counts, total = 0, n = 0;
+        TYPES.forEach(function (type) {
+            var p = Number(points[type]);
+            if (!isFinite(p) || p <= 0) { return; }
+            var cs = counts[type] || {};
+            var hasLv = LVS.some(function (lv) { return Number(cs[lv]) > 0; });
+            if (!hasLv) { throw new Error('自定义卷型：' + TYPE_LABELS[type] + ' 未设置题量档位'); }
+            LVS.forEach(function (lv) {
+                var cnt = Number(cs[lv] || 0);
+                if (!isFinite(cnt) || cnt < 0) { throw new Error('自定义卷型：' + TYPE_LABELS[type] + ' 题量非法'); }
+                total += cnt * p; n += cnt;
+            });
+        });
+        if (n <= 0 || total <= 0) { throw new Error('请至少选择一种题型'); }
+        return Object.assign({}, spec, {count: n, total: total, minutes: Number(spec.minutes) > 0 ? Number(spec.minutes) : Math.max(10, Math.round(total * 0.9))});
+    }
 
     function lvOfTier(tier) {
         tier = Number(tier);
@@ -132,7 +155,10 @@
         var subjectData = (examData.subjects || {})[subj] || {};
         var lessons = lessonObjects(env, env.lessons || []);
         var allowedTags = null;
-        if ((env.lessons || []).length) {
+        if (Array.isArray(env.tags) && env.tags.length) {
+            /* 薄弱点定向卷：tags 优先于章节推导出的标签 */
+            allowedTags = new Set(env.tags);
+        } else if ((env.lessons || []).length) {
             var tags = tagsOfLessons(subj, lessons).concat(universalTags(subj));
             allowedTags = new Set(tags);
         }
@@ -168,7 +194,9 @@
                     add('choice', Object.assign({}, base, {opts: fourCandidates ? parts : [it[1]].concat(parts)}), lv);
                 }
                 if (subj === 'code') {
-                    if (it[3] == null) { add('fill', base, lv); }
+                    /* 批次九起 code 全库均带 3 个人工干扰项，无 plain 条目；
+                       填空题与选择题共用题干与答案，仅呈现形式不同，故所有条目均可作填空。 */
+                    add('fill', base, lv);
                 } else if (threeDistractors) {
                     var raw = Object.assign({}, base);
                     fillAll.push({raw: raw, lv: lv});
@@ -193,9 +221,18 @@
     function buildPaper(env, cfg) {
         env = env || {}; cfg = cfg || {};
         var subj = cfg.subj || env.subj, examData = env.examData || {};
-        var spec = (examData.specs || {})[cfg.spec];
+        var tagMode = Array.isArray(cfg.tags) && cfg.tags.length > 0;
+        var spec;
+        if (cfg.spec && typeof cfg.spec === 'object') {
+            spec = customSpec(cfg.spec);
+        } else if (cfg.spec) {
+            spec = (examData.specs || {})[cfg.spec];
+        } else if (tagMode) {
+            spec = Object.assign({name: '薄弱点补练 · ' + cfg.tags.join('/'), minutes: 40,
+                points: POINT_DEFAULTS, counts: REMEDIAL_COUNTS});
+        }
         if (!spec) { throw new Error('未知试卷规格：' + cfg.spec); }
-        var scopedEnv = Object.assign({}, env, {subj: subj, lessons: cfg.lessons || [], spec: spec});
+        var scopedEnv = Object.assign({}, env, {subj: subj, lessons: cfg.lessons || [], tags: cfg.tags || [], spec: spec});
         var scoped = candidates(scopedEnv), unrestricted = null;
         var usedQ = {}, shortfall = [], items = [];
         TYPES.forEach(function (type) {
@@ -220,9 +257,9 @@
                     }));
                     picked = picked.concat(borrowed.slice(0, need - picked.length));
                 }
-                if (picked.length < need) {
+                if (!tagMode && picked.length < need) {
                     if (!unrestricted) {
-                        unrestricted = candidates(Object.assign({}, env, {subj: subj, lessons: [], spec: spec}));
+                        unrestricted = candidates(Object.assign({}, env, {subj: subj, lessons: [], tags: [], spec: spec}));
                     }
                     var extra = shuffled(available(unrestricted, null).filter(function (x) {
                         return !picked.some(function (p) { return p.q === x.q; });
@@ -230,7 +267,11 @@
                     picked = picked.concat(extra.slice(0, need - picked.length));
                 }
                 if (picked.length < need) {
-                    throw new Error('题量不足：' + type + ' lv' + lv + ' 需' + need + ' 仅' + picked.length);
+                    if (tagMode) {
+                        shortfall.push({type: type, lv: lv, need: need, got: picked.length, tagOnly: true});
+                    } else {
+                        throw new Error('题量不足：' + type + ' lv' + lv + ' 需' + need + ' 仅' + picked.length);
+                    }
                 }
                 picked.forEach(function (item) {
                     if (usedQ[item.q]) { throw new Error('题面重复：' + item.q); }
@@ -250,9 +291,11 @@
         var total = items.reduce(function (sum, item) { return sum + Number(item.pts || 0); }, 0);
         var now = Date.now();
         return {
-            id: 'ex' + now, subj: subj, spec: cfg.spec,
+            id: 'ex' + now, subj: subj,
+            spec: (cfg.spec && typeof cfg.spec === 'object') ? (spec.name || '自定义卷') : cfg.spec,
             title: subjectName + ' · ' + spec.name, total: total, minutes: spec.minutes,
-            items: items, shortfall: shortfall, createdAt: now
+            items: items, shortfall: shortfall, createdAt: now,
+            specMeta: {name: spec.name, minutes: spec.minutes, points: spec.points, counts: spec.counts, tags: cfg.tags || []}
         };
     }
     function blankBuckets() {
@@ -320,6 +363,7 @@
         normFill: normFill, fillOk: fillOk, normIsbn: normIsbn, isbn13Ok: isbn13Ok,
         nextDue: nextDue, reviewAgain: reviewAgain, parseEssayAI: parseEssayAI,
         fmtClock: fmtClock, uidOf: uidOf, candidates: candidates, buildPaper: buildPaper,
+        customSpec: customSpec, POINT_DEFAULTS: POINT_DEFAULTS, REMEDIAL_COUNTS: REMEDIAL_COUNTS,
         gradeObjective: gradeObjective, summarize: summarize
     };
 });

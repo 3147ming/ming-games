@@ -8,7 +8,9 @@
     var SUBJECTS = {de: '数字电子技术', circuit: '电路与模拟电子', dm: '离散数学', prob: '概率论与数理统计', code: '编程'};
     var TYPE_NAMES = {choice: '选择题', fill: '填空题', judge: '判断题', essay: '大题'};
     var LV_NAMES = {1: '基础', 2: '中档', 3: '难题'};
-    var SECTIONS = ['home', 'setup', 'paper', 'grade', 'result', 'wrong', 'cards', 'review', 'sprint', 'trend', 'scan'];
+    var SECTIONS = ['home', 'setup', 'paper', 'grade', 'result', 'wrong', 'cards', 'review', 'sprint', 'trend', 'scan', 'cram'];
+    var Q_TYPES = ['choice', 'fill', 'judge', 'essay'];
+    var Q_LABELS = {choice: '选择题', fill: '填空题', judge: '判断题', essay: '大题'};
     var KEYS = ['bt_qa_exam_cfg', 'bt_qa_exam_learned', 'bt_qa_exam_hist', 'bt_qa_exam_wrong',
                 'bt_qa_exam_srs', 'bt_qa_exam_sprint', 'bt_qa_exam_cards', 'bt_qa_exam_live'];
     var K = {cfg: KEYS[0], learned: KEYS[1], hist: KEYS[2], wrong: KEYS[3], srs: KEYS[4],
@@ -21,6 +23,9 @@
     var trendFilter = 'all', reviewQueue = null, reviewDone = 0, reviewMessage = '';
     var scanBook = null, scanChapters = {}, scanOcrLessons = [], scanOcrSelected = {}, scanSource = '';
     var mediaStream = null, scanTimer = null, scanStopTimer = null, ocrLoading = false;
+    var customOn = {choice: true, fill: false, judge: false, essay: false};
+    var customQty = {choice: 30, fill: 10, judge: 10, essay: 4};
+    var cramSubj = 'dm', cramTag = '全部', cramFilterInit = false;
 
     function load(key, fallback) {
         try { var v = JSON.parse(S.getItem(key) || 'null'); return v == null ? fallback : v; }
@@ -89,7 +94,7 @@
         examEl.appendChild(rootEl); rootEl.appendChild(header(section));
         ({home: renderHome, setup: renderSetup, paper: renderPaper, grade: renderGrade,
           result: renderResult, wrong: renderWrong, cards: renderCards, review: renderReview,
-          sprint: renderSprint, trend: renderTrend, scan: renderScan})[section]();
+          sprint: renderSprint, trend: renderTrend, scan: renderScan, cram: renderCram})[section]();
     }
     function liveData() { return load(K.live, null); }
     function saveLive(force) {
@@ -107,9 +112,54 @@
     }
     function course(subj) { return (window.COURSE_DATA || {})[subj] || {lessons: []}; }
     function examEnv(subj) { return {pool: window.POOLS || {}, examData: window.EXAM_DATA || {}, course: course(subj)}; }
+    function specIsCustom(spec) { return !!(spec && typeof spec === 'object'); }
+    function splitLevels(n) {
+        n = Math.max(1, Math.min(40, Math.round(Number(n) || 1)));
+        var base = Math.floor(n / 3), rem = n % 3;
+        return {1: base + (rem > 0 ? 1 : 0), 2: base + (rem > 1 ? 1 : 0), 3: base};
+    }
+    function syncCustomFromSpec(spec) {
+        if (!specIsCustom(spec) || !spec.counts) { return; }
+        Q_TYPES.forEach(function (t) {
+            var c = spec.counts[t] || {}, n = Number(c[1] || 0) + Number(c[2] || 0) + Number(c[3] || 0);
+            customOn[t] = n > 0;
+            if (n > 0) { customQty[t] = n; }
+        });
+    }
+    function buildCustomSpec() {
+        var counts = {}, points = {}, total = 0, n = 0;
+        Q_TYPES.forEach(function (t) {
+            if (!customOn[t]) { return; }
+            var q = Math.max(1, Math.min(40, Math.round(Number(customQty[t]) || 1)));
+            counts[t] = splitLevels(q);
+            points[t] = EC.POINT_DEFAULTS[t];
+            total += q * points[t]; n += q;
+        });
+        return {name: '自定义卷', minutes: Math.max(10, Math.round(total * 0.9)), points: points, counts: counts,
+                total: total, count: n};
+    }
+    var CRAM_SUBJECTS = [['dm', '离散数学'], ['circuit', '电路与模拟电子'], ['prob', '概率论与数理统计'], ['de', '数字电子技术']];
+    function quickCards(subj) {
+        var d = window.CARDS_DATA || {};
+        if (subj) { return Array.isArray(d[subj]) ? d[subj] : []; }
+        return CRAM_SUBJECTS.reduce(function (out, x) { return out.concat(Array.isArray(d[x[0]]) ? d[x[0]] : []); }, []);
+    }
+    function tagPoolCount(subj, tag) {
+        var pool = (window.POOLS || {})[subj] || {}, n = 0;
+        Object.keys(pool).forEach(function (lv) {
+            (pool[lv] || []).forEach(function (it) { if (it && it[2] === tag) { n++; } });
+        });
+        var sd = ((window.EXAM_DATA || {}).subjects || {})[subj] || {};
+        ['judge', 'essay'].forEach(function (t) {
+            (sd[t] || []).forEach(function (x) { if (x.tag === tag) { n++; } });
+        });
+        return n;
+    }
     function buildPaper(cfg) { return EC.buildPaper(examEnv(cfg.subj), cfg); }
     function startExam(cfg) {
+        var tags = Array.isArray(cfg && cfg.tags) ? cfg.tags.slice() : null;
         cfg = {subj: cfg.subj || 'de', lessons: (cfg.lessons || []).slice(), spec: cfg.spec || 'std'};
+        if (tags) { cfg.tags = tags; }
         try {
             paper = buildPaper(cfg); save(K.cfg, cfg); setupCfg = cfg;
             answers = {}; essayScores = {}; summary = null; aiSuggestions = {}; curIdx = 1;
@@ -149,7 +199,8 @@
         var wrong = wrongPool(), tasks = todayTasks(), cards = allCards('all');
         var sp = load(K.sprint, null), days = sp ? sprintDays(sp.date) : null;
         var grid = h('div', 'ex-grid');
-        grid.appendChild(tile('📝 标准考试', '按章节组卷 · 标准卷 / 摸底小卷', function () { goto('setup'); }));
+        grid.appendChild(tile('📝 标准考试', '按章节组卷 · 标准卷 / 摸底小卷 / 自定义卷', function () { goto('setup'); }));
+        grid.appendChild(tile('📌 考前速览', '四科 ' + quickCards().length + ' 条一句话结论 · 按知识点筛选', function () { goto('cram'); }));
         grid.appendChild(tile('🔁 错题重练', '错题池 ' + wrong.length + ' 条 · 连对两次出库', function () { goto('wrong'); }));
         grid.appendChild(tile('🧠 背诵卡片', '总卡 ' + cards.length + ' 张 · 今日到期 ' + tasks.cards.length + ' 张', function () { goto('cards'); }));
         grid.appendChild(tile('⏰ 冲刺计划', sp ? ('距考试 ' + (days < 0 ? '已过期' : days + ' 天')) : '未设定', function () { goto('sprint'); }));
@@ -178,6 +229,7 @@
         if (old && old.subj && !setupSource && (!setupCfg || !setupCfg._touched)) {
             setupCfg = {subj: old.subj, lessons: old.lessons || [], spec: old.spec || 'std'};
         }
+        if (specIsCustom(setupCfg.spec)) { syncCustomFromSpec(setupCfg.spec); }
         var card = h('div', 'ex-card'); card.appendChild(txt('h3', '', '组卷设置'));
         if (setupSource) { card.appendChild(txt('div', 'ex-tag', setupSource)); }
         var subjRow = h('div');
@@ -208,15 +260,42 @@
         if (!course(setupCfg.subj).lessons.length) { card.appendChild(txt('div', 'ex-tag', '该科目暂无微课章节，将直接从整本题库按五档难度组卷。')); }
         card.appendChild(chips); rootEl.appendChild(card);
         var specCard = h('div', 'ex-card');
+        specCard.appendChild(txt('h3', '', '试卷规格'));
+        var currentSpec = specIsCustom(setupCfg.spec) ? 'custom' : setupCfg.spec;
         [['std', '标准卷（100 分 · 90 分钟 · 选择20+填空10+判断10+大题4）'],
-         ['mini', '摸底小卷（40 分 · 40 分钟 · 选择10+填空5+判断5+大题1）']].forEach(function (x) {
-            var c = txt('button', 'ex-chip ' + (setupCfg.spec === x[0] ? 'on' : ''), x[1]);
-            c.onclick = function () { setupCfg.spec = x[0]; setupCfg._touched = true; goto('setup'); }; specCard.appendChild(c);
+         ['mini', '摸底小卷（40 分 · 40 分钟 · 选择10+填空5+判断5+大题1）'],
+         ['custom', '📐 自定义卷（自选题型与题量）']].forEach(function (x) {
+            var c = txt('button', 'ex-chip ' + (currentSpec === x[0] ? 'on' : ''), x[1]);
+            c.onclick = function () {
+                setupCfg.spec = x[0] === 'custom' ? buildCustomSpec() : x[0];
+                setupCfg._touched = true; goto('setup');
+            };
+            specCard.appendChild(c);
         });
         specCard.appendChild(txt('div', '', '标准卷：基础 50 分 / 中档 30 分 / 难题 20 分；章节题量不足时自动补题。'));
+        if (currentSpec === 'custom') {
+            var customBox = h('div', 'ex-card');
+            customBox.appendChild(txt('b', '', '自定义卷型（题量 1～40，三档自动均分，余数给低档）'));
+            Q_TYPES.forEach(function (t) {
+                var row = h('div', 'ex-score-row');
+                var toggle = txt('button', 'ex-chip ' + (customOn[t] ? 'on' : ''), (customOn[t] ? '✓ ' : '') + Q_LABELS[t] + '（' + EC.POINT_DEFAULTS[t] + ' 分/题）');
+                toggle.onclick = function () { customOn[t] = !customOn[t]; setupCfg.spec = buildCustomSpec(); setupCfg._touched = true; goto('setup'); };
+                row.appendChild(toggle);
+                if (customOn[t]) {
+                    row.appendChild(btn('−', function () { customQty[t] = Math.max(1, customQty[t] - 1); setupCfg.spec = buildCustomSpec(); setupCfg._touched = true; goto('setup'); }));
+                    row.appendChild(txt('b', '', customQty[t] + ' 题'));
+                    row.appendChild(btn('+', function () { customQty[t] = Math.min(40, customQty[t] + 1); setupCfg.spec = buildCustomSpec(); setupCfg._touched = true; goto('setup'); }));
+                }
+                customBox.appendChild(row);
+            });
+            var cs = buildCustomSpec();
+            customBox.appendChild(txt('div', '', cs.count ? ('总分 ' + cs.total + ' 分 · 预计 ' + cs.minutes + ' 分钟') : '请至少选择一种题型'));
+            specCard.appendChild(customBox);
+        }
         rootEl.appendChild(specCard);
         rootEl.appendChild(btn('📝 开始考试', function () {
             var cfg = {subj: setupCfg.subj, lessons: setupCfg.lessons.slice(), spec: setupCfg.spec};
+            if (specIsCustom(cfg.spec) && !buildCustomSpec().count) { toast('请至少选择一种题型'); return; }
             if (startExam(cfg) && paper.shortfall.length) {
                 var n = paper.shortfall.reduce(function (s, x) { return s + x.need - x.got; }, 0);
                 toast('所选章节题量不足，已自动补充其他章节 ' + n + ' 题');
@@ -429,6 +508,26 @@
             var x = summary.byTag[a], y = summary.byTag[b]; return (x.got / (x.max || 1)) - (y.got / (y.max || 1));
         });
         rootEl.appendChild(scoreTable('知识点得分', summary.byTag, null, tags));
+        if (paper && !paper.fromWrong) {
+            var weak = tags.filter(function (t) { var d = summary.byTag[t]; return d.got / (d.max || 1) < 0.6; });
+            var chosen = weak.slice();
+            var weakCount = chosen.reduce(function (s, t) { return s + tagPoolCount(paper.subj, t); }, 0);
+            if (weak.length && weakCount < 25) {
+                for (var wi = 0; wi < tags.length && chosen.length < weak.length + 3; wi++) {
+                    if (chosen.indexOf(tags[wi]) < 0) { chosen.push(tags[wi]); }
+                }
+            }
+            var usable = chosen.filter(function (t) { return tagPoolCount(paper.subj, t) > 0; });
+            if (weak.length) {
+                rootEl.appendChild(btn('🎯 针对薄弱点补练（' + weak.length + ' 个知识点）', function () {
+                    if (!usable.length) { toast('所选知识点在题库中暂无对应题目，已改为整库卷'); startExam({subj: paper.subj, lessons: [], spec: 'std'}); return; }
+                    startExam({subj: paper.subj, lessons: [], tags: usable});
+                }, 'gold'));
+            } else {
+                rootEl.appendChild(btn('🎯 针对薄弱点补练（0 个知识点）', null, '', true));
+                rootEl.appendChild(txt('div', 'ex-tag', '本次没有明显薄弱点'));
+            }
+        }
         if (summary.wrongIdx && summary.wrongIdx.length) { rootEl.appendChild(txt('div', 'ex-card', '错题题号：' + summary.wrongIdx.join('、'))); }
         rootEl.appendChild(btn('🔁 错题重练', function () { goto('wrong'); }));
         rootEl.appendChild(btn('📈 成绩趋势', function () { goto('trend'); }));
@@ -568,6 +667,37 @@
             } else { reviewMessage = '✅ 今日复习完成，共 0 项'; reviewQueue = null; goto('review'); }
         }, 'gold', !tasks.cards.length && !tasks.wrong.length));
     }
+    function renderCram() {
+        rootEl.appendChild(txt('h2', '', '📌 考前速览'));
+        rootEl.appendChild(txt('div', 'ex-card', '一句话能背下来的结论 · 不参与计分、不写复习排期'));
+        var tabs = h('div');
+        CRAM_SUBJECTS.forEach(function (x) {
+            var c = txt('button', 'ex-chip ' + (cramSubj === x[0] ? 'on' : ''), x[1]);
+            c.onclick = function () { cramSubj = x[0]; cramTag = '全部'; goto('cram'); };
+            tabs.appendChild(c);
+        });
+        rootEl.appendChild(tabs);
+        var list = quickCards(cramSubj);
+        var tags = ['全部'];
+        list.forEach(function (c) { if (c.tag && tags.indexOf(c.tag) < 0) { tags.push(c.tag); } });
+        if (tags.indexOf(cramTag) < 0) { cramTag = '全部'; }
+        var chips = h('div');
+        tags.forEach(function (t) {
+            var c = txt('button', 'ex-chip ' + (cramTag === t ? 'on' : ''), t);
+            c.onclick = function () { cramTag = t; goto('cram'); };
+            chips.appendChild(c);
+        });
+        rootEl.appendChild(chips);
+        var shown = cramTag === '全部' ? list : list.filter(function (c) { return c.tag === cramTag; });
+        rootEl.appendChild(txt('div', 'ex-tag', '共 ' + shown.length + ' 条'));
+        shown.forEach(function (c) {
+            var card = h('div', 'ex-cram-card ex-card');
+            card.appendChild(txt('b', '', c.t));
+            card.appendChild(txt('div', 'ex-q', c.b));
+            card.appendChild(txt('div', 'ex-tag', c.tag + ' · ' + c.src));
+            rootEl.appendChild(card);
+        });
+    }
     function defaultDate() { var d = new Date(Date.now() + 7 * DAY); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
     function sprintDays(date) {
         var target = new Date(date + 'T00:00:00'), today = new Date(); today.setHours(0, 0, 0, 0);
@@ -625,7 +755,7 @@
         rootEl.appendChild(card); rootEl.appendChild(renderRadar(hs));
         var list = h('div', 'ex-card');
         hs.slice(-5).reverse().forEach(function (x) {
-            list.appendChild(txt('div', '', new Date(x.ts).toLocaleDateString() + ' · ' + SUBJECTS[x.subj] + ' · ' + ((EXAM_DATA.specs[x.spec] || {}).name || x.spec) + ' · ' + x.score + '/' + x.total + '（' + x.pct + '%）'));
+            list.appendChild(txt('div', '', new Date(x.ts).toLocaleDateString() + ' · ' + SUBJECTS[x.subj] + ' · ' + ((((window.EXAM_DATA || {}).specs || {})[x.spec] || {}).name || x.spec) + ' · ' + x.score + '/' + x.total + '（' + x.pct + '%）'));
         });
         rootEl.appendChild(list);
     }
@@ -858,6 +988,7 @@
         goto: goto, startExam: startExam, answer: answer, jump: jump, submit: submit,
         setEssayScore: setEssayScore, aiGradeEssay: aiGradeEssay, finish: finish,
         buildPaper: buildPaper, wrongReset: wrongReset, reset: reset, todayTasks: todayTasks,
+        tagPoolCount: tagPoolCount, quickCards: quickCards,
         ocrImage: ocrImage, exportPaper: exportPaper, getState: getState
     };
 })();
