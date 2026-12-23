@@ -169,7 +169,7 @@
             if (!raw || !raw.q || !tagOk(raw.tag)) { return; }
             var item = {
                 type: type, subj: subj, q: String(raw.q), a: raw.a,
-                exp: raw.exp || '', src: raw.src || '', tag: raw.tag || '', lv: Number(lv),
+                exp: raw.exp || '', src: raw.src || '', tag: raw.tag || '', topic: raw.topic || '', lv: Number(lv),
                 pts: spec && spec.points ? spec.points[type] : 0,
                 uid: uidOf(subj, type, raw.q)
             };
@@ -189,7 +189,7 @@
                 var fourCandidates = subj === 'code' && parts.length === 4 && parts.indexOf(it[1]) >= 0;
                 var hasDistractors = threeDistractors || fourCandidates;
                 var lv = lvOfTier(tier), meta = it[4] || {};
-                var base = {q: it[0], a: it[1], tag: it[2], exp: meta.exp || '', src: meta.src || '', img: meta.img || ''};
+                var base = {q: it[0], a: it[1], tag: it[2], topic: meta.topic || '', exp: meta.exp || '', src: meta.src || '', img: meta.img || ''};
                 if (hasDistractors) {
                     add('choice', Object.assign({}, base, {opts: fourCandidates ? parts : [it[1]].concat(parts)}), lv);
                 }
@@ -324,9 +324,12 @@
             }
             addScore(byType[item.type], got, pts);
             addScore(byLv[item.lv] || (byLv[item.lv] = {got: 0, max: 0}), got, pts);
-            var tag = item.tag || '';
-            if (!byTag[tag]) { byTag[tag] = {got: 0, max: 0}; }
-            addScore(byTag[tag], got, pts);
+            /* 批次十一：编程题按章节聚合，无 topic 的旧题回落到 tag，绝不产生空键 */
+            var tag = item.topic || item.tag || '';
+            if (tag) {
+                if (!byTag[tag]) { byTag[tag] = {got: 0, max: 0}; }
+                addScore(byTag[tag], got, pts);
+            }
             if (item.type !== 'essay') { objectiveScore += got; }
             results.push({idx: item.idx, ok: ok});
         });

@@ -10,11 +10,11 @@ const data = P.load();
 const v = P.validate(data);
 ok(v.errs.length === 0, '题库字段/选项/去重/标签校验全通过', v.errs.slice(0, 3).join('; '));
 ok(v.stats.subjects === 15, '15 个分类', String(v.stats.subjects));
-ok(v.stats.questions === 2237, '2237 道题（quiz 小修：circuit 700 + de 260）', String(v.stats.questions));
-ok(v.stats.withDistractors === 2237, '2237 道三干扰项题（全库无定制干扰项归零）', String(v.stats.withDistractors));
+ok(v.stats.questions === 2349, '2349 道题（批次十一 code 88→200，净增 112）', String(v.stats.questions));
+ok(v.stats.withDistractors === 2349, '2349 道三干扰项题（全库无定制干扰项归零）', String(v.stats.withDistractors));
 ok(v.stats.withCandidates === 0, '0 道四候选题（code 22 条已去重复答案项）', String(v.stats.withCandidates));
 ok(v.stats.plain === 0, '0 道走随机兜底（人工同类错误干扰项全覆盖）', String(v.stats.plain));
-ok(v.stats.meta === 2237, '2237 道带解析/来源（全库 noExp 归零）', String(v.stats.meta));
+ok(v.stats.meta === 2349, '2349 道带解析/来源（全库 noExp 归零）', String(v.stats.meta));
 
 /* code 分类的语言标签必须都在 UI 的 CODE_LANGS 白名单内 */
 const SB = require('./_sandbox.cjs');

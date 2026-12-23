@@ -137,7 +137,7 @@ function layerA() {
     for (let r = 0; r < 20; r++) round(d, null).forEach(x => all.push(x.q));
     grow.push(`${d}:${new Set(all).size}`);
   }
-  const manualN = [22, 23, 12, 22, 10];
+  const manualN = [43, 58, 39, 40, 20];
   ck('连刷 20 局的题面总数远超人工题池（生成器生效）',
     grow.every((s, i) => Number(s.split(':')[1]) >= manualN[i] * 2), grow.join(' ') + ' | 人工池 ' + manualN.join('/'));
 

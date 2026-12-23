@@ -323,7 +323,7 @@
         });
         rootEl.appendChild(nav);
         var card = h('div', 'ex-card');
-        card.appendChild(txt('div', '', '第 ' + item.idx + ' 题 · ' + TYPE_NAMES[item.type] + '（' + item.pts + ' 分）· ' + LV_NAMES[item.lv] + ' · ' + item.tag));
+        card.appendChild(txt('div', '', '第 ' + item.idx + ' 题 · ' + TYPE_NAMES[item.type] + '（' + item.pts + ' 分）· ' + LV_NAMES[item.lv] + ' · ' + (item.topic || item.tag)));
         card.appendChild(txt('div', 'ex-q', item.q));
         if (item.img) { var qi = h('img'); qi.src = item.img; qi.alt = '题图'; qi.style.cssText = 'display:block;max-width:100%;margin:6px auto;background:#fff;border-radius:8px;padding:4px'; card.appendChild(qi); }
         if (item.type === 'choice') {
@@ -441,7 +441,7 @@
     }
     function normalizedWrongItem(x, idx) {
         return {idx: idx, type: x.type, subj: x.subj, q: x.q, a: x.a, opts: x.opts || null,
-                exp: x.exp || '', src: x.src || '', tag: x.tag || '', lv: x.lv || 1, pts: x.pts || 1,
+                exp: x.exp || '', src: x.src || '', tag: x.tag || '', topic: x.topic || '', lv: x.lv || 1, pts: x.pts || 1,
                 keys: x.keys || [], kind: x.kind || '', uid: x.uid};
     }
     function finish() {
@@ -507,7 +507,8 @@
         var tags = Object.keys(summary.byTag || {}).sort(function (a, b) {
             var x = summary.byTag[a], y = summary.byTag[b]; return (x.got / (x.max || 1)) - (y.got / (y.max || 1));
         });
-        rootEl.appendChild(scoreTable('知识点得分', summary.byTag, null, tags));
+        rootEl.appendChild(scoreTable('知识点 / 章节得分', summary.byTag, null, tags));
+        if (paper && paper.subj === 'code') { rootEl.appendChild(txt('div', 'ex-tag', '编程科目按章节统计；未标注章节的旧题归入语言标签')); }
         if (paper && !paper.fromWrong) {
             var weak = tags.filter(function (t) { var d = summary.byTag[t]; return d.got / (d.max || 1) < 0.6; });
             var chosen = weak.slice();
@@ -556,7 +557,7 @@
         var filtered = pool.filter(function (x) { return wrongFilter === 'all' || x.subj === wrongFilter; });
         filtered.forEach(function (x) {
             var card = h('div', 'ex-card'); card.appendChild(txt('div', 'ex-q', x.q));
-            card.appendChild(txt('div', '', (SUBJECTS[x.subj] || x.subj) + ' · ' + x.tag + ' · 错过 ' + (x.times || 0) + ' 次')); rootEl.appendChild(card);
+            card.appendChild(txt('div', '', (SUBJECTS[x.subj] || x.subj) + ' · ' + (x.topic || x.tag) + ' · 错过 ' + (x.times || 0) + ' 次')); rootEl.appendChild(card);
         });
         rootEl.appendChild(btn('🔁 生成错题重练卷', function () { startWrong(filtered); }, 'gold', !filtered.length));
         rootEl.appendChild(btn('🗑 清空错题', function () { if (window.confirm('确认清空全部错题？')) { wrongReset(); goto('wrong'); } }));

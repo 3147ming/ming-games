@@ -10,7 +10,7 @@ const normKey = P.normKey;
 let pass = 0, total = 0;
 function ok(c, n, extra) { total++; if (c) pass++; else console.log('  ✗ ' + n + (extra ? ' :: ' + extra : '')); }
 
-/* 1) 全库 noExp：批次九 code 88 条补齐后严格为 0 */
+/* 1) 全库 noExp：批次十一 code 扩至 200 后仍严格为 0 */
 const CODE_REINFORCED = true;
 const noExpBySub = {}, noExpList = [];
 for (const s of Object.keys(data)) {
@@ -58,7 +58,7 @@ for (const s of Object.keys(data)) {
 }
 ok(badOpts === 0, '干扰项含答案计数 = 0', String(badOpts));
 ok(dupOpts === 0, '同题选项重复计数 = 0', String(dupOpts));
-ok(plain === 0, '全库无定制干扰项 = 0（3 干扰项 2237、4 候选 0）', String(plain));
+ok(plain === 0, '全库无定制干扰项 = 0（3 干扰项 2349、4 候选 0）', String(plain));
 
 /* 4) code 22 条去重复项后：mkFromPool 抽 5 题，opts 长度 4、唯一、含答案 */
 const code = SB.E.POOLS.code;
@@ -74,7 +74,7 @@ ok(sampleRes.every(o => o.opts.length === 4 && new Set(o.opts).size === 4 && o.o
   sampleRes.map(o => o.opts.length + '/' + new Set(o.opts).size).join(' '));
 sampleRes.forEach((o, i) => console.log('  抽样' + (i + 1) + ' opts=' + JSON.stringify(o.opts)));
 
-/* 5) code 88 条 exp 质量：40–90 字、含记忆点/易错点、无空话、src 齐备 */
+/* 5) code 全库 200 条 exp 质量：40–90 字、含记忆点/易错点、无空话、src 齐备 */
 const BAN = ['由公式可知', '由此可知', '显然', '同上', '略解'];
 let codeBad = 0, codeTotal = 0;
 for (const k of Object.keys(data.code)) data.code[k].forEach(it => {
@@ -84,7 +84,7 @@ for (const k of Object.keys(data.code)) data.code[k].forEach(it => {
   const n = e ? [...e].length : 0;
   if (n < 40 || n > 90 || !m.src || /[|]/.test(e) || !/记忆点|易错点/.test(e) || BAN.some(b => e.includes(b))) codeBad++;
 });
-ok(codeTotal === 88 && codeBad === 0, 'code 88 条 exp 40–90 字含记忆点/易错点且 src 齐备', codeTotal + '/' + codeBad);
+ok(codeTotal === 200 && codeBad === 0, 'code 全库 200 条 exp 40–90 字含记忆点/易错点且 src 齐备', codeTotal + '/' + codeBad);
 
 console.log('=== 批次八/九数据质量探针：' + pass + '/' + total + ' ===');
 process.exit(pass === total ? 0 : 1);

@@ -136,5 +136,27 @@ ok(tagPaper.shortfall.length > 0, 'A2 单标签题量不足时记录 shortfall �
 const noTagPaper = E.buildPaper(env('dm'), {subj: 'dm', lessons: [], tags: ['不存在的标签']});
 eq(noTagPaper.items.length, 0, 'A2 标签不存在时返回空卷而不抛异常');
 
+/* 批次十一：编程题按章节统计 */
+const codeCand = E.candidates(Object.assign(env('code'), {subj: 'code'}));
+const LVS = [1, 2, 3];
+const codeItems = [].concat(...Object.keys(codeCand.byType).flatMap(t => LVS.map(lv => codeCand.byType[t][lv] || [])));
+ok(codeItems.some(x => x.topic === '第8章 指针'), 'B11 topic 透传：candidates 含「第8章 指针」');
+const codeStd = E.buildPaper(env('code'), {subj: 'code', lessons: [], spec: 'std'});
+const codeSum = E.summarize(codeStd, answersFor(codeStd, true).a, answersFor(codeStd, true).es);
+ok(Object.keys(codeSum.byTag).some(k => /^第\d+章/.test(k)), 'B11 byTag 用章节名聚合（code std 卷）');
+ok(codeStd.items.filter(x => x.tag === 'c' && /^王敬华3版/.test(x.src)).every(x => !!x.topic),
+  'B11 code std 卷中题库 C 题均带章节 topic（不再全归「c」）');
+const fallbackPaper = {items: [
+  {idx: 1, type: 'judge', a: true, lv: 1, tag: 'js', topic: '', pts: 1},
+  {idx: 2, type: 'judge', a: true, lv: 1, tag: 'python', topic: 'Python 语言核心', pts: 1}
+]};
+const fbSum = E.gradeObjective(fallbackPaper, {1: true, 2: true}, {});
+ok(fbSum.byTag.js && fbSum.byTag.js.max === 1 && fbSum.byTag['Python 语言核心'].max === 1,
+  'B11 无 topic 的旧题回落到 tag，有 topic 的按章节聚合');
+ok(!Object.keys(fbSum.byTag).includes(''), 'B11 byTag 不出现空键');
+const cPool = [].concat(...Object.keys(pool.code).map(lv => pool.code[lv])).filter(it => it[2] === 'c');
+eq(cPool.length, 111, 'B11 C 语言题库共 111 道');
+eq(cPool.filter(it => !(it[4] && it[4].topic && it[4].topic.trim())).length, 0, 'B11 全部 C 语言题均带非空章节 topic');
+
 console.log('\n通过 ' + pass + '/' + total);
 process.exit(pass === total ? 0 : 1);
