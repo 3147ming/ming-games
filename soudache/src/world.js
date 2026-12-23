@@ -55,6 +55,8 @@ export function makeCreateWorld(deps) {
       tracers: [],
       shells: [],
       decals: [],
+      // #150：落箱程序化环形预警（纯 VFX 数据，命中判定结束即移除）；不参与碰撞/寻路。
+      warningRings: [],
       // B2：墙面弹孔（纯表现层数据：{ x, y, a, h }）。逻辑层只 push，不在此抽 rng。
       bulletHoles: [],
       explored: new Uint8Array(map.cols * map.rows),

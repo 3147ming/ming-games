@@ -12,7 +12,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { VIEW3D, PALETTE3D, WEAPONS, ARMORS, RARITY, SURFACE3D, PBR3D, GROUND3D } from './config.js';
-import { bakeSurface, normalFromHeight, bytesChecksum } from './surfaces.js';
+import { bakeSurface, normalFromHeight, bytesChecksum, tileNoise } from './surfaces.js';
 import { loadGLB, glbLambert, assetUrl } from './assets.js';
 // W7：地面顶点高程读同一份地形真值，避免"渲染起伏"与"逻辑高程"各算一套而漂移。
 import { terrainHeightAt } from './mapgen.js';
@@ -328,6 +328,64 @@ export function makeCanvasTexture(draw, size = 64) {
   return tex;
 }
 
+/**
+ * #150 程序化细节覆盖层：接缝线（每 2m 一条，明度 ±8%）+ 低频污渍斑（10%~18% 覆盖）。
+ * 纯函数、零 DOM、零外部贴图；墙地参数分开（SURFACE3D.detail.floor / concrete）。
+ * 频率取整数并按 UV 取模，四边可无缝平铺。
+ * @returns {{seam:number, stain:number}} seam∈[-1,1] 为明度方向，stain∈[0,1] 为污渍强度
+ */
+export function detailOverlayAt(kind, u, v) {
+  const cfg = SURFACE3D.detail[kind];
+  if (!cfg || !cfg.seams) return { seam: 0, stain: 0 };
+  const fu = ((u * cfg.seams) % 1 + 1) % 1;
+  const fv = ((v * cfg.seams) % 1 + 1) % 1;
+  const du = Math.min(fu, 1 - fu);
+  const dv = Math.min(fv, 1 - fv);
+  const line = Math.max(Math.max(0, 1 - du / 0.06), Math.max(0, 1 - dv / 0.06));
+  // 相邻缝交替明暗：±8% 既有分仓线也有板缝错落感，不会整体压暗。
+  const idx = Math.floor(u * cfg.seams) + Math.floor(v * cfg.seams);
+  const seam = line * (idx % 2 === 0 ? -1 : 1);
+  const n = tileNoise(u, v, cfg.stainFreq, cfg.seed);
+  const threshold = 1 - cfg.stainCoverage * 1.6;
+  const stain = n > threshold ? Math.min(1, (n - threshold) / Math.max(1e-6, 1 - threshold)) : 0;
+  return { seam, stain };
+}
+
+/**
+ * #150 加性暗部抬升：把本图 keyColor 的极弱一份加进表面 emissive。
+ * 这是"加法抬黑位"，与光照/后处理的乘法提亮不同，能真正把 luma<0.08 的暗面抬过阈值。
+ * 只改材质实例，不改 MAP_LOOK 的主光/雾/地面乘色结论。
+ */
+export function applyDarkLift(material, look) {
+  if (!material || !material.emissive || !look || !look.keyColor) return;
+  material.emissive.add(new THREE.Color(look.keyColor).multiplyScalar(VIEW3D.darkLift || 0));
+}
+
+/** 用既有 makeCanvasTexture 生成覆盖层贴图（浏览器内一次，Node 下为 null 自动降级） */
+const _detailCache = {};
+function makeDetailOverlay(kind) {
+  if (!SURFACE3D.enabled || !SURFACE3D.detail[kind]) return null;
+  if (_detailCache[kind] !== undefined) return _detailCache[kind];
+  const cfg = SURFACE3D.detail[kind];
+  const tex = makeCanvasTexture((ctx, size) => {
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const o = detailOverlayAt(kind, x / size, y / size);
+        const lift = o.seam * cfg.seamDelta - o.stain * cfg.seamDelta * 1.5;
+        const i = (y * size + x) * 4;
+        img.data[i] = lift >= 0 ? 255 : 0;
+        img.data[i + 1] = img.data[i];
+        img.data[i + 2] = img.data[i];
+        img.data[i + 3] = Math.round(Math.min(1, Math.abs(lift)) * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, SURFACE3D.size);
+  _detailCache[kind] = tex;
+  return tex;
+}
+
 /** 模块级贴图缓存（按 key 懒生成，保证同进程只建一次） */
 const _texCache = {};
 function getTex(key, draw, size = 64) {
@@ -344,7 +402,7 @@ function getTex(key, draw, size = 64) {
  * @param {boolean} linear 是否为数据通道（非颜色）
  * @returns {THREE.CanvasTexture|null}
  */
-function surfaceTexture(pixels, size, linear) {
+function surfaceTexture(pixels, size, linear, overlay = null) {
   if (typeof document === 'undefined') return null;
   try {
     const canvas = document.createElement('canvas');
@@ -353,6 +411,8 @@ function surfaceTexture(pixels, size, linear) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.putImageData(new ImageData(pixels, size, size), 0, 0);
+    // #150：在既有 albedo 上叠程序化接缝/污渍；height/roughness 不叠，避免凹凸被误调制。
+    if (overlay && overlay.image && typeof ctx.drawImage === 'function') ctx.drawImage(overlay.image, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -379,7 +439,7 @@ export function getSurfaceMaps(kind) {
   let maps = null;
   try {
     const baked = bakeSurface(kind, SURFACE3D.size, SURFACE3D.seed);
-    const map = surfaceTexture(baked.albedo, baked.size, false);
+    const map = surfaceTexture(baked.albedo, baked.size, false, makeDetailOverlay(kind));
     if (map) {
       // W6：height → Sobel 法线（真 PBR），同时保留 bumpMap 供老调用方/对比。
       // 法线与 roughness 都是数据通道，必须 linear=true（NoColorSpace），

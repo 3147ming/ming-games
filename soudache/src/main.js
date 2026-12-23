@@ -5,7 +5,7 @@
 import {
   TILE, MATCH, PLAYER, ITEMS, WEAPONS, ARMORS, CONTAINERS, SHOP, SCORING, COLORS,
   ENEMY_TYPES, KILLFEED, COMBAT, INSURANCE, REP, SHOP_TIER, ITEM_IDS, VIEW3D, MAPS, DEFAULT_MAP_ID,
-  ABILITY, WEAPON_MOD_SLOTS, WEAPON_MODS, AMMO_IDS, CALIBERS, CAREER,
+  ABILITY, WEAPON_MOD_SLOTS, WEAPON_MODS, AMMO_IDS, CALIBERS, CAREER, RNG_SALT_3D,
   BACKPACKS, MELEE, RIGS, EQUIP_SLOTS, MODES, DEFAULT_MODE,
 } from './config.js';
 import { updateContracts, settleExtractContracts } from './contracts.js';
@@ -14,7 +14,7 @@ import {
 } from './risk.js';
 import { syncBossPhase } from './boss.js';
 import { createRng, randomSeed } from './rng.js';
-import { generateMap, hasLineOfSight, finalizeExtractLayout } from './mapgen.js';
+import { generateMap, hasLineOfSight, finalizeExtractLayout, chooseSpawnHeading } from './mapgen.js';
 import {
   containerTierOf, lootLuckAt, hotspotAt, hotspotInfo, dangerLabel, spawnHint,
 } from './areas.js';
@@ -1041,6 +1041,11 @@ function startRaid(seedInput, opts) {
     onTutorialHint: (key) => triggerHint(key),
   });
   world = createWorld(map, seed, rng, player, enemies);
+  // #150 出生取景：八方向采样后选开阔向；只用 rng 的独立 fork，同 seed 稳定。
+  // 不写死俯仰角，也不改地图结构；玩家与输入共用同一朝向，第一帧相机即对齐。
+  const spawnHeading = chooseSpawnHeading(map, rng.fork(RNG_SALT_3D.spawnHeading));
+  player.angle = spawnHeading;
+  input.yaw = spawnHeading;
   // P9：记录本局 Boss 引用，供 HUD 首领血条读取（每图最多一个）。
   world.boss = enemies.find((e) => e.isBoss) || null;
   // P15：本局风险档 —— 结算/HUD/调试口读这里，不再回查存档（中途改存档不会篡改本局）。

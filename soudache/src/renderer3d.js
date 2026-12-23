@@ -358,6 +358,7 @@ export class Renderer3D {
     this._lastPitch = null;
     this._itemProps = new Map(); // 世界掉落物品模型（container → { count, models }）
     this._decalPool = null; // 地面贴花对象池（血迹 / 焦痕），懒创建
+    this._warningRingPool = null; // #150 落箱环形预警池（RingGeometry + 加色混合）
     this._decalGeo = null; // 贴花共享几何体
     this._terminalModels = new Map(); // 数据终端对象 → 模型
     this._switchModels = new Map(); // M-03 闸刀 POI → 模型
@@ -547,6 +548,14 @@ export class Renderer3D {
       this._groundProps.clear();
     }
     // 释放地面贴花池（换局重建，避免跨局贴花残留）
+    if (this._warningRingPool) {
+      for (const slot of this._warningRingPool) {
+        this.handle.scene.remove(slot.mesh);
+        slot.mat.dispose();
+      }
+      if (this._warningRingGeo) { this._warningRingGeo.dispose(); this._warningRingGeo = null; }
+      this._warningRingPool = null;
+    }
     if (this._decalPool) {
       for (const slot of this._decalPool) {
         this.handle.scene.remove(slot.mesh);
@@ -1660,6 +1669,61 @@ export class Renderer3D {
     }
   }
 
+  /**
+   * #150 落箱环形预警：RingGeometry + 加色混合，零贴图文件。
+   * 颜色读 HUD 的 --df-danger-ring token（缺省 #E2574C），与危险色系同源。
+   */
+  _ensureWarningRings() {
+    if (this._warningRingPool) return this._warningRingPool;
+    const T = this.THREE;
+    if (!T || !T.RingGeometry || typeof document === 'undefined') return null;
+    let token = '';
+    try { token = getComputedStyle(document.documentElement).getPropertyValue('--df-danger-ring').trim(); } catch { /* 回退缺省色 */ }
+    const color = new T.Color(token || '#E2574C');
+    const geo = new T.RingGeometry(0.82, 1, 64);
+    this._warningRingGeo = geo;
+    const pool = [];
+    for (let i = 0; i < 4; i += 1) {
+      const mat = new T.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        side: T.DoubleSide,
+      });
+      const mesh = new T.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      mesh.renderOrder = 6;
+      this.handle.scene.add(mesh);
+      pool.push({ mesh, mat });
+    }
+    this._warningRingPool = pool;
+    return pool;
+  }
+
+  /** 环从外向内收缩；末 0.3s 以 12 次明暗切换（6Hz）闪烁；判定结束立刻消失。 */
+  _syncWarningRings(world) {
+    const pool = this._ensureWarningRings();
+    if (!pool || !pool.length) return;
+    const list = (world && world.warningRings) || [];
+    for (let i = 0; i < pool.length; i += 1) {
+      const slot = pool[i];
+      const ring = list[i];
+      if (!ring || ring.dead) { slot.mesh.visible = false; continue; }
+      const k = Math.max(0, Math.min(1, ring.t / (ring.duration || 1)));
+      const y = u(elevationAt(world.map, ring.x, ring.y)) + 0.12;
+      slot.mesh.position.set(ring.x, y, ring.y);
+      const s = Math.max(0.001, ring.r * k);
+      slot.mesh.scale.set(s, s, 1);
+      slot.mesh.visible = true;
+      slot.mat.opacity = 0.9 * k;
+      const blink = ring.t < 0.3 ? Math.floor((ring.duration - ring.t) * 12) % 2 === 0 : true;
+      slot.mesh.visible = blink;
+    }
+  }
+
   /* ---------------- B2：墙面弹孔（纯表现层，不碰弹道/伤害） ---------------- */
 
   /**
@@ -2174,6 +2238,7 @@ export class Renderer3D {
     this._syncItems(world);
     this._syncDecals(world);
     this._syncBulletHoles(world);
+    this._syncWarningRings(world);
     this._syncThrowables(world);
     this._syncPois(world);
     if (this.level) {

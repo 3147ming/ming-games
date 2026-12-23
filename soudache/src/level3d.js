@@ -14,10 +14,10 @@ import * as THREE from '../vendor/three.module.js';
 import {
   VIEW3D, PALETTE3D, LIGHT_ZONES, MATCH, CONTAINERS, RNG_SALT_3D, TILE, PBR3D,
 } from './config.js';
-import { lampSites } from './grade3d.js';
+import { lampSites, lookForMap } from './grade3d.js';
 import {
   u, lowPolyMat, boxWithFaceColors, mergeGeometries, buildGround, buildBushGeometry,
-  buildContainerParts, buildExtractMarker, CONTAINER_COLORS, getConcreteTexture, surfaceMat,
+  buildContainerParts, buildExtractMarker, CONTAINER_COLORS, getConcreteTexture, surfaceMat, applyDarkLift,
   getSurfaceMaps, getLampPoolTexture,
 } from './models.js';
 // 只为挑台阶朝向而查询格子是否实心（纯查询，不修改 mapgen 的任何输出）
@@ -282,11 +282,15 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   const slabPad = TILE * 1.02;
   const indoorRooms = (map.rooms || []).filter((r) => r.indoor !== false);
 
+  // #150：顶棚自发光按图取值（MAP_LOOK.ceilingEmissive），主光/雾/地面乘色结论一律不动。
+  // 未知图回落 DEFAULT_LOOK；查表失败仍用旧全局 0.14，绝不抛错。
+  const ceilingLook = lookForMap(map && map.id);
+  const ceilEmissive = Number(ceilingLook && ceilingLook.ceilingEmissive) || VIEW3D.level.ceilingEmissive;
   const ceilColor = new THREE.Color(PALETTE3D.ceiling);
   const ceilMat = new THREE.MeshLambertMaterial({
     color: ceilColor,
     side: THREE.DoubleSide,
-    emissive: ceilColor.clone().multiplyScalar(VIEW3D.level.ceilingEmissive),
+    emissive: new THREE.Color(PALETTE3D.ceilingBeam).multiplyScalar(ceilEmissive),
   });
 
   // 每栋楼自己的屋顶高度（1~3 层），不再是一个全局 ceilY
@@ -337,7 +341,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   const beamColor = new THREE.Color(PALETTE3D.ceilingBeam);
   const beamMat = new THREE.MeshLambertMaterial({
     color: beamColor,
-    emissive: beamColor.clone().multiplyScalar(VIEW3D.level.ceilingEmissive),
+    emissive: new THREE.Color(PALETTE3D.ceilingBeam).multiplyScalar(ceilEmissive),
     // 横梁是长条：沿视线方向那一根在近处会投影成一整块深色斜楔，正好压在准星上方。
     // 改成半透明浅色结构线：保留工业感，但不再是一块实心遮挡。
     transparent: true,
@@ -438,6 +442,56 @@ export function buildLevel(scene, map, rng, quality = 'high') {
   markDecor(beams);
   group.add(beams);
   disposables.push(beamGeo, beamMat);
+
+  /* ---------------- #150 顶棚灯带：每个有顶房间沿长边 2 条（手机档 1 条） ----------------
+   * 复用 BoxGeometry + InstancedMesh，零新增贴图/几何类型；只自发光、不参与碰撞/命中
+   * （markDecor 让弹孔射线跳过），也不新增点光源（点光总数仍受 LIGHT_ZONES 钳制）。
+   * 颜色取本图 accentWarm，强度 0.5~0.7（VIEW3D.level.stripEmissive=0.62）。
+   */
+  const stripsPerRoom = quality === 'low' ? 1 : 2;
+  const stripCount = indoorRooms.length * stripsPerRoom;
+  let ceilingStrips = null;
+  if (stripCount > 0) {
+    const stripGeo = new THREE.BoxGeometry(1, 1, 1);
+    const stripMat = new THREE.MeshLambertMaterial({
+      color: '#000000',
+      emissive: new THREE.Color(ceilingLook.accentWarm).multiplyScalar(VIEW3D.level.stripEmissive),
+    });
+    ceilingStrips = new THREE.InstancedMesh(stripGeo, stripMat, stripCount);
+    ceilingStrips.name = 'ceilingLightStrips';
+    ceilingStrips.castShadow = false;
+    ceilingStrips.receiveShadow = false;
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const stripW = u(VIEW3D.level.stripWidth);
+    const stripH = u(0.05);
+    let si = 0;
+    for (const room of indoorRooms) {
+      const longX = room.w >= room.h;
+      // room.w/h 已是场景单位，绝不能再乘 u()（会把 18m 灯带放大成 360m）
+      const len = (longX ? room.w : room.h) * VIEW3D.level.stripLenRatio;
+      const y = roomCeilY(room) - slabThick - u(VIEW3D.level.stripInset);
+      for (let k = 0; k < stripsPerRoom; k += 1) {
+        const off = (k + 1) / (stripsPerRoom + 1);
+        if (longX) {
+          pos.set(room.x + room.w / 2, y, room.y + room.h * off);
+          scale.set(len, stripH, stripW);
+        } else {
+          pos.set(room.x + room.w * off, y, room.y + room.h / 2);
+          scale.set(stripW, stripH, len);
+        }
+        m.compose(pos, quat, scale);
+        ceilingStrips.setMatrixAt(si, m);
+        si += 1;
+      }
+    }
+    ceilingStrips.instanceMatrix.needsUpdate = true;
+    markDecor(ceilingStrips);
+    group.add(ceilingStrips);
+    disposables.push(stripGeo, stripMat);
+  }
 
   /* ---------------- P3 室内暖白灯分区 ----------------
    * 冷灰蓝的全局填充光（既有 hemi/ambient 标定）保持不变；在真实 POI 附近
@@ -1002,6 +1056,19 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     instanceOf.clear();
   }
 
+  // #150：对所有带 emissive 的表面材质加一份极弱底色（keyColor × darkLift）。
+  // 用 Set 去重，避免共享材质被重复抬升；MeshBasicMaterial（光环/高亮）没有 emissive，自动跳过。
+  const lifted = new Set();
+  group.traverse((o) => {
+    if (!o || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mat of mats) {
+      if (!mat || !mat.emissive || lifted.has(mat)) continue;
+      lifted.add(mat);
+      applyDarkLift(mat, ceilingLook);
+    }
+  });
+
   // P0-2：静态物件冻结矩阵。掩体箱实例矩阵会随受损/碎裂改动、撤离点光柱会旋转、
   // 高亮会移动，这三类子树必须跳过，否则冻结后视觉不再更新。
   freezeStaticTree(group, [cratesGroup, ...extractMarkers, highlight]);
@@ -1012,6 +1079,7 @@ export function buildLevel(scene, map, rng, quality = 'high') {
     solids,
     ceiling,
     ceilingRooms: indoorRooms,
+    ceilingStrips,
     beams,
     lampSites: lampPoints,
     lampLights,

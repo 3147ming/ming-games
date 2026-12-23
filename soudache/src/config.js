@@ -1945,6 +1945,7 @@ export const BOSSES = {
     slamInterval: 5, // 起点指定：近身横扫每 5s 一次
     slamRadius: 55, // 起点指定：进 55 才触发横扫，近身惩罚
     slamKnockback: 180, // 起点指定：击退距离，拉开近身玩家且不夺控制权
+    slamDamage: 18, // #150 L7 定案：与 dropDamage 34 同为 raw 值，走玩家既有护甲减伤链（二级甲实测约 12）
   },
   // C1-02：ward 人形首领「值夜人」——走廊巡逻 + 听枪声冲刺 + 贴脸抓取
   ward: {
@@ -2696,6 +2697,9 @@ export const PALETTE3D = {
 export const VIEW3D = {
   /** 1 米 = 多少个逻辑单位（= 场景单位）。所有以米为单位的尺寸在建模时乘上它。 */
   metersToUnits: 20,
+  // #150 加性暗部抬升：真机 A/B 标定 lift=0.02 时纯场景暗部 18%→3%，lift=0.04 以上只增曝光不再降暗部。
+  // 颜色取本图 keyColor（不改主光结论），只作为表面 emissive 的极弱底色，零新资产、零新后处理 pass。
+  darkLift: 0.022,
 
   // --- 高度与尺寸（单位：米，使用时 × metersToUnits） ---
   // 层高：旧值 3.2m 是"住宅层高"，放在仓库/厂房里显得压抑，跳一下头顶就快贴板了。
@@ -2889,6 +2893,11 @@ export const VIEW3D = {
     ceilingBeamH: 0.34, // 横梁高度（米）
     ceilingBeamW: 0.22, // 横梁宽度（米）
     ceilingEmissive: 0.14, // 天花板/横梁自发光系数，保证从下观看不发黑
+    // #150 顶棚灯带：复用 BoxGeometry + InstancedMesh，颜色取本图 accentWarm，强度 0.5~0.7。
+    stripEmissive: 0.62, // 0.62 落在规格区间中段，不会把暗场洗白
+    stripWidth: 0.18, // 米：18cm 细灯带，抬头能读出"灯"而不是一条亮线
+    stripLenRatio: 0.76, // 沿房间长边铺 76%，两端留边避免出现悬空的亮条
+    stripInset: 0.12, // 灯带距顶面的下垂量（米），避免与顶板共面 z-fighting
   },
 };
 
@@ -3230,12 +3239,12 @@ export const POST3D = {
     mix: 0.7, // AO 混入比例
     strength: 0.6, // 遮蔽强度
     radius: 9.0, // 采样半径（像素）
-    bias: 0.02, // 深度差阈值，低于此值不算遮蔽（抑制噪声）
+    bias: 0.03, // #150 暗部噪点：0.02→0.03，抑制螺旋采样在平坦暗面的噪声；samples 保持 12
     samples: 12, // 螺旋采样数（性能/质量权衡）
   },
-  grain: 0.014, // 颗粒强度：抑制色带；过大会在暗场显脏
+  grain: 0.008, // #150 暗部噪点：0.014→0.008；dither 仍为 1.0，色带抑制交给 dither
   contrast: 0.96, // 中间调对比指数（<1 提亮，线性空间）
-  sharpen: 0.26, // P12 邻近采样锐化：补偿贴图细节在 ACES 后被抹平，0 = 关闭
+  sharpen: 0.20, // #150 暗部噪点：0.26→0.20，锐化会把噪点边缘拉硬；细节改由 L4 程序化贴图承担
   dither: 1.0, // P12 输出前 1/255 抖动：抑制暗场色带，0 = 关闭
 };
 
@@ -3254,6 +3263,16 @@ export const SURFACE3D = {
   roughnessMix: 1.0, // 粗糙度贴图混入比例（乘在材质 roughness 上）
   normalStrength: 1.8, // W6：高度图→法线图的 Sobel 坡度；大平面保守值，避免橘皮
   normalScale: 0.24, // W6：three 侧 normalScale。W7 从 0.55 降到 0.24：碎高光主因，太大=湿滑金属
+  /**
+   * #150 程序化细节覆盖层：在既有 albedo 上叠接缝线与低频污渍，零外部贴图。
+   * 墙地分开调参——地面一格 40m 一周期（见 buildGround 的 UV），所以 20 条缝=每 2m；
+   * 墙面一个 BoxGeometry 面一周期，按 8m 估算取 4 条缝，每条约 2m。
+   * seamDelta 是明度调制振幅（±8%）；stainCoverage 是被污渍覆盖的格点比例（10%~18%）。
+   */
+  detail: {
+    floor: { seams: 20, seamDelta: 0.08, stainCoverage: 0.14, stainFreq: 8, seed: 0x6150 },
+    concrete: { seams: 4, seamDelta: 0.08, stainCoverage: 0.12, stainFreq: 6, seed: 0x6151 },
+  },
 };
 
 /**
@@ -3420,6 +3439,7 @@ export const DEFAULT_LOOK = {
   accentRadius: 24, // 24m 半径：够覆盖一个街区又不会把全图洗成同色
   accentIntensity: 7, // 7 与室内灯 12 同刻度但略低：点缀而非主光，暗部靠它不再死黑
   groundTint: '#FFFFFF', // 默认不染色：wasteland 地面参数一字不动
+  ceilingEmissive: 0.24, // #150 顶棚自发光缺省 0.24（原全局 0.14）：抬头能读出顶，不出现连续 2m 纯黑面
 };
 
 export const MAP_LOOK = {
@@ -3440,6 +3460,7 @@ export const MAP_LOOK = {
     accentRadius: 26, // 26m：覆盖一个集装箱堆区，箱体切面能接到点光
     accentIntensity: 8, // 8：比默认 7 略高，钠灯压场
     groundTint: '#C9BFA8', // 微暖灰地面乘色：中和旧地面冷绿，低风险引入暖底
+    ceilingEmissive: 0.26, // 港区仓库层高最高：0.26 让顶棚与横梁在暗处仍有轮廓（比缺省略亮）
   },
   // conduit 锈红铜绿：地下管廊的氧化金属与铜锈，暖锈对冷绿
   conduit: {
@@ -3458,6 +3479,7 @@ export const MAP_LOOK = {
     accentRadius: 20, // 20m：管廊走廊窄，半径太大两盏灯会互相洗掉
     accentIntensity: 8, // 8：暗走廊里暖/冷对撞才看得见铜绿
     groundTint: '#B8A08C', // 暖锈地面乘色：地坪带旧铜/锈水渍感
+    ceilingEmissive: 0.22, // 管廊低矮封闭：0.22 为六图最低，保留地下压迫感但仍可读出顶面
   },
   // ridge 高原冷紫月（唯一冷图，做对照）：冷紫月光 + 远处橙色灯光反差
   ridge: {
@@ -3476,6 +3498,7 @@ export const MAP_LOOK = {
     accentRadius: 28, // 28m：山脊开阔，半径大一点才不至于只剩一个点亮斑
     accentIntensity: 7, // 7：冷图里暖点不宜过强，避免把冷紫基调洗掉
     groundTint: '#A9AFC0', // 冷灰紫地面乘色：岩面/平台统一罩冷紫，强化"唯一冷图"
+    ceilingEmissive: 0.24, // 高原室内少：取缺省 0.24，冷紫色相不变、只抬顶面可读性
   },
   // yard 码头钠灯压倒性暖：堆场强钠灯，暖亮 + 阴影偏青蓝冷对照
   yard: {
@@ -3494,6 +3517,7 @@ export const MAP_LOOK = {
     accentRadius: 30, // 30m：钠灯铺满一个箱阵，暖区做大
     accentIntensity: 10, // 10（六图最高）：钠灯压倒性暖，需要有分量的点光
     groundTint: '#F4DAB0', // 暖沙灰地面乘色：提亮并偏暖的水泥地，拉高整图中间调
+    ceilingEmissive: 0.28, // 强钠灯堆场：六图最高 0.28，暖色灯带下的顶面不该是死黑
   },
   // ward 病院青绿 + 走廊暖窗：冷青绿院区里透出病房暖灯窗
   ward: {
@@ -3512,6 +3536,7 @@ export const MAP_LOOK = {
     accentRadius: 28, // 28m：青绿灯铺开回廊，让画面主色相真正落在绿区
     accentIntensity: 9, // 9：室内暖窗是点缀，不抢日光灯主光
     groundTint: '#8FB79A', // 青灰绿地面乘色：水磨石/环氧地坪的医院绿
+    ceilingEmissive: 0.25, // 病院日光灯反射顶：0.25 略高于缺省，走廊抬头能读出灯带
   },
   // grove 月光蓝绿 + 农舍暖灯：林线冷绿月光，农舍窗口一点暖橙
   grove: {
@@ -3530,6 +3555,7 @@ export const MAP_LOOK = {
     accentRadius: 30, // 30m：露天农田开阔，半径大才铺得开
     accentIntensity: 8, // 8：暖灯要在深绿底上站得住
     groundTint: '#9E9A7C', // 枯草土黄地面乘色：田垄/枯草的低饱和土黄
+    ceilingEmissive: 0.23, // 农舍木构顶：0.23 略低，保留林线夜色的暗，但顶面不死黑
   },
   // wasteland 不单列：只吃全局提亮，配色走 DEFAULT_LOOK（参数一字不动）
   wasteland: DEFAULT_LOOK,
@@ -3537,4 +3563,9 @@ export const MAP_LOOK = {
 
 
 /** 3D 层使用的 rng 子流盐值（保证装饰性随机与逻辑随机互不干扰） */
-export const RNG_SALT_3D = { level: 101, decor: 202, particles: 303 };
+export const RNG_SALT_3D = {
+  level: 101,
+  decor: 202,
+  particles: 303,
+  spawnHeading: 404, // #150：出生朝向采样只用这条 fork，绝不消耗战局主 rng（golden 铁律）
+};

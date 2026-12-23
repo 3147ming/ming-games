@@ -42,6 +42,49 @@ export function isSolidAt(map, wx, wy) {
   return isTileSolid(map, Math.floor(wx / map.tile), Math.floor(wy / map.tile));
 }
 
+/**
+ * #150 出生朝向：八方向各采样一次「12m 内墙体占比 + 可视深度」，
+ * 选占比最低且深度最大的方向；同 seed 稳定（随机流由调用方 fork 后传入）。
+ * 这是纯查询：不改 map、不消耗战局主 rng、不碰地图结构参数。
+ * @param {object} map 地图
+ * @param {object} rng 独立子流（需有 float(min,max)）
+ * @returns {number} 逻辑角（弧度，与 player.angle / input.yaw 同口径）
+ */
+export function chooseSpawnHeading(map, rng) {
+  if (!map || !map.grid || !map.playerSpawn) return 0;
+  const rand = rng && typeof rng.float === 'function' ? rng : createRng(1);
+  const ox = map.playerSpawn.x;
+  const oy = map.playerSpawn.y;
+  const m = VIEW3D.metersToUnits; // 规格里的 12m / 15m 是米，地图采样必须换算成场景单位
+  const step = 0.5 * m;
+  const far = 30 * m; // 可视深度可越过 12m 占比窗：出生房够大时靠它区分开阔方向
+  const near = 12 * m;
+  let best = null;
+  let pool = [];
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (i * Math.PI) / 4;
+    let solid = 0;
+    let samples = 0;
+    let depth = far;
+    for (let d = step; d <= far + 1e-6; d += step) {
+      const tx = Math.floor((ox + Math.cos(angle) * d) / map.tile);
+      const ty = Math.floor((oy + Math.sin(angle) * d) / map.tile);
+      const blocked = tx < 0 || ty < 0 || tx >= map.cols || ty >= map.rows
+        || map.grid[ty * map.cols + tx] !== CELL.FLOOR;
+      if (d <= near + 1e-6) { samples += 1; if (blocked) solid += 1; }
+      if (blocked && depth === far) depth = d - step;
+    }
+    const wallRatio = samples ? solid / samples : 1;
+    const cand = { angle, wallRatio, depth, score: wallRatio * 2 - depth / far };
+    if (!best || cand.score < best.score - 1e-6) { best = cand; pool = [cand]; }
+    else if (Math.abs(cand.score - best.score) <= 1e-6) pool.push(cand);
+  }
+  if (!pool.length) return 0;
+  // 完全同分时由子流挑选：同 seed 稳定，且不消耗战局主 rng。
+  const pick = pool.length === 1 ? pool[0] : pool[Math.floor(rand.float(0, pool.length)) % pool.length];
+  return pick.angle;
+}
+
 /** 世界坐标处的网格取值（0=地面, 1=墙, 2=掩体箱）；越界视为墙 */
 export function cellAt(map, wx, wy) {
   const tx = Math.floor(wx / map.tile);

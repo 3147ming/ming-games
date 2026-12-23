@@ -64,6 +64,7 @@
   --df-dim: #8C9299;
   --df-accent: #FF5A1F;
   --df-danger: #FF3B30;
+  --df-danger-ring: #E2574C; /* #150 落箱预警环：HUD 危险色系专用，渲染层只读 token */
   --df-ok: #39D98A;
   --df-info: #4FA3FF;
 
@@ -3065,6 +3066,10 @@ body { font-family: var(--df-sans); font-variant-numeric: tabular-nums; }
 .map-card-pin { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 3px; font-family: var(--df-mono); font-size: 9px; color: var(--df-dim); white-space: nowrap; }
 .map-card-pin i { display: block; width: 5px; height: 5px; background: var(--df-accent); }
 .map-card-foot { font-family: var(--df-mono); font-size: 10px; color: var(--df-dim-2); }
+/* C1-01：地图卡撤离代价行（近/中/远三点各自的代价，来自 config.MAPS.extractPlan）。 */
+.map-card-extract { font-family: var(--df-mono); font-size: 10px; line-height: 1.5; color: var(--df-accent); }
+/* C1-01：7 张图在 2 列网格里落单的最后一张跨满整行（只改布局不改信息，窄屏单列时无副作用）。 */
+.map-pick > .map-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* 地图卡真正区分彼此的硬指标：载具 / 高地 / 尺寸。风险徽标是全局难度，不是地图危险性。 */
 .map-card-trait { font: 10px var(--df-mono); color: var(--df-dim-2); border-top: 1px solid var(--df-line); padding-top: 4px; }
 .risk-pick { display: flex; gap: 6px; flex-wrap: wrap; }

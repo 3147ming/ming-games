@@ -175,9 +175,10 @@ export class Enemy {
     this.flankPoint = null; // 当前侧翼突进目标
     // --- C1-02 三首领专属能力状态（只挂 Enemy 实例，绝不挂 world 做全局状态）---
     this.dropCd = def.dropInterval || 6; // crane：距下次落箱的秒数
-    this.dropWarn = null; // crane：{x,y,t,decal} 警示圈，纯 VFX 不阻挡
+    this.dropWarn = null; // crane：{x,y,t,decal,ring} 警示圈，纯 VFX 不阻挡
     this.dropCover = null; // crane：{x,y,t,decal} 落点临时掩体视觉
     this.slamCd = def.slamInterval || 5; // crane：横扫冷却
+    this.slamHitLock = 0; // #150 L7：命中后 0.4s 保护窗，防止同一次横扫被重复结算
     this.chaseTimer = 0; // warden：听枪声后的追击窗口剩余秒数
     this.grabCd = def.grabCd || 9; // warden：抓取冷却
     this.relocating = false; // hunter：换位中（不开火、不可被队友锁定）
@@ -1192,9 +1193,16 @@ export class Enemy {
     };
     if (this.dropWarn) {
       this.dropWarn.t -= dt;
+      // #150：环的剩余时间与伤害判定同源，绝不独立走一套计时（否则会出现"环没了还挨打"）。
+      if (this.dropWarn.ring) this.dropWarn.ring.t = Math.max(0, this.dropWarn.t);
       if (this.dropWarn.t > 0) return null;
       const w = this.dropWarn;
       removeDecal(w.decal);
+      if (w.ring) {
+        w.ring.dead = true;
+        const ri = world.warningRings ? world.warningRings.indexOf(w.ring) : -1;
+        if (ri >= 0) world.warningRings.splice(ri, 1);
+      }
       this.dropWarn = null;
       if (!player.dead && Math.hypot(player.x - w.x, player.y - w.y) <= d.dropRadius) {
         applyDamage(world, player, d.dropDamage, this, player.x, player.y, U * 1.0);
@@ -1213,22 +1221,37 @@ export class Enemy {
     const jr = d.dropRadius * 0.35;
     const x = this.lastKnown.x + world.rng.float(-jr, jr);
     const y = this.lastKnown.y + world.rng.float(-jr, jr);
-    this.dropWarn = { x, y, t: d.dropWarn, decal: dropDecal(x, y, d.dropRadius * 0.5) };
+    const ring = {
+      x, y, r: d.dropRadius, t: d.dropWarn, duration: d.dropWarn, dead: false,
+    };
+    if (world.warningRings) {
+      if (world.warningRings.length > 4) world.warningRings.shift();
+      world.warningRings.push(ring);
+    }
+    this.dropWarn = { x, y, t: d.dropWarn, decal: dropDecal(x, y, d.dropRadius * 0.5), ring };
     if (world.spawnImpact) world.spawnImpact(x, y, this.rng.float(0, Math.PI * 2), U * 0.4);
     if (world.addDamageNumber) world.addDamageNumber(x, y, '落箱预警', '#FF3B30', U * 1.2);
     return this.dropWarn;
   }
 
   /**
-   * C1-02 crane：玩家进 slamRadius 时按 slamInterval 横扫击退。
-   * 只做物理位移（moveWithCollision），不改玩家输入控制权、不造成伤害。
+   * C1-02 crane：玩家进 slamRadius 时按 slamInterval 横扫——#150 L7 起带伤害（slamDamage），
+   * 与击退同一次命中结算：先经 applyDamage 护甲减伤链判伤，再位移（moveWithCollision）。
+   * 不改玩家输入控制权；命中后 0.4s 保护窗内不判第二次，CD 仍为 slamInterval。
    */
   trySlam(dt, world, player, dist) {
     const d = this.def;
     if (!d.slamInterval) return null;
     this.slamCd = Math.max(0, this.slamCd - dt);
+    this.slamHitLock = Math.max(0, this.slamHitLock - dt);
     if (dist > d.slamRadius || this.slamCd > 0 || player.dead) return null;
+    if (this.slamHitLock > 0) return null; // 同一次横扫/连续帧不重复结算
     this.slamCd = d.slamInterval;
+    this.slamHitLock = 0.4;
+    // 1) 先判伤害：raw 值交给 applyDamage，走护甲/头盔既有减伤公式，不绕过护甲直接扣血。
+    const hpBefore = player.hp;
+    const dealt = d.slamDamage ? applyDamage(world, player, d.slamDamage, this, player.x, player.y, U * 1.0) : 0;
+    // 2) 再位移：同一次调用内完成，保证"掉血"与"被打飞"同帧发生。
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -1237,7 +1260,7 @@ export class Enemy {
     player.x = next.x;
     player.y = next.y;
     if (world.spawnImpact) world.spawnImpact(player.x, player.y, Math.atan2(dy, dx), U * 0.8);
-    return { x: next.x, y: next.y };
+    return { x: next.x, y: next.y, damage: dealt, hpBefore };
   }
 
   /**
