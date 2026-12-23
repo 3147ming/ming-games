@@ -12,14 +12,14 @@ const pools = JSON.parse(read('data/pools.json'));
 ok(Object.prototype.hasOwnProperty.call(pools, 'circuit'), 'pools.json 有 circuit 顶层 key');
 const cq = pools.circuit;
 ok(cq && Object.keys(cq).sort().join(',') === '0,1,2,3,4', 'circuit 分 0~4 五档', cq ? Object.keys(cq).join(',') : '无');
-const expect = [92, 154, 192, 89, 69];
+const expect = [140, 140, 140, 140, 140];
 let tot = 0;
 if (cq) expect.forEach((n, d) => {
   const arr = cq[String(d)];
   ok(Array.isArray(arr) && arr.length === n, '档' + d + ' 题量 ' + n, arr ? String(arr.length) : '缺');
   tot += arr ? arr.length : 0;
 });
-ok(tot === 596, 'circuit 合计 596 题（按本学期进度收口：移出 179 道超纲题 + 补 109 道会考章节题）', String(tot));
+ok(tot === 700, 'circuit 合计 700 题（批次七五档各 140）', String(tot));
 
 // 数据质量：每题 4 元数组、干扰项恰好 3 项不含答案、同档题干不重复
 let shapeErr = [], dupErr = [];
@@ -67,16 +67,16 @@ const poolTool = read('.build/_pools.cjs');
 ok(/k === 'circuit'/.test(poolTool) || /k==='circuit'/.test(poolTool), '_pools.cjs 校验器给 circuit 开标签白名单');
 const probePools = read('.build/_probe_pools.cjs');
 ok(/subjects === 15/.test(probePools), '_probe_pools 分类数更新为 15');
-ok(/questions === 1878/.test(probePools), '_probe_pools 题量更新为 1878');
+ok(/questions === 2237/.test(probePools), '_probe_pools 题量更新为 2237');
 
 // ---------- 5. 构建注入 ----------
 const html = read('index.html');
 ok(html.indexOf('"circuit"') >= 0 || html.indexOf("'circuit'") >= 0, '产物 index.html 含 circuit 数据');
-ok(/var POOLS=/.test(html) && html.indexOf('电路基础') >= 0, '产物 POOLS 含 circuit 题库内容');
+ok(/var POOLS=/.test(html) && html.indexOf('电路基本概念') >= 0, '产物 POOLS 含 circuit 题库内容');
 const dep = 'D:/Projects/_github_pages/ming-games/_deploy_gym/quiz/index.html';
 if (fs.existsSync(dep)) {
   const d = fs.readFileSync(dep, 'utf8');
-  ok(d.indexOf('电路基础') >= 0, '部署包含 circuit 题库内容');
+  ok(d.indexOf('电路基本概念') >= 0, '部署包含 circuit 题库内容');
 } else ok(true, '部署包存在（跳过）');
 
 // ---------- 6. 沙箱抽题：各档都能出满、选项可解 ----------

@@ -19,10 +19,10 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 15000);
 
-    // A. 书架里 circuit 分类存在，显示 596 题（人工精编）
+    // A. 书架里 circuit 分类存在，显示 700 题（人工精编）
     const shelf = await s.eval(`(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){var t=bs[i].textContent||'';if(t.indexOf('电路与模拟电子')>=0)return t.replace(/\\s+/g,' ').trim();}return '';})()`);
     ck('书架显示「电路与模拟电子」分类', shelf.length > 0, shelf);
-    ck('书架卡片显示 596 题', /596/.test(shelf), shelf);
+    ck('书架卡片显示 700 题', /700/.test(shelf), shelf);
     ck('书架卡片标注「人工精编」', /人工精编/.test(shelf), shelf);
 
     // B. 点开分类 → 板块选择 → 难度面板（5 档 + circuit hint）
