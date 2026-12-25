@@ -74,6 +74,11 @@ const ctx = {
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(FRAMEWORK + '\n' + logic + '\n;\n' + net + '\n;\n' + state + '\n;\n' + core + '\n' + ui, ctx, { filename: 'bundle.js' });
+/* 批次十二 B2：产物 POOLS 只剩空骨架，题库在 data/pools.json（构建时拆 15 个分片）。
+   本探针自建 vm，需把权威源原地注入，否则 genStdPool/池容量类断言会拿到 0 题而连锁失败。 */
+const P0_POOLS = JSON.parse(fs.readFileSync(__dirname + '/../data/pools.json', 'utf8'));
+ctx.__P0_FULL = P0_POOLS;
+vm.runInContext('POOLS = __P0_FULL;', ctx);
 const E = ctx.__exp;
 
 // ---------- 测试 ----------
