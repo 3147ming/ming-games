@@ -216,6 +216,19 @@ export function createScene3D(canvas, device) {
   }
   placeSun(WORLD_W / 2, WORLD_H / 2);
 
+  /* ---------------- V3 每图反向色温补光 ----------------
+   * 只补色温对照，不加阴影：castShadow=false 不占阴影预算，也不改主光/雾/地面乘色的 v2 结论。
+   * 颜色与强度来自 MAP_LOOK.fillColor / fillIntensity，方向在 applyMapLook 里按主光方向算（90°~135°）。
+   */
+  const fillTarget = new THREE.Object3D();
+  fillTarget.name = 'mapFillTarget';
+  scene.add(fillTarget);
+  const fill = new THREE.DirectionalLight(new THREE.Color('#ffffff'), 0);
+  fill.name = 'mapFill';
+  fill.castShadow = false;
+  fill.target = fillTarget;
+  scene.add(fill);
+
   /* ---------------- 空气尘埃（体积感） ---------------- */
 
   /**
@@ -448,6 +461,28 @@ export function createScene3D(canvas, device) {
       scene.add(light);
       accentLights.push(light);
     }
+    // 5) V3 反向色温补光：暖主光的图补冷、冷主光的图补暖；目标点取该图第二个 POI（不足则回退第一个/图心）。
+    // 方向：取主光方向的正交方向（90°），再反向压 0.35 倍主光方向 → 夹角 acos(-0.33) ≈ 109°（落在 90~135°）。
+    const fillSites = map ? accentSites(map, 2) : [];
+    const fillSite = fillSites[1] || fillSites[0] || (map ? { x: map.width / 2, y: map.height / 2 } : { x: 0, y: 0 });
+    fillTarget.position.set(fillSite.x, 0, fillSite.y);
+    const o = VIEW3D.dirLightOffset || { x: 1, y: 1, z: 0 };
+    const sunDir = new THREE.Vector3(o.x, o.y, o.z).normalize();
+    const ortho = new THREE.Vector3().crossVectors(sunDir, new THREE.Vector3(0, 1, 0));
+    if (ortho.lengthSq() < 1e-6) ortho.set(1, 0, 0);
+    ortho.normalize();
+    const fillDir = ortho.clone().addScaledVector(sunDir, -0.35).normalize();
+    if (look.fillFlip) fillDir.negate();
+    if (Number.isFinite(Number(look.fillAngleDeg))) {
+      const a = Number(look.fillAngleDeg) * Math.PI / 180;
+      const fx = fillDir.x * Math.cos(a) + fillDir.z * Math.sin(a);
+      const fz = -fillDir.x * Math.sin(a) + fillDir.z * Math.cos(a);
+      fillDir.set(fx, fillDir.y, fz);
+    }
+    fill.position.copy(fillTarget.position).addScaledVector(fillDir, 20 * VIEW3D.metersToUnits);
+    fill.color.set(look.fillColor || '#FFFFFF');
+    const fillBase = Number.isFinite(Number(look.fillIntensity)) ? Number(look.fillIntensity) : 0;
+    fill.intensity = fillBase * (lowQ ? 0.6 : 1);
     return look;
   }
 
@@ -466,6 +501,8 @@ export function createScene3D(canvas, device) {
     scene,
     camera,
     sun,
+    fillLight: fill,
+    fillTarget,
     hemi,
     ambient,
     headlight,

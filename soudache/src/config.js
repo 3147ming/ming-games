@@ -2635,7 +2635,10 @@ export const PALETTE3D = {
   platform: '#6B7280', // 架高平台台面
   platformTrim: '#9CA3AF', // 台沿高光（让高度差一眼可辨）
   platformStep: '#4B5563', // 上下平台的台阶
-  drawer: '#6B7280',
+  // #150 V1 紫箱取证（分支 c）：drawer 用的 Kenney crate-small colormap 贴图本身偏淡紫/蓝灰(189,198,238)，
+  // 再乘旧基色 #6B7280 让 B 通道高于 R/G，depot 出生点正前 3.1m 渲染成薰衣草方块（紫色像素 3822）。
+  // 换成 depot 木箱色 #9C7B36（= PALETTE3D.crate）：实测紫色像素 3822→4，其它容器基色不动。
+  drawer: '#9C7B36',
   safe: '#1F2937',
   safeTrim: '#9CA3AF',
   weaponbox: '#4B5320',
@@ -3440,6 +3443,8 @@ export const DEFAULT_LOOK = {
   accentIntensity: 7, // 7 与室内灯 12 同刻度但略低：点缀而非主光，暗部靠它不再死黑
   groundTint: '#FFFFFF', // 默认不染色：wasteland 地面参数一字不动
   ceilingEmissive: 0.24, // #150 顶棚自发光缺省 0.24（原全局 0.14）：抬头能读出顶，不出现连续 2m 纯黑面
+  fillColor: '#FFB468', // V4 实调：暖白主光 #FFF7ED 色度过低（0.07）撑不起暖像素，改为暖橙补光；冷由蓝雾/天光/青蓝墙承担
+  fillIntensity: 4.7, // V4 实调：keyIntensity 5.7 × 0.82，暖面成型且出生点冷区稳过 7%
 };
 
 export const MAP_LOOK = {
@@ -3461,6 +3466,8 @@ export const MAP_LOOK = {
     accentIntensity: 8, // 8：比默认 7 略高，钠灯压场
     groundTint: '#C9BFA8', // 微暖灰地面乘色：中和旧地面冷绿，低风险引入暖底
     ceilingEmissive: 0.26, // 港区仓库层高最高：0.26 让顶棚与横梁在暗处仍有轮廓（比缺省略亮）
+    fillColor: '#5CB4F0', // V4 实调：暖主光 #FFC98A → 补冷蓝，色相 204.3°，提饱和度让出生点右墙进冷窗
+    fillIntensity: 8.2, // V4 实调：keyIntensity 5.95 × 1.38（补光 < key/0.6=9.92），补足出生点右墙冷区
   },
   // conduit 锈红铜绿：地下管廊的氧化金属与铜锈，暖锈对冷绿
   conduit: {
@@ -3480,6 +3487,8 @@ export const MAP_LOOK = {
     accentIntensity: 8, // 8：暗走廊里暖/冷对撞才看得见铜绿
     groundTint: '#B8A08C', // 暖锈地面乘色：地坪带旧铜/锈水渍感
     ceilingEmissive: 0.22, // 管廊低矮封闭：0.22 为六图最低，保留地下压迫感但仍可读出顶面
+    fillColor: '#52AEE8', // V4 实调：暖主光 #FFD2A0 → 补冷蓝青，色相 203.6°，提饱和度
+    fillIntensity: 6.2, // V4 实调：keyIntensity 5.45 × 1.14（补光 < key/0.6）
   },
   // ridge 高原冷紫月（唯一冷图，做对照）：冷紫月光 + 远处橙色灯光反差
   ridge: {
@@ -3499,6 +3508,8 @@ export const MAP_LOOK = {
     accentIntensity: 7, // 7：冷图里暖点不宜过强，避免把冷紫基调洗掉
     groundTint: '#A9AFC0', // 冷灰紫地面乘色：岩面/平台统一罩冷紫，强化"唯一冷图"
     ceilingEmissive: 0.24, // 高原室内少：取缺省 0.24，冷紫色相不变、只抬顶面可读性
+    fillColor: '#FFB870', // V4 实调：冷主光 #E8EBFF → 补暖琥珀，色相 29.6°，暖面更明确
+    fillIntensity: 8.0, // V4 实调：keyIntensity 4.96 × 1.61（补光 < key/0.6=8.27），抬出生点暖区过 8%
   },
   // yard 码头钠灯压倒性暖：堆场强钠灯，暖亮 + 阴影偏青蓝冷对照
   yard: {
@@ -3518,6 +3529,8 @@ export const MAP_LOOK = {
     accentIntensity: 10, // 10（六图最高）：钠灯压倒性暖，需要有分量的点光
     groundTint: '#F4DAB0', // 暖沙灰地面乘色：提亮并偏暖的水泥地，拉高整图中间调
     ceilingEmissive: 0.28, // 强钠灯堆场：六图最高 0.28，暖色灯带下的顶面不该是死黑
+    fillColor: '#7FB2CC', // V2 反向补光：强暖主光 #FFB468 → 补冷青蓝，色相 200.3°（190~210°）
+    fillIntensity: 7.11, // V4：V2 基准 1.422 × 5 = keyIntensity 7.9 × 0.90，六图最强补光压住单一暖调
   },
   // ward 病院青绿 + 走廊暖窗：冷青绿院区里透出病房暖灯窗
   ward: {
@@ -3528,15 +3541,17 @@ export const MAP_LOOK = {
     fogDensity: 0.0044, // 中庭天井略浓（0.0044）：室内回廊要一点空气透视
     keyColor: '#CDF0D8', // 偏青绿的冷白主光：医院日光灯的冷白，实测推绿把主色相拉离橙
     keyIntensity: 4.7, // 旧刻度 2.1：室内日光灯稳定但不过曝
-    hemiSky: '#8FD0B0', // 青绿天光：把墙/天花板洗出病院青
-    hemiGround: '#3A5A4A', // 地面反射深灰绿：水磨石地坪
-    ambient: '#2F5A48', // 环境光青灰绿：与雾色同调，消灭旧冷蓝
+    hemiSky: '#A8D2C4', // V3 绿收敛：降饱和天光（原 #8FD0B0），环境层不再整帧压绿；绿留给主光与灯带
+    hemiGround: '#3A5A4A', // 地面反射深灰绿：水磨石地坪（保留，幅度低）
+    ambient: '#3A4A56', // V4 冷微调：在 V3 中性偏冷基础上把 B 通道 +0x10，让 ward 冷区稳定进入冷窗
     accentWarm: '#FFCB8F', // 走廊暖窗灯：病房里透出的暖黄，唯一暖源
     accentCool: '#3FD08A', // 青绿（医疗功能色同色相但仅作环境光）：病院标签
     accentRadius: 28, // 28m：青绿灯铺开回廊，让画面主色相真正落在绿区
     accentIntensity: 9, // 9：室内暖窗是点缀，不抢日光灯主光
-    groundTint: '#8FB79A', // 青灰绿地面乘色：水磨石/环氧地坪的医院绿
+    groundTint: '#9FAFA4', // V3 绿收敛：低饱和青灰绿地面乘色（原 #8FB79A），地面转中性偏冷
     ceilingEmissive: 0.25, // 病院日光灯反射顶：0.25 略高于缺省，走廊抬头能读出灯带
+    fillColor: '#FFC27F', // V2 反向补光：冷绿主光 #CDF0D8 → 补暖灯，色相 31.4°（25~40°）
+    fillIntensity: 4.7, // V4：V2 基准 0.94 × 5 = keyIntensity 4.7 × 1.00（冷主光图补暖）
   },
   // grove 月光蓝绿 + 农舍暖灯：林线冷绿月光，农舍窗口一点暖橙
   grove: {
@@ -3553,9 +3568,13 @@ export const MAP_LOOK = {
     accentWarm: '#FFB25E', // 农舍暖灯橙：田垄间唯一的暖色人工光
     accentCool: '#6FA8C8', // 溪水冷蓝：林间水洼/月光的冷点缀
     accentRadius: 30, // 30m：露天农田开阔，半径大才铺得开
-    accentIntensity: 8, // 8：暖灯要在深绿底上站得住
+    accentIntensity: 11, // V4 实调：11（原 8），封闭农舍房间的暖面只由室内暖灯带提供，补足 grove/enclosed 暖像素过 8%
     groundTint: '#9E9A7C', // 枯草土黄地面乘色：田垄/枯草的低饱和土黄
     ceilingEmissive: 0.23, // 农舍木构顶：0.23 略低，保留林线夜色的暗，但顶面不死黑
+    fillColor: '#FF9E3D', // V4 修正：冷绿主光 #CFE6D6 应补暖且提高饱和度（原 V2 补冷蓝方向反了，暖像素仅 1.4%）
+    fillIntensity: 5.0, // V4 实调：keyIntensity 4.96 × 1.01，配合 fillFlip 把暖面移到右侧墙面并补足封闭房间暖区
+    fillFlip: true, // V4：grove 中心机位左墙会被正向补光整面染黄挤掉冷区，翻转补光方向让冷绿主光回到左墙、暖落到右墙/橙灯带
+    fillAngleDeg: 90, // V4 角度扫描：最封闭房间大混凝土块正面需补光绕 Y 转 90° 才受暖（enclosed 暖 6.5%→10.8%，冷 26.4% 不动）
   },
   // wasteland 不单列：只吃全局提亮，配色走 DEFAULT_LOOK（参数一字不动）
   wasteland: DEFAULT_LOOK,
