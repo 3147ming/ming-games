@@ -142,6 +142,26 @@ async function playUntilEnd(s, maxQ) {
     ck('统计面板打开', sta.ov === true, sta.txt.slice(0, 46));
     await s.eval('(function(){var c=document.querySelector("#curOverlay .close");if(c)c.click();return 1;})()');
 
+    // ---------- 11.5 批次十二 B2：慢加载时给「正在加载题库…」提示，加载完即撤 ----------
+    /* 把 pools 分片的 fetch 人为拖慢 700ms（只延迟 fetch 层，Pool 状态才会真的晚到），
+       验证 250ms 后出现提示、加载完成后提示被撤掉、板块选择照常打开。
+       挑一个还没加载过的分类，避免命中已加载的分片。 */
+    await s.eval('(function(){window.___of=window.fetch;window.fetch=function(u,o){var p=window.___of.apply(window,arguments);return String(u).indexOf("data/pools/")>=0?new Promise(function(res,rej){setTimeout(function(){p.then(res,rej);},700);}):p;};return 1;})()');
+    const targetBook = await s.eval("(function(){var cand=['天文','动物','美食','体育'];var key={'天文':'astronomy','动物':'animals','美食':'food','体育':'sports'};for(var i=0;i<cand.length;i++){if(typeof Pool==='undefined'||!Pool.loaded(key[cand[i]]))return cand[i];}return cand[0];})()");
+    await s.eval(clickText('.book', targetBook));
+    let hintTxt = '';
+    for (let i = 0; i < 22; i++) {
+      hintTxt = await s.eval('(document.getElementById("toast")||{}).textContent||""');
+      if (/正在加载题库/.test(hintTxt)) break;
+      await s.wait(40);
+    }
+    ck('慢加载时出现「正在加载题库…」提示', /正在加载题库/.test(hintTxt), targetBook + ' :: ' + hintTxt.slice(0, 24));
+    const secShown = await s.waitFor("document.querySelectorAll('.secbtn').length>0", 10000);
+    const toastAfter = await s.eval('(document.getElementById("toast")||{}).textContent||""');
+    ck('加载完成即撤掉提示并正常进入板块选择', secShown === true && !/正在加载题库/.test(toastAfter), 'sec=' + secShown + ' toast="' + toastAfter.slice(0, 20) + '"');
+    await s.eval('(function(){window.fetch=window.___of;delete window.___of;var c=document.querySelector("#curOverlay .close");if(c)c.click();return 1;})()');
+    await s.waitFor('!!document.querySelector(".book")', 6000);
+
     // ---------- 12. 布局 ----------
     const L = JSON.parse(await s.eval('JSON.stringify({sw:document.documentElement.scrollWidth, cw:document.documentElement.clientWidth})'));
     ck('无横向溢出', L.sw <= L.cw + 1, JSON.stringify(L));
