@@ -1,8 +1,14 @@
 // C4 英语扩容功能抽查（无头 Edge + CDP）：题量来源 / 选项唯一 / 解析与来源 / 从扩容池抽题
 const path = require('path');
+const { spawn } = require('child_process');
 const { Session, sleep } = require('./cdp.cjs');
 
-const URL = process.argv[2] || 'file:///D:/Projects/_github_pages/ming-games/quiz/index.html';
+/* 批次十二 B2 后题库按需 fetch('./data/pools/<cat>.json')：file:// 下 fetch 必失败、
+   只能吃内置兜底题，断言会连锁假失败。故不传参时自起本地 http（serve.cjs）再打开页面；
+   argv[2] 仍可显式指定 URL（如线上地址）。 */
+const PORT = 9391;
+const srv = process.argv[2] ? null : spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' });
+const URL = process.argv[2] || ('http://127.0.0.1:' + PORT + '/quiz/');
 const pass = [], fail = [];
 function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
 
@@ -16,6 +22,7 @@ function isNewStem(q) { return OLD_STEMS.indexOf((q || '').trim()) < 0; }
 (async () => {
   const s = new Session({ width: 414, height: 896, port: 9384 });
   try {
+    if (srv) await sleep(700);
     await s.open(URL);
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
     await s.waitFor('!!document.querySelector(".book")', 15000);
@@ -84,6 +91,7 @@ function isNewStem(q) { return OLD_STEMS.indexOf((q || '').trim()) < 0; }
     fail.push('异常 :: ' + e.message);
   } finally {
     try { await s.close(); } catch (e) {}
+    try { if (srv) srv.kill('SIGKILL'); } catch (e) {}
   }
   console.log('\n=== C4 英语探针结果：' + pass.length + '/' + (pass.length + fail.length) + ' 通过 ===');
   pass.forEach(function (p) { console.log('  ✓ ' + p); });

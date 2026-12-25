@@ -16,13 +16,22 @@ for (const f of slice) {
      即使外层命令被终止也能从日志读到已跑完的部分。 */
   const r = spawnSync(process.execPath, [f], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' });
   const txt = (r.stdout || '') + (r.stderr || '');
-  const m = (txt.match(/=+ *[^=\n]*?(\d+\/\d+) *[^=\n]*=+/g) || []).concat(txt.match(/P\d 定向验证：通过\s*\d+，失败\s*\d+/g) || []);
-  const line = (r.error || r.signal) ? '(异常终止: ' + (r.signal || (r.error && r.error.code)) + ')' : (m.length ? m[m.length - 1].replace(/=+/g, '').trim() : '(无汇总行)');
+  /* 汇总行格式各探针不统一：「=== A：N/M 通过 ===」「通过 N，失败 M」「通过 N/M」都算。
+     一律取最后一处 a/b；再叠加退出码，避免「(无汇总行)」把失败当未知、把未知当通过。 */
+  const cands = (txt.match(/\d+\/\d+/g) || []).slice();
+  const j = txt.match(/通过\s*(\d+)\s*，\s*失败\s*(\d+)/);
+  if (j) cands.push(j[1] + '/' + (Number(j[1]) + Number(j[2])));
+  const line = (r.error || r.signal)
+    ? '(异常终止: ' + (r.signal || (r.error && r.error.code)) + ')'
+    : (cands.length ? cands[cands.length - 1] : '(无汇总行)');
+  const exitBad = (r.error || r.signal) ? true : r.status !== 0;
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
-  rows.push([f, line, sec]);
-  const out = '· ' + f.padEnd(20) + ' | ' + line + ' | ' + sec + 's';
+  rows.push([f, line, sec, exitBad]);
+  const out = '· ' + f.padEnd(20) + ' | ' + line + (exitBad ? ' [exit ' + (r.status == null ? r.signal : r.status) + ']' : '') + ' | ' + sec + 's';
   console.log(out);
   fs.appendFileSync(LOG, out + '\n');
 }
 console.log('\n===== 本地全量汇总 =====');
-rows.forEach(x => console.log(x[0].padEnd(20) + ' | ' + x[1] + ' | ' + x[2] + 's'));
+rows.forEach(x => console.log(x[0].padEnd(20) + ' | ' + x[1] + ' | ' + x[2] + 's' + (x[3] ? '  ← 退出码非 0' : '')));
+const bad = rows.filter(x => x[3]);
+console.log(bad.length ? ('未全绿 ' + bad.length + ' 套：' + bad.map(x => x[0]).join('、')) : ('全绿 ' + rows.length + '/' + rows.length + ' 套'));

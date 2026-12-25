@@ -59,8 +59,8 @@ const uiChecks = [
   [/if\(!bk\|\|bk==='code'\|\|bk==='circuit'/, 'autoRefill guard 含 circuit'],
 ];
 uiChecks.forEach(([needle, name]) => ok(needle instanceof RegExp ? needle.test(ui) : ui.indexOf(needle) >= 0, name));
-// shelfCount circuit 分支：题量由 circuitCount() 封装累加 POOLS.circuit 各档（远端真题提交后的实现）
-ok(/function circuitCount\(\)/.test(ui) && /POOLS\.circuit\[d\]\.length/.test(ui), 'circuitCount 累加 POOLS.circuit 各档题量');
+// shelfCount circuit 分支：B2 分包后题量统一走 stdCount → Pool.count('circuit')（分类包未加载时按 0 计）
+ok(/function circuitCount\(\)\{return stdCount\('circuit'\);\}/.test(ui) && /Pool\.count\(key\)/.test(ui), 'circuitCount 经 stdCount 汇总 Pool.count 题量');
 
 // ---------- 4. 校验器与探针统计 ----------
 const poolTool = read('.build/_pools.cjs');

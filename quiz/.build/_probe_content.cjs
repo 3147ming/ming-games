@@ -19,6 +19,12 @@ vm.createContext(ctx);
 vm.runInContext("var __s={};var S={getItem:function(k){return __s[k]||null},setItem:function(k,v){__s[k]=v},removeItem:function(k){delete __s[k]}};function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}function ri(n){return Math.floor(Math.random()*n);}" + logic + '\n;\n' + net + '\n;\n' + state + '\n;\n' + core, ctx);
 const run = (code) => vm.runInContext(code, ctx);
 
+/* 批次十二 B2：产物里 POOLS 只剩空骨架，题库在 data/pools.json（构建时拆成 15 个分片）。
+   本探针在自建 vm 里直接注权威源，保持"同步读 POOLS"的原有断言语义。 */
+const fullPools = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'pools.json'), 'utf8'));
+ctx.__FULL = fullPools;
+run('POOLS = __FULL;');
+
 /* 题干 → 分类 */
 const FIXED = [
   ['geo', '有“母亲河”之称的中国河流是？'],

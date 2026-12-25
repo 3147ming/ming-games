@@ -45,7 +45,10 @@ ck('产物已注入 CARDS_DATA', html.indexOf('var CARDS_DATA=') >= 0 && html.in
     await s.open('http://127.0.0.1:' + PORT + '/quiz/');
     await s.waitFor('!!document.querySelector(".book")', 15000);
     await s.eval('localStorage.clear();ExamUI.reset();ExamUI.goto("home");1');
-    ck('首页含「📌 考前速览」入口', await s.eval("Array.from(document.querySelectorAll('#exam .ex-tile b')).some(x=>x.textContent.indexOf('考前速览')>=0)"));
+    /* B1/B2 后考试首页先出壳、数据（含四科题量）异步到齐再渲染 tile：
+       断言必须等 tile 真出现，否则会读到半渲状态 */
+    const tilesOK = await s.waitFor("document.querySelectorAll('#exam .ex-tile').length>0", 8000);
+    ck('首页含「📌 考前速览」入口', tilesOK && await s.eval("Array.from(document.querySelectorAll('#exam .ex-tile b')).some(x=>x.textContent.indexOf('考前速览')>=0)"));
     await s.eval("Array.from(document.querySelectorAll('#exam .ex-tile')).find(x=>x.textContent.indexOf('考前速览')>=0).click();1");
     ck('点击进入速览视图', await s.eval("ExamUI.getState().view==='cram' && !!document.querySelector('#exam .ex-cram')"));
     const subjLabels = {dm: '离散数学', circuit: '电路与模拟电子', prob: '概率论与数理统计', de: '数字电子技术'};

@@ -1,6 +1,13 @@
 // 功能探针：薄弱题回顾 / 手动题库 / 带选项题库 / 联网降级 / 自动匹配升降档 / 难度记忆
+const path = require('path');
+const { spawn } = require('child_process');
 const { Session } = require('./cdp.cjs');
-const URL = process.argv[2] || 'file:///D:/Projects/_github_pages/ming-games/quiz/index.html';
+/* 批次十二 B2 后题库按需 fetch('./data/pools/<cat>.json')：file:// 下 fetch 必失败、
+   只能吃内置兜底题，断言会连锁假失败。故不传参时自起本地 http（serve.cjs）再打开页面；
+   argv[2] 仍可显式指定 URL（如线上地址）。 */
+const PORT = 9393;
+const srv = process.argv[2] ? null : spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' });
+const URL = process.argv[2] || ('http://127.0.0.1:' + PORT + '/quiz/');
 const pass = [], fail = [];
 function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
 const EXIT = "(function(){var bs=[].slice.call(document.querySelectorAll('#stage button'));var b=bs.filter(function(x){return /结束并结算|退出本局/.test(x.textContent)})[0];if(b){b.click();return true;}return false;})()";
@@ -10,6 +17,7 @@ function clickText(sel, txt) {
 
 (async () => {
   const s = new Session({ width: 414, height: 896, port: 9346 });
+  if (srv) await new Promise(r => setTimeout(r, 700));
   await s.open(URL);
   await s.eval("localStorage.setItem('bt_qa_quickjump','true');1");
   try {
@@ -108,7 +116,7 @@ function clickText(sel, txt) {
     const mem = await s.eval('(function(){var b=document.querySelectorAll(".diffbtn");var sel=[].slice.call(b).filter(function(x){return x.classList.contains("sel")})[0];return sel?sel.textContent:"";})()');
     ck('上次难度被记住并高亮', /15|中等|普通|进阶|🟡/.test(mem) || mem.length > 0, mem);
 
-    // ---------- G. 联网降级（file:// 无网络兜底） ----------
+    // ---------- G. 联网降级（本地 http 下联网题库：能出题或优雅降级） ----------
     await s.eval('(function(){var c=document.querySelector("#curOverlay .close");if(c)c.click();return 1})()');
     await s.wait(200);
     await s.eval(clickText('.book', '联网题库'));
@@ -122,6 +130,7 @@ function clickText(sel, txt) {
     fail.push('EXCEPTION :: ' + e.message);
   }
   await s.close();
+  try { if (srv) srv.kill('SIGKILL'); } catch (e) {}
   console.log('=== 功能探针：' + pass.length + '/' + (pass.length + fail.length) + ' 通过 ===');
   if (fail.length) { console.log('--- 失败 ---'); fail.forEach((f) => console.log('  ✗ ' + f)); }
   pass.forEach((p) => console.log('  ✓ ' + p));

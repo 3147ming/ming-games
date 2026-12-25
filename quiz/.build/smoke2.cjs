@@ -1,6 +1,13 @@
 // 全流程冒烟：书架 → 数学(自动匹配)答题 → 不会 → 结算重放 → 编程检测 → 音乐 → 设置 → 统计
+const path = require('path');
+const { spawn } = require('child_process');
 const { Session } = require('./cdp.cjs');
-const url = process.argv[2] || 'file:///D:/Projects/_github_pages/ming-games/quiz/index.html';
+/* 批次十二 B2 后题库按需 fetch('./data/pools/<cat>.json')：file:// 下 fetch 必失败、
+   只能吃内置兜底题，断言会连锁假失败。故不传参时自起本地 http（serve.cjs）再打开页面；
+   argv[2] 仍可显式指定 URL（如线上地址）。 */
+const PORT = 9392;
+const srv = process.argv[2] ? null : spawn(process.execPath, [path.join(__dirname, 'serve.cjs'), String(PORT)], { stdio: 'ignore' });
+const url = process.argv[2] || ('http://127.0.0.1:' + PORT + '/quiz/');
 const pass = [], fail = [];
 function ck(name, cond, extra) { (cond ? pass : fail).push(name + (extra ? ' :: ' + extra : '')); }
 
@@ -22,6 +29,7 @@ async function playUntilEnd(s, maxQ) {
 
 (async () => {
   const s = new Session({ width: 414, height: 896, port: 9342 });
+  if (srv) await new Promise(r => setTimeout(r, 700));
   await s.open(url);
   try {
     await s.ensureLoaded();   // 线上先验文档完整性（抓包代理会截断 HTML），不健康自动重载
@@ -144,6 +152,7 @@ async function playUntilEnd(s, maxQ) {
     fail.push('EXCEPTION :: ' + e.message);
   }
   await s.close();
+  try { if (srv) srv.kill('SIGKILL'); } catch (e) {}
   console.log('=== 冒烟结果：' + pass.length + '/' + (pass.length + fail.length) + ' 通过 ===');
   if (fail.length) { console.log('--- 失败 ---'); fail.forEach((f) => console.log('  ✗ ' + f)); }
   pass.forEach((p) => console.log('  ✓ ' + p));
