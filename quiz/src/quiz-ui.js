@@ -4515,13 +4515,14 @@ function submitHand(Q,code,btn,msgEl){
 /* ---------- 任务4：背景音乐 ---------- */
 // 曲目按「基名 + 扩展名链」探测：放 flower-dance.flac / flower-dance.wav 都能认
 var AUDIO_EXTS=['mp3','flac','wav','m4a','ogg','aac'];
+/* 默认名单只列「audio/ 里确实有文件」的曲目：以前还挂着 Summer / Luv Letter / 卡农（钢琴版）
+   三个占位条目，但 audio/ 从来没有对应文件，面板打开的第一帧会先列出来、探测完才摘掉，
+   手机慢网下就是「点进去 → 提示文件缺失」的那一幕。现已移除；这三首（以及任何新歌）把文件
+   放进 quiz/audio/ 后，在面板下方「📁 从 audio/ 添加」填文件名（summer / luv-letter / canon）即可录入。 */
 var MUSIC_DEFAULT=[
   {name:'🎹 内置轻音乐（免文件）',synth:true},
   {name:'Flower Dance',base:'audio/flower-dance',exts:AUDIO_EXTS},
-  {name:'Windy Hill',base:'audio/windy-hill',exts:AUDIO_EXTS},
-  {name:'Summer',base:'audio/summer',exts:AUDIO_EXTS},
-  {name:'Luv Letter',base:'audio/luv-letter',exts:AUDIO_EXTS},
-  {name:'卡农（钢琴版）',base:'audio/canon',exts:AUDIO_EXTS}
+  {name:'Windy Hill',base:'audio/windy-hill',exts:AUDIO_EXTS}
 ];
 var MUSIC_CFG_KEY='bt_qa_music';
 var bgm=null,musicList=[],musicIdx=0,musicLoop=true,musicVol=0.5,musicPlaying=false,musicFailStreak=0,musicErrMsg='',musicOv=null;
@@ -4696,7 +4697,7 @@ function openMusic(){
   var ov=overlayPanel('🎵 背景音乐');
   ov.p.id='musicPanel';
   musicOv=ov;
-  ov.p.appendChild(ht('div','hint','「🎹 内置轻音乐」免文件即可播放。其它曲目支持 mp3 / flac / wav / m4a / ogg / aac：把文件放进 quiz/audio/，命名成 flower-dance.mp3、windy-hill.mp3 这种「小写 + 连字符」即可自动识别（扩展名会自动探测）；文件名不规范就用「➕ 添加」导入（存本机，无命名限制，离线也能播）。默认关闭，状态会被记住。　新增「📁 从 audio/ 添加」：把任意命名的文件放进 quiz/audio/ 后填文件名即可自动探测扩展名。quiz/audio/ 里的 mp3 会随发布一起上线（线上可直接播放）；没有文件的曲目会被自动隐藏，不会挂在列表里。'));
+  ov.p.appendChild(ht('div','hint','「🎹 内置轻音乐」免文件即可播放。列表只列 audio/ 里确实有文件的曲目（现为 Flower Dance、Windy Hill），没有文件的不显示、也不会提示缺失。要加歌：把 mp3 / flac / wav / m4a / ogg / aac 放进 quiz/audio/，在下方「📁 从 audio/ 添加」填文件名（小写 + 连字符，如 summer、luv-letter、canon），扩展名会自动探测；文件名不规范就用「➕ 添加」导入（存本机，无命名限制，离线也能播）。默认关闭，状态会被记住。'));
   var now=h('div');now.style.textAlign='center';now.style.margin='10px 0 4px';
   var nameEl=ht('div',null,(musicList[musicIdx]||{}).name||'—');nameEl.id='mpName';
   nameEl.style.cssText='font-size:17px;font-weight:800;color:var(--purple-d)';
