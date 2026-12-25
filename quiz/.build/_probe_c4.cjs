@@ -32,16 +32,16 @@ function isNewStem(q) { return OLD_STEMS.indexOf((q || '').trim()) < 0; }
     const hasEng = await s.eval("(function(){return [].slice.call(document.querySelectorAll('.book')).some(function(x){return x.textContent.indexOf('英语')>=0;});})()");
     ck('书架有「英语」书', hasEng === true);
 
-    // 进英语 → 选择题 → 简单
+    // 进英语 → 选择题 → 简单（线上首进分类要先拉分片，固定 300ms 不够，改等真实元素出现）
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('.book')).filter(function(x){return x.textContent.indexOf('英语')>=0;})[0];b.click();return 1;})()");
-    await s.wait(300);
+    await s.waitFor("document.querySelectorAll('.secbtn').length>0", 8000);
     const secClicked = await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('.secbtn')).filter(function(x){return x.textContent.indexOf('选择题')>=0;})[0];if(!b)return 0;b.click();return 1;})()");
     ck('英语分类有「选择题」板块', secClicked === 1);
-    await s.wait(300);
+    await s.waitFor("document.querySelectorAll('.diffbtn').length>0", 8000);
     // 点 🟢 简单（注意 [0] 是「🤖 自动匹配」无限模式，不能选）
     const diffClicked = await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('.diffbtn')).filter(function(x){return x.textContent.indexOf('简单')>=0;})[0];if(!b)return 0;b.click();return 1;})()");
     ck('选「简单」难度档', diffClicked === 1);
-    await s.wait(300);
+    await s.waitFor("(function(){return [].slice.call(document.querySelectorAll('#curOverlay .btn')).some(function(x){return x.textContent.indexOf('开始出题')>=0;});})()", 8000);
     const started = await s.eval("(function(){var g=[].slice.call(document.querySelectorAll('#curOverlay .btn')).filter(function(x){return x.textContent.indexOf('开始出题')>=0;})[0];if(!g)return 0;g.click();return 1;})()");
     ck('点「开始出题」进入答题', started === 1);
     await s.wait(500);

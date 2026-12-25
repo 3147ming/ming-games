@@ -2291,7 +2291,26 @@ function stdCount(key){return (typeof Pool!=='undefined'&&Pool.count(key))||((PO
 /* 出题前异步闸门：只有真实分类才等对应分片（math/online 是动态生成，无分片） */
 function withPool(bk,fn){
   if(bk&&typeof Pool!=='undefined'&&Object.prototype.hasOwnProperty.call(POOLS,bk)&&!Pool.loaded(bk)){
-    return Pool.ensure(bk).then(function(){return fn();});
+    /* 慢网（线上首次进某分类约 0.5s+）不给反馈会像「点了没反应」：
+       超过 250ms 仍未到就提示一次；加载结束（成功或降级兜底）后撤掉这条提示 */
+    var _tid=setTimeout(function(){
+      if(Pool.loaded(bk))return;
+      toast('⏳ 正在加载题库…');
+    },250);
+    var _clear=function(){
+      clearTimeout(_tid);
+      try{
+        var t=document.getElementById('toast');
+        if(t&&/正在加载题库/.test(t.textContent||'')){t.textContent='';t.className='';}
+      }catch(e){}
+    };
+    return Pool.ensure(bk).then(function(){
+      _clear();
+      return fn();
+    },function(){
+      _clear();
+      return fn();
+    });
   }
   return fn();
 }
