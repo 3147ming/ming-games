@@ -413,15 +413,21 @@ function applySection(qs){
   if(qaSection!=='fill')return qs;
   return qs.map(function(x){
     if(!x)return x;
-    return {q:x.q,a:x.a,opts:null,alts:x.alts,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:1,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak,sol:x.sol,steps:x.steps,img:x.img,form:x.form};
+    /* 判断题（两选项）和计算/证明题不属于「把选择题摘掉选项」这一套：
+       判断题保持两选项，非选择题本来就无选项。只把真正的四选一摘成填空。 */
+    if(x.type==='tf'||x.type==='calc'||x.type==='proof'||x.type==='fill')return x;
+    return {q:x.q,a:x.a,opts:null,alts:x.alts,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:1,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak,sol:x.sol,steps:x.steps,img:x.img,form:x.form,type:x.type,hint:x.hint};
   });
 }
 /* ---------- 批次十三：同一道题的三种形态（🎯 选择 / ✍️ 填空 / ⌨️ 敲代码） ----------
    设计：题干与答案永远不动，只在「怎么答」上换形态；换完这一题从没答状态重来，不重开整局。
    敲代码形态只对自带参考解（sol/steps/task）的题开放 —— 没有参考解就无法判分，绝不伪造。 */
-function formName(f){return f==='code'?'⌨️ 敲代码':(f==='fill'?'✍️ 填空':'🎯 选择');}
+function formName(f){return f==='code'?'⌨️ 敲代码':(f==='fill'?'✍️ 填空':(f==='calc'?'📐 计算题':(f==='proof'?'🧠 证明题':(f==='tf'?'✓ 判断题':'🎯 选择'))));}
 function formOf(q){
   if(!q)return 'choice';
+  if(q.type==='proof')return 'proof';
+  if(q.type==='calc')return 'calc';
+  if(q.type==='tf')return 'tf';
   if(q.hand)return 'code';
   if(q.fillin)return 'fill';
   if(q.opts&&q.opts.length)return 'choice';
@@ -474,6 +480,10 @@ function toForm(q,form){
 }
 /* 可切换形态清单（含当前形态）；只有 2 个及以上才会显示「重新选择题型」按钮 */
 function formOptions(q){
+  /* 判断 / 计算 / 证明题不提供换形态：判断题只有两项，硬派生四选一会冒出
+     「以上都不对 / 不确定」这种废选项；计算与证明题靠解题过程，换成四选一就失去意义。 */
+  var _t=q&&q.type;
+  if(_t==='proof'||_t==='calc'||_t==='tf')return [{k:_t,n:formName(_t),d:'本类题型固定'}];
   var cur=formOf(q),out=[{k:cur,n:formName(cur),d:'当前形态'}];
   ['choice','fill','code'].forEach(function(f){
     if(f===cur)return;
@@ -631,6 +641,8 @@ function needScratch(Q, bk) {
   if (!Q) return false;
   if (Q.scratch === true) return true;   /* 单题标记优先 */
   if (Q.hand || Q.code) return false;    /* 代码手写 / 读代码 / 补全：已有编辑器或会遮挡代码 */
+  /* 计算题 / 证明题要写过程（矩阵、哈斯图、闭包），草稿板是最常用的地方 */
+  if (Q.type === 'calc' || Q.type === 'proof') return true;
   if (bk === 'math') return true;        /* 数学全部 */
   if (bk === 'science' && /计算|多少|等于|求|速度|压强|电流|电压|电阻|功率|面积|体积|浓度|质量|密度|浮力|热量|公式|路程|时间/.test(String(Q.q))) return true;
   return false;
@@ -750,7 +762,15 @@ function showQuestion(){
   var pb=h('div','pbar'+(autoMode?' inf':''));var pbi=h('i');pbi.style.width=(autoMode?'100%':(Math.round((qidx+1)/Math.max(1,total)*100)+'%'));pb.appendChild(pbi);card.appendChild(pb);
   var hud=h('div','hud');
   /* 4.0.1-1：自定义题库里混着填空/计算/实验时，别再固定写「选择题」 */
-  var sec=ht('span','chip sec',customMixed?'📄 混合试卷':sectionName(qaSection));
+  /* 批次十四：题卡左上那个 chip 显示题型（判断 / 计算 / 证明），不再一律写「填空题」 */
+  var _secName=(function(){
+    var t=Q&&Q.type;
+    if(t==='tf')return '✓ 判断题';
+    if(t==='calc')return '📐 计算题';
+    if(t==='proof')return '🧠 证明题';
+    return customMixed?'📄 混合试卷':sectionName(qaSection);
+  })();
+  var sec=ht('span','chip sec',_secName);
   sec.title='点击切换板块';
   if(typeKey&&typeKey.indexOf('b:')===0&&typeKey!=='b:online'&&typeKey!=='b:weak'&&typeKey!=='b:srs'&&typeKey!=='b:round'){sec.onclick=function(){switchSection();};}
   hud.appendChild(sec);
@@ -842,7 +862,36 @@ function showQuestion(){
   // P0-5：AI 生成的题标注「未审核」，提醒答案未经人工核对
   if(Q&&Q.ai)card.appendChild(ht('div','hint','🤖 AI 生成题 · 未审核（答案未经人工核对，书架「🗑 清空 AI 补充题」可删）'));
   // 选项 / 手写输入 / 填空
-  if(Q.hand){
+  if(Q&&Q.type==='proof'){
+    /* 证明题：写过程 → 对照参考答案自评（无法自动判分，也不假装判得准） */
+    var pw=h('div');pw.style.marginTop='6px';
+    var pta=document.createElement('textarea');
+    pta.className='provinp';pta.rows=7;
+    pta.placeholder='写出证明过程（不会自动判分；写完可对照参考答案自评）';
+    pta.style.cssText='width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #d8d3e6;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical;background:#fff';
+    pta.setAttribute('autocapitalize','off');pta.setAttribute('autocorrect','off');pta.setAttribute('spellcheck','false');
+    pw.appendChild(pta);card.appendChild(pw);
+    var pshow=h('button','btn ghost provbtn','📖 看参考答案 / 关键步骤');pshow.style.width='100%';
+    var pbox=h('div');pbox.style.cssText='display:none;margin-top:6px;text-align:left';
+    pshow.onclick=function(){
+      if(pbox.style.display==='none'){
+        clearNode(pbox);
+        var t1=h('div','hint','结论：'+String(Q.a||''));
+        pbox.appendChild(t1);
+        if(Q.sol){var s=h('div','hint','完整证明：'+Q.sol);pbox.appendChild(s);}
+        if(Q.steps){var st=h('div','hint','关键步骤：'+Q.steps);pbox.appendChild(st);}
+        pbox.style.display='block';
+      }else{pbox.style.display='none';}
+    };
+    card.appendChild(pshow);card.appendChild(pbox);
+    var prow=h('div','row');prow.style.marginTop='8px';
+    var pok=h('button','btn gold provbtn','✅ 我写对了');pok.style.flex='1';
+    var pno=h('button','btn ghost provbtn','❌ 没写对');pno.style.flex='1';
+    pok.onclick=function(){answer(true,pta.value,Q.a,null,{note:'（自评）'});};
+    pno.onclick=function(){answer(false,pta.value,Q.a,null,{note:'（自评）'});};
+    prow.appendChild(pok);prow.appendChild(pno);card.appendChild(prow);
+    var punk=h('button','unkbtn','😵 不会 · 记入薄弱题');punk.onclick=function(){markUnknown();};card.appendChild(punk);
+  }else if(Q.hand){
     var ta=document.createElement('textarea');
     ta.className='codeinp';ta.rows=6;
     ta.placeholder='// 写你的代码（JS 可直接自测）';
@@ -900,7 +949,7 @@ function showQuestion(){
 }
 /* 作答后锁死所有可点的东西：选项、不会、填空输入框与提交、手写输入框与 AI 提交。
    现在答错会停住不跳，留着点了没反应的按钮比直接禁掉更让人困惑。 */
-function lockOpts(){var bs=stageEl.querySelectorAll?stageEl.querySelectorAll('.obtn,.unkbtn,.codeinp,.qcard .row .btn'):[];try{[].slice.call(bs).forEach(function(b){b.disabled=true;});}catch(e){}}
+function lockOpts(){var bs=stageEl.querySelectorAll?stageEl.querySelectorAll('.obtn,.unkbtn,.codeinp,.provinp,.provbtn,.qcard .row .btn'):[];try{[].slice.call(bs).forEach(function(b){b.disabled=true;});}catch(e){}}
 // 反馈条进固定预留区（#fbzone）；没有预留区时（结算页等）回退到旧逻辑
 function appendFb(fb){
   var z=stageEl.querySelector?stageEl.querySelector('#fbzone'):null;
@@ -1243,8 +1292,7 @@ function answer(correct,given,ans,btn,opt){
       appendExp(fbR,Q);appendSrc(fbR,Q);appendNextChip(fbR);
     }
     else{
-      if(_roundR){
-        /* 「只练这几题」不是薄弱题本：答错只是原地保留，别往 bt_qa_weak 里塞一条 b:round */
+      if(_roundR){        /* 「只练这几题」不是薄弱题本：答错只是原地保留，别往 bt_qa_weak 里塞一条 b:round */
         fbR.textContent='❌ 正确答案：'+ans+'（仍在本轮错题里，稍后可再练）';
       }else{
         /* P1-2：回顾里答错要计数 +1（此前只提示「保留」，次数不会涨） */
@@ -1303,7 +1351,12 @@ function answer(correct,given,ans,btn,opt){
   var fb=h('div','fb '+(correct?'ok':'no'));fb.setAttribute('role','status');fb.setAttribute('aria-live','polite');
   if(opt.note){
     var noteTxt=(correct?'✅ 判为正确 '+(first?'＋10':'＋5'):('❌ 判为不正确'+((first&&_pen)?'　（−5 分）':'')))+'　'+opt.note;
-      if(correct){fb.textContent=noteTxt;appendExp(fb,Q);appendSrc(fb,Q);appendNextChip(fb);}
+      if(correct){
+        fb.textContent=noteTxt;appendExp(fb,Q);
+        /* 计算题 / 证明题答对也把解题过程摊开 —— 结论对了不等于过程对，过程才是这几分的重点 */
+        if(Q&&(Q.type==='calc'||Q.type==='proof')){appendSol(fb,Q);appendSteps(fb,Q);}
+        appendSrc(fb,Q);appendNextChip(fb);
+      }
       else{
         fb.appendChild(ht('div','fbm',noteTxt));
         /* 手写题由 AI 评判（耗时、每次都要钱），不给「重试」；但必须给解析与正确写法 ——
@@ -1314,7 +1367,7 @@ function answer(correct,given,ans,btn,opt){
     fb.textContent=correct?(first?'✅ 答对了！＋10':'✅ 重试答对了！＋5')
       :('❌ 正确答案：'+ans+((first&&_pen)?'　（−5 分）':''));
     if(!correct){appendSol(fb,Q);appendSteps(fb,Q);appendExp(fb,Q);appendSrc(fb,Q);if(canRewrite(Q))appendRewriteChip(fb);appendNextChip(fb);}
-    else{appendExp(fb,Q);appendSrc(fb,Q);appendNextChip(fb);}
+    else{appendExp(fb,Q);if(Q&&(Q.type==='calc'||Q.type==='proof')){appendSol(fb,Q);appendSteps(fb,Q);}appendSrc(fb,Q);appendNextChip(fb);}
   }
   if(_promoTip)fb.appendChild(ht('div','fpromo',_promoTip));   // C7：升档挑战 n/2
   appendFb(fb);
@@ -3553,7 +3606,7 @@ function isAcademic(name){return ACADEMIC_RE.test(String(name||''));}
 /* 4.0.1-1：题型。取值缺省/未知一律按 choice 处理（旧题库无 type 字段，行为不变）。
    choice=四选一；fill=填空；calc=计算；experiment=实验探究（后三者走输入框判分）。 */
 var QTYPE_NAME={choice:'单选',fill:'填空',calc:'计算',experiment:'实验'};
-function qTypeOf(Q){var t=Q&&Q.type;return (t==='fill'||t==='calc'||t==='experiment')?t:'choice';}
+function qTypeOf(Q){var t=Q&&Q.type;return (t==='fill'||t==='calc'||t==='experiment'||t==='proof')?t:'choice';}
 function isNonChoiceQ(Q){return qTypeOf(Q)!=='choice';}
 /* 4.0.1-4：「作者是」不能无条件拦 —— 会误杀「《红楼梦》的作者是谁？」这种正常文学题；
    只有它和「出版/图书/词条」一起出现（书目元信息题）才拦。 */

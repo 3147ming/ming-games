@@ -94,6 +94,13 @@
        非选择题（fill/calc/experiment）只要题干与答案非空。缺省 type 一律按选择题走老逻辑。 */
     function validItem(it) {
         if (!it) { return false; }
+        /* 判断题：只有「对 / 错」两项，答案必须是其中之一（布尔也接受，入库前统一成中文） */
+        if (it.type === 'tf') {
+            var tq = (it.q == null) ? '' : String(it.q).trim();
+            var ta = (it.a == null) ? '' : String(it.a).trim();
+            var tav = (ta === '对' || ta === '错' || ta === 'true' || ta === 'false') ? ta : '';
+            return !!(tq && tav);
+        }
         if (NON_CHOICE[it.type]) {
             var q = (it.q == null) ? '' : String(it.q).trim();
             var a = (it.a == null) ? '' : String(it.a).trim();

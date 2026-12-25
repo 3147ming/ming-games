@@ -10,11 +10,17 @@ const data = P.load();
 const v = P.validate(data);
 ok(v.errs.length === 0, '题库字段/选项/去重/标签校验全通过', v.errs.slice(0, 3).join('; '));
 ok(v.stats.subjects === 15, '15 个分类', String(v.stats.subjects));
-ok(v.stats.questions === 2349, '2349 道题（批次十一 code 88→200，净增 112）', String(v.stats.questions));
-ok(v.stats.withDistractors === 2349, '2349 道三干扰项题（全库无定制干扰项归零）', String(v.stats.withDistractors));
+/* 题量基线：批次十一 code 88→200（2349），批次十四 dm 250→400（2499）；
+   其中 107 道是 dm 新增的判断题/填空题/计算题/证明题（无干扰项，it[3]=null） */
+const TOTAL_Q = 2499, NON_CHOICE_Q = 107;
+ok(v.stats.questions === TOTAL_Q, TOTAL_Q + ' 道题（批次十四 dm 250→400）', String(v.stats.questions));
+ok(v.stats.withDistractors === TOTAL_Q - NON_CHOICE_Q, (TOTAL_Q - NON_CHOICE_Q) + ' 道三干扰项题（其余 ' + NON_CHOICE_Q + ' 道为非四选一形态）', String(v.stats.withDistractors));
 ok(v.stats.withCandidates === 0, '0 道四候选题（code 22 条已去重复答案项）', String(v.stats.withCandidates));
-ok(v.stats.plain === 0, '0 道走随机兜底（人工同类错误干扰项全覆盖）', String(v.stats.plain));
-ok(v.stats.meta === 2349, '2349 道带解析/来源（全库 noExp 归零）', String(v.stats.meta));
+ok(v.stats.plain === NON_CHOICE_Q, NON_CHOICE_Q + ' 道无干扰项题（dm 判断/填空/计算/证明，按设计不给选项）', String(v.stats.plain));
+ok(v.stats.meta === TOTAL_Q, TOTAL_Q + ' 道带解析/来源（全库 noExp 归零）', String(v.stats.meta));
+/* dm 五档题量（期末考点分档） */
+const dmN = [0, 1, 2, 3, 4].map(g => (data.dm[String(g)] || []).length).join('/');
+ok(dmN === '70/83/91/77/79', 'dm 五档题量 70/83/91/77/79（共 400）', dmN);
 
 /* code 分类的语言标签必须都在 UI 的 CODE_LANGS 白名单内 */
 const SB = require('./_sandbox.cjs');

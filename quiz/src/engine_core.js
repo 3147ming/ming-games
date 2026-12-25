@@ -171,11 +171,11 @@ var QA_DIFFS_DE=[
  {n:'⚡ 精通',d:'555/存储器/ADC·DAC',cnt:20}
 ];
 var QA_DIFFS_DM=[
- {n:'🧩 入门',d:'集合概念/元素与子集',cnt:12},
- {n:'🔗 基础',d:'集合运算/笛卡尔积/容斥',cnt:12},
- {n:'🧠 进阶',d:'命题联结词/真值表',cnt:12},
- {n:'🧰 熟练',d:'等价演算/主范式/完备集',cnt:12},
- {n:'⚡ 精通',d:'推理理论/谓词逻辑/量词',cnt:12}
+ {n:'🧩 集合与计数',d:'集合运算/幂集·笛卡尔积/容斥计数',cnt:12},
+ {n:'🔗 关系与偏序',d:'关系性质/三个闭包/哈斯图与 8 个特殊元',cnt:12},
+ {n:'🕸 图论与树',d:'邻接·可达矩阵/最短路/树与树叶',cnt:12},
+ {n:'🧠 命题逻辑',d:'真值表/主析取·主合取/公式类型判断',cnt:12},
+ {n:'⚡ 谓词逻辑与代数',d:'符号化/推理证明/群·布尔代数',cnt:12}
 ];
 var QA_DIFFS_PROB=[
  {n:'🎲 入门',d:'样本空间/古典概型/加法公式',cnt:22},
@@ -198,6 +198,12 @@ function addExtra(bk,list){var o=loadExtra(),cur=Array.isArray(o[bk])?o[bk]:[],s
 function genStdPool(key){return function(n,diff){
  var manual=POOLS[key]||[],extra=extraPool(key);
  var src=pickPoolByDiff(manual,diff);
+ /* 批次十四：池里带非选择题型时，按当前板块过滤（dm 的选择题板块只出选择/判断，
+    填空板块只出填空/计算/证明）。没有显式 type 的分类完全沿用老逻辑，行为不变。 */
+ var _sec=(typeof qaSection!=='undefined')?qaSection:'choice';
+ if(_sec&&poolHasTypedSection(src)){
+  src=src.filter(function(it){return sectionWantsType(poolTypeOf(it),_sec);});
+ }
  /* P0-2：跨局 recent 队列 —— 优先出最近没出过的，避免「40 题做两遍」跨局也重复 */
  var _rk='bt_qa_recent_std_'+key;
  var recent=(function(){try{return JSON.parse(S.getItem(_rk)||'[]')||[]}catch(e){return[]}})();
@@ -324,7 +330,42 @@ function ansClass(s){return QALogic.ansClass(s)}
 /* P0-1：否定式题干（「不包括 / 不属于 / 以下哪个不是 …」）。
    这类题没有定制干扰项时随机补选项 ⇒ 多个选项都可能成立（多解），一律不许兜底。 */
 var NEG_Q_RE=/不包括|不属于|以下哪个不是|以下哪项不是|错误的是|不正确的是|不正确的|不是.*的是/;
-function mkFromPool(item,pool){var ans=String(item[1]),seen={};seen[ans]=1;var ws=[];
+/* 批次十四：池内题型（meta.type）—— dm 期末题库要用到判断/计算/证明三种非四选一形态。
+   choice（缺省）= 四选一；tf = 判断题（固定「对 / 错」两项）；fill/calc/proof = 不给选项，
+   填空走输入框判分，计算题判最终答案并给解题步骤，证明题写过程后自评（不自动判分）。 */
+function poolTypeOf(it){
+ var m=(it&&it[4]&&typeof it[4]==='object')?it[4]:{};
+ return String(m.type||(it&&it.type)||'choice');
+}
+function poolHasTypedSection(pool){
+ for(var i=0;i<pool.length;i++){if(poolTypeOf(pool[i])!=='choice')return true;}
+ return false;
+}
+/* 板块 ↔ 题型：选择题板块出「选择 + 判断」；填空题板块出「填空 + 计算 + 证明」 */
+function sectionWantsType(t,sec){
+ if(sec==='fill')return t==='fill'||t==='calc'||t==='proof';
+ return t==='choice'||t==='tf';
+}
+function mkFromPool(item,pool){
+ var meta=(item[4]&&typeof item[4]==='object')?item[4]:{};
+ var _t=poolTypeOf(item);
+ var _ans=String(item[1]);
+ if(_t!=='choice'){
+  var _o={q:item[0],a:_ans,type:_t};
+  if(_t==='tf')_o.opts=['对','错'];
+  else{_o.opts=null;_o.fillin=(_t==='fill')?1:0;}
+  if(meta.exp)_o.exp=meta.exp;
+  if(item.exp)_o.exp=item.exp;
+  if(meta.src)_o.src=meta.src;
+  if(item.src)_o.src=item.src;
+  if(meta.sol)_o.sol=meta.sol;
+  if(meta.steps)_o.steps=meta.steps;
+  if(meta.img)_o.img=meta.img;
+  if(meta.hint)_o.hint=meta.hint;
+  if(meta.tag)_o.tag=meta.tag;
+  return _o;
+ }
+ var ans=_ans,seen={};seen[ans]=1;var ws=[];
  /* P0-1：定制干扰项优先（item[3] 管道串 / item.opts） */
  var custom=item[3]||item.opts;
  if(custom){

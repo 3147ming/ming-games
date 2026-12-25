@@ -52,7 +52,7 @@
     "file": "pools/de.json"
   },
   "dm": {
-    "count": 250,
+    "count": 400,
     "file": "pools/dm.json"
   },
   "prob": {
