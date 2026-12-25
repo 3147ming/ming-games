@@ -39,6 +39,11 @@ const markers = [
   ['难度面板语言警示', '尚未设置语言'],
   ['书架语言副标题', '全部语言'],
   ['C 规范注释', 'C 代码规范（本项目统一）'],
+  ['未设置语言时默认锁 C', "return ['c','all']"],
+  ['重新选择题型按钮', '重新选择题型'],
+  ['三形态派生层', 'function toForm('],
+  ['导入前拉全量题库查重', 'ensureAll'],
+  ['音频探测按响应类型判定', "text\\/html|application\\/json"],
 ];
 markers.forEach(([name, needle]) => ck('线上含「' + name + '」', onlineHtml.indexOf(needle) >= 0));
 

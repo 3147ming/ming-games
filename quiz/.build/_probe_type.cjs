@@ -194,7 +194,9 @@ const MIX = [
     ck('实际发出的出题 prompt 含 type 与「opts 留空数组」', /"type"/.test(promptSeen) && /opts 留空数组/.test(promptSeen), String(promptSeen).slice(0, 60));
 
     await s.eval("(function(){var b=[].slice.call(document.querySelectorAll('#stage .btn')).filter(function(x){return /入库并开始/.test(x.textContent)})[0];if(b)b.click();return 1;})()");
-    await s.waitFor("!!document.querySelector('#stage .qcard')", 12000);
+    /* 批次十三起，入库前要先把内置题库分包拉回来做跨库查重（异步 1~2s），
+       预览页 DOM 还在原地 —— 所以不能只等 .qcard（预览卡也在 #stage 里），要等真正的答题 HUD 出现。 */
+    await s.waitFor("!!document.querySelector('#stage .hud .chip.sec')", 20000);
     const hud2 = await txt('#stage .hud .chip.sec');
     ck('入库开局的 HUD 是「混合试卷」', /混合试卷/.test(hud2), hud2);
     const types2 = JSON.parse(await s.eval("JSON.stringify(qlist.map(function(Q){return Q.type||'choice';}))"));

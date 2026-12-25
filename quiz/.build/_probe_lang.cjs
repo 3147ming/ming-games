@@ -91,12 +91,17 @@ try {
   /* ---------- 3. 档案缺失：unset + UI 文案 ---------- */
   setProfile(null);
   ck('档案缺失 → codeLangState().mode==="unset"', E.codeLangState().mode === 'unset', E.codeLangState().mode);
-  ck('档案缺失 → 不过滤（codeAllowedLangs()===null）', E.codeAllowedLangs() === null, String(E.codeAllowedLangs()));
+  /* 批次十三口径改动：unset 不再放行全部语言，默认锁 C + 通用题（学员学 C 时不许冒 JS） */
+  ck('档案缺失 → 默认只出 C + 通用（codeAllowedLangs()===[\'c\',\'all\'])',
+    JSON.stringify(E.codeAllowedLangs()) === JSON.stringify(['c', 'all']), JSON.stringify(E.codeAllowedLangs()));
   /* 旧格式 {done:true,langs:[]} 也必须落回 unset，不能误判成「只出 c」 */
   setProfile({ done: true, skipped: true, langs: [], level: 0, rank: 0 });
   ck('旧档案 {done:true,langs:[]} 兼容为 unset', E.codeLangState().mode === 'unset', E.codeLangState().mode);
+  ck('unset 下 JS 题被 langGuard 拦下', E.langGuard([{ q: 'js', tag: 'js' }, { q: 'c', tag: 'c' }, { q: 'a', tag: 'all' }]).length === 2,
+    String(E.langGuard([{ q: 'js', tag: 'js' }, { q: 'c', tag: 'c' }, { q: 'a', tag: 'all' }]).length));
+  setProfile(null);
   const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'quiz-ui.js'), 'utf8');
-  ck('难度面板 unset 红字警示文案存在', ui.indexOf('⚠️ 尚未设置语言：当前会出全部语言题（含 Java / Python / JS）。点这里只出 C / C++') >= 0);
+  ck('难度面板 unset 红字警示文案存在', ui.indexOf('⚠️ 尚未设置语言：默认只出 C / C++ 题（语言无关的通用题也照出）。点这里做检测或改成其他语言') >= 0);
   ck('难度面板 all 灰字文案存在', ui.indexOf('当前出全部语言题（你选择过「跳过」）· 点这里指定语言') >= 0);
   ck('书架卡副标题「全部语言」存在', ui.indexOf("_st2.mode==='only'?") >= 0 && ui.indexOf("'全部语言'") >= 0);
   ck('语言无关补池行已删除', ui.indexOf("fill(poolWith(false),1500)") < 0);

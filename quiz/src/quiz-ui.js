@@ -290,7 +290,7 @@ function makeBook(icon,name,bk,cn,best,count,isCustom){
   b.appendChild(ht('div','ic',icon));
   b.appendChild(ht('div','nm',name));
   /* 块4：编程卡片副标题 —— only 显示所选语言，否则「全部语言」 */
-  if(bk==='code'){var _st2=codeLangState();b.appendChild(ht('div','muted',_st2.mode==='only'?_st2.langs.map(langName).join(' · '):'全部语言'));}
+  if(bk==='code'){var _st2=codeLangState();b.appendChild(ht('div','muted',_st2.mode==='only'?_st2.langs.map(langName).join(' · '):(_st2.mode==='all'?'全部语言':'默认 C · 点难度面板可改')));}
   var meta=h('div','meta');
   if(count&&String(count).length>8)meta.style.flexWrap='wrap';
   var _hasBest=(best!=null&&best!=='');   /* C6：0 / 负分也是成绩，只有 null 才是未挑战 */
@@ -339,7 +339,7 @@ function pickDiffPanelSync(bk,cb){
       var p=getCodeProfile();
       ov.p.appendChild(ht('div','okmsg','已检测：'+_st.langs.map(langName).join(' · ')+' · '+levelName(p.rank)));
     }else{
-      var _langTip=ht('div',_st.mode==='unset'?'warn':'muted',_st.mode==='unset'?'⚠️ 尚未设置语言：当前会出全部语言题（含 Java / Python / JS）。点这里只出 C / C++':'当前出全部语言题（你选择过「跳过」）· 点这里指定语言');
+      var _langTip=ht('div',_st.mode==='unset'?'warn':'muted',_st.mode==='unset'?'⚠️ 尚未设置语言：默认只出 C / C++ 题（语言无关的通用题也照出）。点这里做检测或改成其他语言':'当前出全部语言题（你选择过「跳过」）· 点这里指定语言');
       _langTip.style.cursor='pointer';
       _langTip.style.textDecoration='underline';
       _langTip.onclick=function(){closeOverlay(ov);codeQuestionnaire(function(){pickDiffPanel(bk,cb);});};
@@ -413,8 +413,77 @@ function applySection(qs){
   if(qaSection!=='fill')return qs;
   return qs.map(function(x){
     if(!x)return x;
-    return {q:x.q,a:x.a,opts:null,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:x.fillin,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak};
+    return {q:x.q,a:x.a,opts:null,alts:x.alts,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:1,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak,sol:x.sol,steps:x.steps,img:x.img,form:x.form};
   });
+}
+/* ---------- 批次十三：同一道题的三种形态（🎯 选择 / ✍️ 填空 / ⌨️ 敲代码） ----------
+   设计：题干与答案永远不动，只在「怎么答」上换形态；换完这一题从没答状态重来，不重开整局。
+   敲代码形态只对自带参考解（sol/steps/task）的题开放 —— 没有参考解就无法判分，绝不伪造。 */
+function formName(f){return f==='code'?'⌨️ 敲代码':(f==='fill'?'✍️ 填空':'🎯 选择');}
+function formOf(q){
+  if(!q)return 'choice';
+  if(q.hand)return 'code';
+  if(q.fillin)return 'fill';
+  if(q.opts&&q.opts.length)return 'choice';
+  return 'fill';
+}
+/* 派生选项：优先用题目自带的干扰项（alts / 原 opts），不够才按数值邻居补；
+   凑不出 4 个互不相同（含答案）的选项就返回 null，调用方据此不提供「选择题」形态。 */
+function deriveOpts(q){
+  if(!q)return null;
+  var a=String(q.a==null?'':q.a),seen={},ws=[];
+  seen[a]=1;
+  ((q.alts&&q.alts.length)?q.alts:((q.opts&&q.opts.length)?q.opts:[])).forEach(function(w){
+    w=String(w);if(!w||seen[w]||ws.length>=3)return;seen[w]=1;ws.push(w);
+  });
+  if(ws.length<3&&typeof QALogic!=='undefined'&&QALogic.numericNeighbors){
+    QALogic.numericNeighbors(a,seen,3-ws.length).forEach(function(w){
+      w=String(w);if(!w||seen[w]||ws.length>=3)return;seen[w]=1;ws.push(w);
+    });
+  }
+  if(ws.length<3&&typeof fallbackWrongs==='function'){
+    fallbackWrongs(a).forEach(function(w){
+      w=String(w);if(!w||seen[w]||ws.length>=3)return;seen[w]=1;ws.push(w);
+    });
+  }
+  if(ws.length<3)return null;
+  return shuffle([a].concat(ws));
+}
+/* 复制一份再改：qlist 里的题目对象不被就地篡改，切回原形态时信息还在 */
+function toForm(q,form){
+  if(!q)return null;
+  var nq={};
+  Object.keys(q).forEach(function(k){nq[k]=q[k];});
+  if(form==='fill'){
+    if(nq.opts&&nq.opts.length&&!nq.alts)nq.alts=nq.opts.slice();
+    nq.opts=null;nq.fillin=1;nq.hand=false;nq.form='fill';
+    return nq;
+  }
+  if(form==='choice'){
+    var o=deriveOpts(nq);
+    if(!o)return null;
+    nq.opts=o;nq.fillin=0;nq.hand=false;nq.form='choice';
+    return nq;
+  }
+  if(form==='code'){
+    if(!(nq.sol||nq.steps||nq.task))return null;
+    nq.opts=null;nq.fillin=0;nq.hand=true;nq.form='code';
+    return nq;
+  }
+  return null;
+}
+/* 可切换形态清单（含当前形态）；只有 2 个及以上才会显示「重新选择题型」按钮 */
+function formOptions(q){
+  var cur=formOf(q),out=[{k:cur,n:formName(cur),d:'当前形态'}];
+  ['choice','fill','code'].forEach(function(f){
+    if(f===cur)return;
+    if(f==='code'&&!(q&&(q.sol||q.steps||q.task)))return;
+    if(f==='choice'&&!deriveOpts(q))return;
+    if(f==='fill'&&!(q&&q.a!=null&&String(q.a).trim()))return;
+    out.push({k:f,n:formName(f),
+      d:(f==='choice'?'四选一，最快过一遍':(f==='fill'?'不给选项，自己写答案（更考记忆）':'在编辑器里手写代码，AI 判分'))});
+  });
+  return out;
 }
 function sectionGen(bk,n,diff){
   var qs=null;
@@ -467,7 +536,8 @@ function handLangInfo(){
   pool.forEach(function(x){ls[x.lang||'all']=1;});
   var names=Object.keys(ls).filter(function(k){return k!=='all';}).map(function(k){return langName(k);}).filter(Boolean);
   if(st.mode==='only')return {ok:true,why:'',hint:'AI 当场评判 · 当前语言：'+(names.join(' / ')||'已选语言')};
-  return {ok:true,why:'',hint:'AI 当场评判 · C 与 JavaScript 混合出题'};
+  if(st.mode==='all')return {ok:true,why:'',hint:'AI 当场评判 · 全部语言混合出题'};
+  return {ok:true,why:'',hint:'AI 当场评判 · 未设置语言，默认只出 C 手写题'};
 }
 function setHandMode(on){
   if(on&&!canJudge()){toast('✍️ 手写代码要先配置 AI（点右上角 ⚙️，免费通道不用 Key）');return;}
@@ -703,6 +773,42 @@ function showQuestion(){
     card.appendChild(_rsh);
   }
   /* 批次 B：需要草稿板的题（数学全部 / 科学计算题 / Q.scratch）在题干上方给一个入口 chip */
+  /* 批次十三：同一题换形态（选择 / 填空 / 敲代码），不重开整局。
+     qlist 里的题对象按需替换成派生副本，当前题从「未作答」状态重新渲染。 */
+  var _fopts=formOptions(Q);
+  if(_fopts.length>1){
+    var _fbar=h('div','swrow');
+    var _fbtn=ht('button','chip','🔄 重新选择题型');
+    _fbtn.title='同一道题换一种考法：题干与答案不变';
+    _fbtn.onclick=function(){
+      var ov=overlayPanel('🔄 重新选择题型','form');
+      ov.p.appendChild(ht('div','hint','题干和答案都不变，只换答题方式。换完这一题会从头作答（本局的进度与得分不受影响）。'));
+      var _dr=h('div','diffrow');
+      var _cur=formOf(Q);
+      formOptions(Q).forEach(function(f){
+        var b=ht('button','diffbtn secbtn');
+        var tx=h('div','dtxt');
+        tx.appendChild(ht('div','dn',f.n+(f.k===_cur?'（当前）':'')));
+        tx.appendChild(ht('div','dd',f.d));
+        b.appendChild(tx);
+        if(f.k===_cur)b.disabled=true;
+        b.onclick=function(){
+          var nq=toForm(Q,f.k);
+          if(!nq){toast('这道题凑不出「'+formName(f.k)+'」（缺参考解或干扰项），换一种吧');return;}
+          qlist[qidx]=nq;
+          closeOverlay(ov);
+          showQuestion();
+          toast('已切成「'+formName(f.k)+'」');
+        };
+        _dr.appendChild(b);
+      });
+      ov.p.appendChild(_dr);
+      var _bk=h('button','btn ghost','← 返回');_bk.style.width='100%';_bk.onclick=function(){closeOverlay(ov);};
+      ov.p.appendChild(_bk);
+    };
+    _fbar.appendChild(_fbtn);
+    card.appendChild(_fbar);
+  }
   if(needScratch(Q,bk)){
     var _sbar=h('div','scratchbar');
     var _sbtn=ht('button','chip scratchchip','📝 草稿');
@@ -2199,11 +2305,13 @@ function codeLangState(){
   if(p.langs&&p.langs.length)return {mode:'only',langs:p.langs.slice()};
   return {mode:'unset',langs:[]};
 }
-/* 语言过滤：读过实力检测档案就只出勾选语言 + 通用题 */
+/* 语言过滤：只有明确选过「全部语言」才不过滤。没做过检测（unset）默认只出 C + 语言无关题 ——
+   否则「学员学 C，编写题里却冒出 JS」这条口径在没走问卷的会话里直接失效。 */
 function codeAllowedLangs(){
   var st=codeLangState();
   if(st.mode==='only')return st.langs.concat(['all']);
-  return null;                     /* unset / all → 不过滤 */
+  if(st.mode==='all')return null;              /* all → 不过滤 */
+  return ['c','all'];                          /* unset → 默认按 C 语言课程出题 */
 }
 /* 最终语言闸：档案为 only 时，凡 tag 不在允许列表且不是 all 的题一律丢弃。
    放在所有取题出口的最后一步，防止任何补池/兜底/回顾路径把别的语言带进来。 */
@@ -2317,6 +2425,9 @@ function mkCodeQ(prompt,code,ans,alts,exp){
 }
 function mkCodeFill(prompt,code,ans,cands,exp){
   var q=mkQA(prompt,ans,cands||[],exp);
+  /* 批次十三：把干扰项存一份 —— 换成「选择题」形态时要用同一批候选，
+     不能凭答案临时现编（否则同一题两种形态的选项质量不一致） */
+  q.alts=q.opts?q.opts.slice():[];
   q.code=code;q.opts=null;q.fillin=1;q.kind='fill';
   return q;
 }
@@ -2330,35 +2441,35 @@ var CODE_TOPICS=[
   {k:'十进制转二进制',lang:'c',ranks:[0],kb:11,gen:function(){
     var n=riN(5,15),b=n.toString(2);
     return mkCodeQ('把十进制 '+n+' 转成二进制，结果是？',
-      '// 手算或除 2 取余',b,
+      '/* 手算或除 2 取余 */',b,
       [bitsFlip(b),bitsFlip2(b),String(n+1)],
       n+' 转二进制：'+n+' = '+b.split('').join('+')+'₂（除 2 取余倒序排列）');
   }},
   {k:'二进制转十进制',lang:'c',ranks:[0],kb:16,gen:function(){
     var b=randBits(4),d=parseInt(b,2);
     return mkCodeQ('二进制 '+b+'₂ 对应的十进制是？',
-      '// 按位权展开',String(d),
+      '/* 按位权展开 */',String(d),
       [String(d+1),String(d+2),String(d-1)],
       b+'₂ = 按权展开：'+b.split('').map(function(ch,i){return ch+'×2^'+(3-i);}).join(' + ')+' = '+d);
   }},
   {k:'十六进制转十进制',lang:'c',ranks:[0],kb:14,gen:function(){
     var n=riN(2,15),h=n.toString(16).toUpperCase();
     return mkCodeQ('十六进制 0x'+h+' 对应的十进制是？',
-      '// 0x 前缀表示十六进制',String(n),
+      '/* 0x 前缀表示十六进制 */',String(n),
       [String(n+1),String(n+2),String(n*2)],
       '0x'+h+' = '+n+'（十六进制位权是 16，A=10…F=15）');
   }},
   {k:'十进制转十六进制',lang:'c',ranks:[0],kb:21,gen:function(){
     var n=riN(10,30),h=n.toString(16).toUpperCase();
     return mkCodeQ('十进制 '+n+' 转成十六进制，结果是？',
-      '// 除 16 取余',h,
+      '/* 除 16 取余 */',h,
       pickAlts(h,['0x'+h,String(n+1),String(n+2),String(n*2)]),
       n+' 转十六进制 = 0x'+h+'（除 16 取余倒序）');
   }},
   {k:'原码补码概念',lang:'c',ranks:[0],kb:5,gen:function(){
     var n=riN(3,7);
     return mkCodeQ('int 类型里，负数通常用什么码存储？',
-      '// C 语言整型负数存储方式','补码',
+      '/* C 语言整型负数存储方式 */','补码',
       ['原码','反码','ASCII码'],
       'C 里 int 负数用补码存储：符号位不变、其余取反再加 1（例：-'+n+' 的补码由 '+n+' 的二进制取反+1 得到）');
   }},
@@ -2505,7 +2616,7 @@ var CODE_TOPICS=[
   {k:'for 循环次数',lang:'c',ranks:[1],kb:6,gen:function(){
     var n=riN(3,8);
     return mkCodeQ('这段 C 代码循环体执行多少次？',
-      'for (int i = 0; i < '+n+'; i++) { }',
+      'int i;\nfor (i = 0; i < '+n+'; i++) { }',
       String(n),[String(n-1),String(n+1),String(n*2)],
       'i 从 0 到 '+(n-1)+'，共 '+n+' 次（i<n 时执行，i='+n+' 时退出）');
   }},
@@ -2519,7 +2630,7 @@ var CODE_TOPICS=[
   {k:'for 累加',lang:'c',ranks:[1],kb:7,gen:function(){
     var n=riN(3,9);
     return mkCodeQ('这段 C 代码输出什么？',
-      'int s = 0;\nfor (int i = 1; i <= '+n+'; i++)\n{\n    s += i;\n}\nprintf("%d", s);',
+      'int s = 0;\nint i;\nfor (i = 1; i <= '+n+'; i++)\n{\n    s += i;\n}\nprintf("%d", s);',
       String(n*(n+1)/2),[String(n*n),String(n*(n+1)/2+1),String(n)],
       'for 循环把 1 到 '+n+' 累加到 s，等差数列求和 '+(n*(n+1))+'÷2 = '+(n*(n+1)/2));
   }},
@@ -2527,14 +2638,14 @@ var CODE_TOPICS=[
   {k:'break 中断',lang:'c',ranks:[2],kb:4,gen:function(){
     var k=riN(3,6);
     return mkCodeQ('这段 C 代码输出什么？',
-      'for (int i = 0; i < 10; i++)\n{\n    if (i == '+k+')\n    {\n        break;\n    }\n}\nprintf("%d", i);',
+      'int i;\nfor (i = 0; i < 10; i++)\n{\n    if (i == '+k+')\n    {\n        break;\n    }\n}\nprintf("%d", i);',
       String(k),[String(k+1),String(k-1),String(10)],
       'i 到 '+k+' 时命中 if 触发 break，立即跳出循环，此时 i = '+k);
   }},
   {k:'continue 跳过',lang:'c',ranks:[2],kb:5,gen:function(){
     var n=riN(4,8);
     return mkCodeQ('这段 C 代码输出什么？',
-      'int s = 0;\nfor (int i = 1; i <= '+n+'; i++)\n{\n    if (i % 2 == 0)\n    {\n        continue;\n    }\n    s += i;\n}\nprintf("%d", s);',
+      'int s = 0;\nint i;\nfor (i = 1; i <= '+n+'; i++)\n{\n    if (i % 2 == 0)\n    {\n        continue;\n    }\n    s += i;\n}\nprintf("%d", s);',
       String(squareSumOdd(n)),[String(n*(n+1)/2),String(squareSumOdd(n)+1),String(n)],
       'continue 跳过偶数，只加奇数：1+3+… 到 '+n+' = '+squareSumOdd(n));
   }},
@@ -2551,7 +2662,7 @@ var CODE_TOPICS=[
   {k:'双重循环计数',lang:'c',ranks:[2,3],kb:4,gen:function(){
     var n=riN(3,6);
     return mkCodeQ('这段 C 代码输出什么？',
-      'int s = 0;\nfor (int i = 0; i < '+n+'; i++)\n{\n    for (int j = 0; j < '+n+'; j++)\n    {\n        s++;\n    }\n}\nprintf("%d", s);',
+      'int s = 0;\nint i, j;\nfor (i = 0; i < '+n+'; i++)\n{\n    for (j = 0; j < '+n+'; j++)\n    {\n        s++;\n    }\n}\nprintf("%d", s);',
       String(n*n),[String(n*2),String(n),String(n*n-1)],
       '外层 '+n+' 次、内层每次 '+n+' 次，s 共加 '+n+'×'+n+' = '+(n*n)+' 次');
   }},
@@ -2568,7 +2679,7 @@ var CODE_TOPICS=[
     var n=riN(3,5),arr=[],s=0;
     for(var i=0;i<n;i++){var v=riN(1,9);arr.push(v);s+=v;}
     return mkCodeQ('这段 C 代码输出什么？',
-      'int a['+n+'] = {'+arr.join(', ')+'};\nint s = 0;\nfor (int i = 0; i < '+n+'; i++)\n{\n    s += a[i];\n}\nprintf("%d", s);',
+      'int a['+n+'] = {'+arr.join(', ')+'};\nint s = 0;\nint i;\nfor (i = 0; i < '+n+'; i++)\n{\n    s += a[i];\n}\nprintf("%d", s);',
       String(s),[String(s+1),String(s-1),String(s*n)],
       '循环把数组每个元素加起来：'+arr.join('+')+' = '+s);
   }},
@@ -2778,13 +2889,13 @@ var CODE_TOPICS=[
   }},
   {k:'C 补全·累加赋值',lang:'c',ranks:[1],kb:1,gen:function(){
     return mkCodeFill('补全下面 C 代码的空白处，使 sum 成为 1 到 5 的累加和。',
-      'int sum = 0;\nfor (int i = 1; i <= 5; i++)\n{\n    sum = sum ___ i;\n} /* 累加 1..5 */',
+      'int sum = 0;\nint i;\nfor (i = 1; i <= 5; i++)\n{\n    sum = sum ___ i;\n} /* 累加 1..5 */',
       '+=','',
       '+= 是复合赋值，sum += i 等价于 sum = sum + i。');
   }},
   {k:'C 补全·循环条件',lang:'c',ranks:[1],kb:1,gen:function(){
     return mkCodeFill('补全下面 C 代码的空白处，使循环打印 0 到 9。',
-      'for (int i = 0; i ___ 10; i++)\n{\n    printf("%d ", i);\n} /* 打印 0..9 */',
+      'int i;\nfor (i = 0; i ___ 10; i++)\n{\n    printf("%d ", i);\n} /* 打印 0..9 */',
       '<','',
       'i < 10 时循环继续，打印 0,1,...,9 共 10 个数。');
   }},
@@ -2796,7 +2907,7 @@ var CODE_TOPICS=[
   }},
   {k:'C 补全·数组下标',lang:'c',ranks:[2],kb:1,gen:function(){
     return mkCodeFill('补全下面 C 代码的空白处，使循环正序打印数组每个元素。',
-      'int arr[] = {3, 1, 4};\nfor (int i = 0; i < 3; i++)\n{\n    printf("%d ", arr[___]);\n}',
+      'int arr[] = {3, 1, 4};\nint i;\nfor (i = 0; i < 3; i++)\n{\n    printf("%d ", arr[___]);\n}',
       'i','',
       '用下标 i 访问元素 arr[i]，i 从 0 到 2 正序遍历。');
   }},
@@ -3096,7 +3207,7 @@ function codeQuestionnaire(cb){
   var langHint=ht('div','hint','');
   function updLangHint(){
     var ks=Object.keys(chosen);
-    langHint.textContent=ks.length?('已选：'+ks.map(langName).join(' / ')+'（改选后立即生效）'):('（未选 → 将出全部题，含 Java/Python/JS）');
+    langHint.textContent=ks.length?('已选：'+ks.map(langName).join(' / ')+'（改选后立即生效）'):('（未选 → 默认只出 C 与语言无关题）');
   }
   CODE_LANGS.filter(function(l){return l.k!=='all';}).forEach(function(l){
     var pre=!!chosen[l.k];
@@ -3672,31 +3783,68 @@ function previewQuestions(name,qs,card,aiOk){
       /* 跨题库查重：题干归一化后与（1）本次已选内部（2）其他自定义题库（3）内置 POOLS 比对 */
       function normQ(s){return String(s||'').replace(/[\s\u3000]/g,'').replace(/[，。、；：？！""''（）()【】\[\],.;:?!"']/g,'').toLowerCase().slice(0,40);}
       var seenQ={},dupes=0,keptQ=[],bankQ={};
-      try{
-        Object.keys(custom).forEach(function(k){
-          if(k===name||!custom[k])return;
-          custom[k].forEach(function(q){var n=normQ(q&&q.q);if(n)bankQ[n]=1;});
-        });
-        if(typeof POOLS!=='undefined'&&POOLS){
-          Object.keys(POOLS).forEach(function(k){
-            var a=POOLS[k];
-            if(a&&a.length&&a[0]&&typeof a[0]==='object'&&a[0].q!==undefined){
-              a.forEach(function(q){var n=normQ(q&&q.q);if(n)bankQ[n]=1;});
-            }
-          });
+      /* 内置题库题干收集：B2 之后产物里的 POOLS 只有空骨架，必须先 Pool.ensureAll
+         把 15 个分片拉回本地，才能做真正的全库查重。两种池结构都要认：
+         扁平池 [[q,a,cat,alts,meta]]、对象池 {"0":[tuple…],"1":[…]}。 */
+      function poolStems(){
+        var out=[];
+        function take(item){
+          if(item===null||item===undefined)return;
+          var q=Array.isArray(item)?item[0]:(item.q!==undefined?item.q:null);
+          if(q!==null&&q!==undefined&&String(q).trim())out.push(String(q));
         }
-      }catch(e){}
-      final.forEach(function(Q){
-        var n=normQ(Q.q);
-        if(!n)return;
-        if(bankQ[n]||seenQ[n]){dupes++;return;}
-        seenQ[n]=1;keptQ.push(Q);
+        if(typeof POOLS==='undefined'||!POOLS)return out;
+        Object.keys(POOLS).forEach(function(cat){
+          var a=POOLS[cat];
+          if(!a)return;
+          if(Array.isArray(a)){a.forEach(take);return;}
+          if(typeof a==='object'){
+            Object.keys(a).forEach(function(g){
+              var grp=a[g];
+              if(Array.isArray(grp))grp.forEach(take);else take(grp);
+            });
+          }
+        });
+        return out;
+      }
+      function commitBank(builtinStems){
+        try{
+          Object.keys(custom).forEach(function(k){
+            if(k===name||!custom[k])return;
+            custom[k].forEach(function(q){var n=normQ(q&&q.q);if(n)bankQ[n]=1;});
+          });
+          (builtinStems||[]).forEach(function(s){var n=normQ(s);if(n)bankQ[n]=1;});
+        }catch(e){}
+        final.forEach(function(Q){
+          var n=normQ(Q.q);
+          if(!n)return;
+          if(bankQ[n]||seenQ[n]){dupes++;return;}
+          seenQ[n]=1;keptQ.push(Q);
+        });
+        final=keptQ;
+        if(dupes)alert('已跳过 '+dupes+' 道与现有题库重复的题（题干前 40 字归一化比对）。');
+        if(!final.length){alert('请至少保留一题');return false;}
+        return true;
+      }
+      function finishImport(){
+        if(custom[name]&&!confirm('已存在同名题库「'+name+'」，覆盖它？'))return;
+        custom[name]=final;saveCustom(custom);renderShelf();startType(null,name);
+      }
+      /* 内置题库是分包懒加载的，导入时先把没加载的分类拉回来再比，否则「跨库查重」只覆盖已加载部分 */
+      var _P=(typeof Pool!=='undefined'&&Pool)?Pool:null;
+      var needCats=[];
+      if(_P&&_P.allCats){_P.allCats().forEach(function(c){if(!_P.loaded(c))needCats.push(c);});}
+      if(!needCats.length){if(commitBank(poolStems()))finishImport();return;}
+      var _oldTxt=saveB.textContent;
+      saveB.disabled=true;saveB.textContent='⏳ 正在比对内置题库（'+needCats.length+' 个分类）…';
+      _P.ensureAll(needCats).then(function(res){
+        saveB.disabled=false;saveB.textContent=_oldTxt;
+        if(res&&res.failed)alert('有 '+res.failed+' 个内置题库分包没拉到（已临时用兜底题顶替），本次查重只覆盖已加载的分类。');
+        if(commitBank(poolStems()))finishImport();
+      }).catch(function(){
+        saveB.disabled=false;saveB.textContent=_oldTxt;
+        if(commitBank(poolStems()))finishImport();
       });
-      final=keptQ;
-      if(dupes)alert('已跳过 '+dupes+' 道与现有题库重复的题（题干前 40 字归一化比对）。');
-      if(!final.length){alert('请至少保留一题');return;}
-      if(custom[name]&&!confirm('已存在同名题库「'+name+'」，覆盖它？'))return;
-      custom[name]=final;saveCustom(custom);renderShelf();startType(null,name);
     };
     card.appendChild(saveB);
     var backB=h('button','btn ghost','← 返回书架');backB.onclick=function(){renderShelf();};card.appendChild(backB);

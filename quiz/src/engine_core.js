@@ -114,6 +114,23 @@ var Pool=(function(){
   return pending[cat];
  }
  function retry(cat){delete loaded[cat];delete failed[cat];return ensure(cat);}
+ /* 导入查重/离线体检这类要「看到全部题库」的场景用：把没加载的分类并发拉回本地（4 路并发）。
+   返回 {total, failed, failedCats}；失败的分类会走 useFallback 填兜底题，绝不卡住调用方。 */
+ function allCats(){return Object.keys(POOLS||{});}
+ function ensureAll(cats){
+  var list=(Array.isArray(cats)?cats:allCats()).filter(function(c){return !!c;});
+  var failedCats={},cursor=0;
+  function worker(){
+   if(cursor>=list.length)return Promise.resolve();
+   var cat=list[cursor++];
+   return ensure(cat).then(function(ok){if(!ok)failedCats[cat]=1;return worker();});
+  }
+  var jobs=[],seed=Math.min(4,list.length);
+  for(var i=0;i<seed;i++)jobs.push(worker());
+  return Promise.all(jobs).then(function(){
+   return {total:list.length,failed:Object.keys(failedCats).length,failedCats:failedCats};
+  });
+ }
  function index(){
   if(indexData)return Promise.resolve(indexData);
   if(idxPending)return idxPending;
@@ -128,6 +145,7 @@ var Pool=(function(){
  function isLoaded(cat){return !!loaded[cat];}
  function isFailed(cat){return !!failed[cat];}
  return {ensure:ensure,retry:retry,index:index,count:count,hydrate:hydrate,loaded:isLoaded,failed:isFailed,
+         ensureAll:ensureAll,allCats:allCats,
          getIndex:function(){return indexData;},FALLBACK:FALLBACK};
 })();
 var QA_DIFFS_MATH=[{n:'🎒 小学',d:'整数四则·口算',cnt:10},{n:'📘 初中',d:'负数/平方/方程',cnt:10},{n:'📗 高中',d:'根式/对数/函数',cnt:10},{n:'🎓 大学',d:'导数/积分基础',cnt:10}];
