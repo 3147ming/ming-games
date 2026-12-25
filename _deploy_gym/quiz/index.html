@@ -6498,7 +6498,12 @@ function probeTrack(tr,cb){
   tr.exts.forEach(function(ex,idx){
     fetch(tr.base+'.'+ex,{method:'HEAD',cache:'no-store'})
       .then(function(r){
-        if(r&&r.ok&&!done){
+        /* Cloudflare Pages / 多数静态托管对不存在的路径会回 200 + text/html（SPA 兜底），
+           只看 r.ok 会把「没有这个音频」误判成「有」→ 面板挂着死曲目，点播放才报缺失。
+           所以响应头能读到类型时，text/html / json 一律当作没有。 */
+        var ct='';
+        try{ct=(r&&r.headers&&r.headers.get)?String(r.headers.get('content-type')||''):'';}catch(e){ct='';}
+        if(r&&r.ok&&!/text\/html|application\/json/i.test(ct)&&!done){
           hits[idx]=1;
           if(idx===0){finish();return;}
           if(!timer)timer=setTimeout(finish,220);
@@ -6621,7 +6626,7 @@ function openMusic(){
   var ov=overlayPanel('🎵 背景音乐');
   ov.p.id='musicPanel';
   musicOv=ov;
-  ov.p.appendChild(ht('div','hint','「🎹 内置轻音乐」免文件即可播放。其它曲目支持 mp3 / flac / wav / m4a / ogg / aac：把文件放进 quiz/audio/，命名成 flower-dance.mp3、windy-hill.mp3 这种「小写 + 连字符」即可自动识别（扩展名会自动探测）；文件名不规范就用「➕ 添加」导入（存本机，无命名限制，离线也能播）。默认关闭，状态会被记住。　新增「📁 从 audio/ 添加」：把任意命名的文件放进 quiz/audio/ 后填文件名即可自动探测扩展名；注意音频文件不随代码发布，线上播放需同时把文件放进部署目录 _deploy_gym/quiz/audio/（或本机部署位置）。'));
+  ov.p.appendChild(ht('div','hint','「🎹 内置轻音乐」免文件即可播放。其它曲目支持 mp3 / flac / wav / m4a / ogg / aac：把文件放进 quiz/audio/，命名成 flower-dance.mp3、windy-hill.mp3 这种「小写 + 连字符」即可自动识别（扩展名会自动探测）；文件名不规范就用「➕ 添加」导入（存本机，无命名限制，离线也能播）。默认关闭，状态会被记住。　新增「📁 从 audio/ 添加」：把任意命名的文件放进 quiz/audio/ 后填文件名即可自动探测扩展名。quiz/audio/ 里的 mp3 会随发布一起上线（线上可直接播放）；没有文件的曲目会被自动隐藏，不会挂在列表里。'));
   var now=h('div');now.style.textAlign='center';now.style.margin='10px 0 4px';
   var nameEl=ht('div',null,(musicList[musicIdx]||{}).name||'—');nameEl.id='mpName';
   nameEl.style.cssText='font-size:17px;font-weight:800;color:var(--purple-d)';

@@ -16,11 +16,13 @@ quiz/.build/_edit*.cjs
 quiz/.build/_cdp_smoke.cjs
 quiz/.build/_c4trace.cjs
 
-# 音频文件体积大（flac/wav 单曲几十 MB），不进仓库
-# 想给 PWA 配乐：把 mp3 按 flower-dance/summer/luv-letter/canon 命名，
-# 直接放进发布目录 _deploy_gym/quiz/audio/ 即可（sw.js 会按体积挑选预缓存）
-quiz/audio/
-# 发布目录里的音频同样不进仓库（由 surge 部署带上，避免 80MB+ 入库）
+# 音频文件体积大（flac/wav 单曲几十 MB），原始大格式不进仓库。
+# 但 mp3 必须入库：线上（Cloudflare Pages / GitHub Pages）只从仓库构建，
+# 不进库就等于线上没有音频（背景音乐全挂，只剩「内置轻音乐」）。
+# 现有 quiz/audio/*.mp3 约 9 MB；新增 mp3 直接放进该目录即可，构建会把它们复制到发布目录。
+quiz/audio/*
+!quiz/audio/*.mp3
+# 发布目录里的音频不进仓库（由构建脚本复制，避免重复入库）
 _deploy_gym/quiz/audio/
 # brain-gym 背景音乐：原始大格式（flac/wav）不入库，压缩版 mp3 入库（约 9MB，Cloudflare/GitHub Pages 均可播放）
 brain-gym/audio/*.flac
