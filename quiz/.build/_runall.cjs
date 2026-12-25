@@ -16,22 +16,41 @@ for (const f of slice) {
      即使外层命令被终止也能从日志读到已跑完的部分。 */
   const r = spawnSync(process.execPath, [f], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' });
   const txt = (r.stdout || '') + (r.stderr || '');
-  /* 汇总行格式各探针不统一：「=== A：N/M 通过 ===」「通过 N，失败 M」「通过 N/M」都算。
-     一律取最后一处 a/b；再叠加退出码，避免「(无汇总行)」把失败当未知、把未知当通过。 */
-  const cands = (txt.match(/\d+\/\d+/g) || []).slice();
-  const j = txt.match(/通过\s*(\d+)\s*，\s*失败\s*(\d+)/);
-  if (j) cands.push(j[1] + '/' + (Number(j[1]) + Number(j[2])));
-  const line = (r.error || r.signal)
-    ? '(异常终止: ' + (r.signal || (r.error && r.error.code)) + ')'
-    : (cands.length ? cands[cands.length - 1] : '(无汇总行)');
+  /* 汇总行格式各探针不统一，按优先级取，绝不从正文里随便抓 a/b（正文有「3/10 题」这类进度数字）：
+     ① === 包裹的汇总行（行内取最后一处 a/b，标题里的「3/4」不会误取）
+     ② 「通过 N，失败 M」
+     ③ 「通过 N/M」
+     取不到才算 (无汇总行)。另叠加退出码与 a<b 两条硬判据。 */
+  function summarize(t) {
+    const lines = t.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const L = lines[i].trim();
+      if (!/^=+/.test(L) || !/=+$/.test(L)) continue;
+      const pf = L.match(/通过\s*(\d+)\s*，\s*失败\s*(\d+)/);
+      if (pf) return pf[1] + '/' + (Number(pf[1]) + Number(pf[2]));
+      const all = [...L.matchAll(/(\d+)\s*\/\s*(\d+)/g)];
+      if (all.length) { const m = all[all.length - 1]; return m[1] + '/' + m[2]; }
+    }
+    const pm = t.match(/通过\s*(\d+)\s*\/\s*(\d+)/);
+    if (pm) return pm[1] + '/' + pm[2];
+    const pfs = [...t.matchAll(/通过\s*(\d+)\s*，\s*失败\s*(\d+)/g)];
+    if (pfs.length) { const m = pfs[pfs.length - 1]; return m[1] + '/' + (Number(m[1]) + Number(m[2])); }
+    return '(无汇总行)';
+  }
+  const line = (r.error || r.signal) ? '(异常终止: ' + (r.signal || (r.error && r.error.code)) + ')' : summarize(txt);
+  const ratio = /(\d+)\/(\d+)/.test(line) ? line.match(/(\d+)\/(\d+)/) : null;
+  const ratioBad = ratio ? Number(ratio[1]) < Number(ratio[2]) : false;
   const exitBad = (r.error || r.signal) ? true : r.status !== 0;
+  const bad = exitBad || ratioBad || (line === '(无汇总行)');
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
-  rows.push([f, line, sec, exitBad]);
-  const out = '· ' + f.padEnd(20) + ' | ' + line + (exitBad ? ' [exit ' + (r.status == null ? r.signal : r.status) + ']' : '') + ' | ' + sec + 's';
+  rows.push([f, line, sec, bad]);
+  const why = [exitBad ? ('exit ' + (r.status == null ? r.signal : r.status)) : '', ratioBad ? '比例未满' : '', line === '(无汇总行)' ? '无汇总行' : ''].filter(Boolean).join(', ');
+  const out = '· ' + f.padEnd(20) + ' | ' + line + (bad ? ' [' + why + ']' : '') + ' | ' + sec + 's';
   console.log(out);
   fs.appendFileSync(LOG, out + '\n');
 }
 console.log('\n===== 本地全量汇总 =====');
-rows.forEach(x => console.log(x[0].padEnd(20) + ' | ' + x[1] + ' | ' + x[2] + 's' + (x[3] ? '  ← 退出码非 0' : '')));
+rows.forEach(x => console.log(x[0].padEnd(20) + ' | ' + x[1] + ' | ' + x[2] + 's' + (x[3] ? '  ← 未全绿' : '')));
 const bad = rows.filter(x => x[3]);
-console.log(bad.length ? ('未全绿 ' + bad.length + ' 套：' + bad.map(x => x[0]).join('、')) : ('全绿 ' + rows.length + '/' + rows.length + ' 套'));
+console.log(bad.length ? ('未全绿 ' + bad.length + ' 套：' + bad.map(x => x[0] + '(' + x[1] + ')').join('、') + '（共 ' + rows.length + ' 套）')
+  : ('全绿 ' + rows.length + '/' + rows.length + ' 套（每套退出码 0 且汇总比例满）'));
