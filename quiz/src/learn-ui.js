@@ -518,20 +518,45 @@
         }
     }
 
+    /* 批次十二 B1：课程数据外置后，章节列表渲染前等待 DataLoad.ready()；
+       加载中显示骨架，避免把「还没回来」误判为「暂无章节」。 */
+    function withCourse(fn) {
+        return function () {
+            var args = Array.prototype.slice.call(arguments);
+            if (window.DataLoad && !window.DataLoad.readyLoaded()) {
+                showLearn(); clearNode(learnEl);
+                learnEl.appendChild(h('div', 'ln-empty', '⏳ 加载章节…'));
+                window.DataLoad.ready().then(function () {
+                    if (!learnEl || learnEl.hidden) { return; }
+                    fn.apply(null, args);
+                }).catch(function (e) {
+                    if (!learnEl || learnEl.hidden) { return; }
+                    clearNode(learnEl);
+                    learnEl.appendChild(h('div', 'ln-empty', (e && e.message) || '数据加载失败，请检查网络后重试'));
+                    var retry = h('button', 'btn', '🔄 重试');
+                    retry.onclick = function () { withCourse(fn).apply(null, args); };
+                    learnEl.appendChild(retry);
+                });
+                return;
+            }
+            return fn.apply(null, args);
+        };
+    }
+
     /* ---------- 对外 API（探针驱动） ---------- */
     window.LearnUI = {
-        goto: function (section) { if (section === 'home' || !section) { gotoHome(); } else if (section === 'daily') { openDaily(); } else if (section === 'weak') { openWeak(); } },
-        openSubject: openSubject,
-        openLesson: openLesson,
-        startQuiz: startQuiz,
+        goto: withCourse(function (section) { if (section === 'home' || !section) { gotoHome(); } else if (section === 'daily') { openDaily(); } else if (section === 'weak') { openWeak(); } }),
+        openSubject: withCourse(openSubject),
+        openLesson: withCourse(openLesson),
+        startQuiz: withCourse(startQuiz),
         answerQuiz: answerQuiz,
-        openTutor: openTutor,
+        openTutor: withCourse(openTutor),
         tutorAdvance: tutorAdvance,
         getState: function () { return { view: 'learn', prog: prog(), daily: daily(), quiz: quizState, tutor: tutorState }; },
-        getCourse: function () {
+        getCourse: withCourse(function () {
             var all = allLessons();
             return { count: all.length, circuit: courseBySubj('circuit').lessons.length, code: courseBySubj('code').lessons.length, de: courseBySubj('de').lessons.length };
-        },
+        }),
         reset: function () { [K_PROG, K_DAILY, K_TUTOR].forEach(function (k) { try { S.removeItem(k); } catch (e) {} }); }
     };
 
@@ -542,8 +567,11 @@
             btn.onclick = function () {
                 /* 学习视图已开 → 回书架；否则进入学习中心 */
                 var ln = $('learn');
-                if (ln && !ln.hidden) { leaveLearn(); renderShelf(); }
-                else { gotoHome(); }
+                if (ln && !ln.hidden) {
+                    leaveLearn();
+                    if (window.QAUI && window.QAUI.renderShelf) { window.QAUI.renderShelf(); }
+                }
+                else { withCourse(gotoHome)(); }
             };
         }
     }

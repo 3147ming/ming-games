@@ -15,12 +15,13 @@
      不要手工改；产物一变缓存名就变，旧缓存会在 activate 里被清掉。
    ============================================================= */
 
-var VERSION = 'quiz-17a3728f95';
+var VERSION = 'quiz-8ce5dfb9fa';
 var CACHE = VERSION;
 var BASE = self.registration ? self.registration.scope : self.location.href.replace(/sw\.js.*$/, '');
 
 /* 应用外壳：必须缓存成功 */
-var CORE = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
+var CORE = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
+  './data/exams.json', './data/course_circuit.json', './data/course_code.json', './data/course_de.json'];
 
 /* 音频可选：按「基名 + 扩展名链」探测，哪个存在缓存哪个；超过上限跳过 */
 var AUDIO_BASES = ['./audio/flower-dance', './audio/windy-hill', './audio/summer', './audio/luv-letter', './audio/canon'];

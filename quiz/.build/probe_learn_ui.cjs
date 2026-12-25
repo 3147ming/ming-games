@@ -19,11 +19,14 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');localStorage.setItem('bt_qa_onboard','done');1");
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 15000);
+    ck('运行时数据加载器已装配', await s.eval("typeof DataLoad==='object' && typeof DataLoad.ready==='function'"));
+    const dlOK = await s.waitFor('!!window.DataLoad && DataLoad.readyLoaded()', 15000);
+    ck('外置课程与考试数据已到达', dlOK);
 
     // A. 学习入口与全局对象
     ck('topbar 有 📖 学习入口', await s.eval("!!document.getElementById('learnBtn')"));
     ck('LearnCore 已装配', await s.eval("typeof LearnCore==='object' && typeof LearnCore.applyLessonResult==='function'"));
-    ck('COURSE_DATA 已装配', await s.eval("typeof COURSE_DATA==='object' && COURSE_DATA.circuit && COURSE_DATA.code"));
+    ck('COURSE_DATA 已装配', await s.eval("typeof COURSE_DATA==='object' && COURSE_DATA.circuit && COURSE_DATA.code && COURSE_DATA.de"));
     ck('LearnUI API 已装配', await s.eval("typeof LearnUI==='object' && typeof LearnUI.openSubject==='function'"));
     const courseN = JSON.parse(await s.eval("JSON.stringify(LearnUI.getCourse())"));
     ck('课程 83 节（电路46+编程25+数电12）', courseN.count === 83 && courseN.circuit === 46 && courseN.code === 25 && courseN.de === 12, JSON.stringify(courseN));

@@ -16,9 +16,12 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.eval("localStorage.setItem('bt_qa_quickjump','true');localStorage.setItem('bt_qa_onboard','done');1");
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 15000);
+    ck('运行时数据加载器已装配', await s.eval("typeof DataLoad==='object' && typeof DataLoad.ready==='function'"));
+    const dlOK = await s.waitFor('!!window.DataLoad && DataLoad.readyLoaded()', 15000);
+    ck('外置课程与考试数据已到达', dlOK);
     ck('ExamCore 已装配', await s.eval("typeof ExamCore==='object' && typeof ExamCore.buildPaper==='function'"));
     ck('ExamUI API 已装配', await s.eval("typeof ExamUI==='object' && typeof ExamUI.startExam==='function'"));
-    ck('考试与教材数据已装配', await s.eval("typeof EXAM_DATA==='object' && EXAM_DATA.subjects.de && EXAM_TEXTBOOKS.books.length===6"));
+    ck('考试与教材数据已装配', await s.eval("typeof EXAM_DATA==='object' && EXAM_DATA.subjects.de && EXAM_DATA.specs.std && COURSE_DATA.circuit && EXAM_TEXTBOOKS.books.length===6"));
     ck('顶栏有考试入口', await s.eval("!!document.getElementById('examBtn')"));
     await s.eval('ExamUI.reset();ExamUI.goto("home");1');
     ck('考试首页根节点', await s.eval("!!document.querySelector('#exam .ex-wrap.ex-home')"));

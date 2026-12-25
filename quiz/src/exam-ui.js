@@ -84,6 +84,11 @@
         bar.appendChild(btn('🏠 回书架', backShelf, 'ghost'));
         return bar;
     }
+    function renderSection(section) {
+        ({home: renderHome, setup: renderSetup, paper: renderPaper, grade: renderGrade,
+          result: renderResult, wrong: renderWrong, cards: renderCards, review: renderReview,
+          sprint: renderSprint, trend: renderTrend, scan: renderScan, cram: renderCram})[section]();
+    }
     function goto(section) {
         if (SECTIONS.indexOf(section) < 0) { section = 'home'; }
         if (view === 'scan' && section !== 'scan') { stopCamera(); }
@@ -92,9 +97,20 @@
         clearNode(examEl);
         rootEl = h('div', 'ex-wrap ex-view ex-' + section);
         examEl.appendChild(rootEl); rootEl.appendChild(header(section));
-        ({home: renderHome, setup: renderSetup, paper: renderPaper, grade: renderGrade,
-          result: renderResult, wrong: renderWrong, cards: renderCards, review: renderReview,
-          sprint: renderSprint, trend: renderTrend, scan: renderScan, cram: renderCram})[section]();
+        /* 批次十二 B1：首屏渲染时课程/考试数据可能尚未到达，显示加载态并在到达后自动续渲 */
+        if (window.DataLoad && !window.DataLoad.readyLoaded()) {
+            rootEl.appendChild(txt('div', 'ex-card', '⏳ 正在加载考试数据…'));
+            window.DataLoad.ready().then(function () {
+                if (view === section) { renderSection(section); }
+            }).catch(function (e) {
+                if (view !== section) { return; }
+                clearNode(rootEl); rootEl.appendChild(header(section));
+                rootEl.appendChild(txt('div', 'ex-card', e.message || '数据加载失败，请检查网络后重试'));
+                rootEl.appendChild(btn('🔄 重试', function () { goto(section); }, 'gold'));
+            });
+            return;
+        }
+        renderSection(section);
     }
     function liveData() { return load(K.live, null); }
     function saveLive(force) {
@@ -155,11 +171,20 @@
         });
         return n;
     }
-    function buildPaper(cfg) { return EC.buildPaper(examEnv(cfg.subj), cfg); }
+    function buildPaper(cfg) {
+        if (window.DataLoad && !window.DataLoad.readyLoaded()) { throw new Error('考试数据加载中，请稍候'); }
+        return EC.buildPaper(examEnv(cfg.subj), cfg);
+    }
     function startExam(cfg) {
         var tags = Array.isArray(cfg && cfg.tags) ? cfg.tags.slice() : null;
         cfg = {subj: cfg.subj || 'de', lessons: (cfg.lessons || []).slice(), spec: cfg.spec || 'std'};
         if (tags) { cfg.tags = tags; }
+        /* 冷启动尚未加载完时返回 Promise；已就绪时保持同步返回题数 */
+        if (window.DataLoad && !window.DataLoad.readyLoaded()) {
+            return window.DataLoad.ready().then(function () { return startExam(cfg); }).catch(function (e) {
+                toast(e.message || '数据加载失败，请检查网络后重试'); return 0;
+            });
+        }
         try {
             paper = buildPaper(cfg); save(K.cfg, cfg); setupCfg = cfg;
             answers = {}; essayScores = {}; summary = null; aiSuggestions = {}; curIdx = 1;

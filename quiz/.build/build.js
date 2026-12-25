@@ -23,6 +23,13 @@ const SW_PATHS = [
 ];
 /* 统一构建链的产物（deploy.config.json 的 publishDir 就是 dist） */
 const DIST_OUT = path.resolve(ROOT, '..', 'dist', 'games', 'quiz', 'index.html');
+/* 批次十二 B1：外置数据必须随产物一起落到部署包与 dist，否则 ./data/... 与 SW 预缓存会 404 */
+const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 'course_de.json'];
+const DATA_SRC = path.join(ROOT, 'data');
+const DATA_TARGETS = [
+  path.resolve(ROOT, '..', '_deploy_gym', 'quiz', 'data'),
+  path.resolve(ROOT, '..', 'dist', 'games', 'quiz', 'data')
+];
 const CHECK = process.argv.indexOf('--check') >= 0;
 
 const head = fs.readFileSync(path.join(SRC, 'head.html'), 'utf8');           // 末尾含 <script>
@@ -44,11 +51,10 @@ console.log('题库校验通过：' + poolReport.stats.questions + ' 题由 data
 const logic = fs.readFileSync(path.join(SRC, 'logic.js'), 'utf8');
 const learnCore = fs.readFileSync(path.join(SRC, 'learn_core.js'), 'utf8');
 const learnUI = fs.readFileSync(path.join(SRC, 'learn-ui.js'), 'utf8');
-/* P3：课程 JSON 作为全局 COURSE_DATA 内联（离线可读，不新增网络请求） */
-const courseCircuit = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_circuit.json'), 'utf8'));
-const courseCode = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_code.json'), 'utf8'));
-const courseDe = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'course_de.json'), 'utf8'));
-const COURSE_GLOBAL = 'var COURSE_DATA=' + JSON.stringify({circuit:courseCircuit,code:courseCode,de:courseDe}) + ';';
+/* 批次十二 B1：课程与考试数据不再内联，改由 src/dataload.js 运行时 fetch；
+   仅保留轻量书单数据与两张空占位表，避免首屏脚本引用未定义全局。 */
+const dataLoad = fs.readFileSync(path.join(SRC, 'dataload.js'), 'utf8');
+const DATA_PLACEHOLDER = 'var COURSE_DATA={};var EXAM_DATA={};';
 const net = fs.readFileSync(path.join(SRC, 'net.js'), 'utf8');
 const state = fs.readFileSync(path.join(SRC, 'state.js'), 'utf8');
 const wb = fs.readFileSync(path.join(SRC, 'wrongbook.js'), 'utf8');
@@ -57,9 +63,8 @@ const examCore = fs.readFileSync(path.join(SRC, 'exam_core.js'), 'utf8');
 const examUI = fs.readFileSync(path.join(SRC, 'exam-ui.js'), 'utf8');
 const accountCore = fs.readFileSync(path.join(SRC, 'account_core.js'), 'utf8');
 const accountUI = fs.readFileSync(path.join(SRC, 'account-ui.js'), 'utf8');
-const examsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'exams.json'), 'utf8'));
 const textbooksData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'textbooks.json'), 'utf8'));
-const EXAM_GLOBAL = 'var EXAM_DATA=' + JSON.stringify(examsData) + ';\nvar EXAM_TEXTBOOKS=' + JSON.stringify(textbooksData) + ';';
+const EXAM_GLOBAL = 'var EXAM_TEXTBOOKS=' + JSON.stringify(textbooksData) + ';';
 /* 批次十 A3：考前速览卡（一句话结论，不参与计分/SRS） */
 const cardsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'cards.json'), 'utf8'));
 const CARDS_GLOBAL = 'var CARDS_DATA=' + JSON.stringify(cardsData) + ';';
@@ -95,7 +100,7 @@ const IDB = [
 /* 写产物之前先跑语言标签断言：不合规直接阻断，绝不产出会让语言闸漏题的 index.html */
 require('./_guard_tags.cjs');
 
-const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + COURSE_GLOBAL + '\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
+const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + DATA_PLACEHOLDER + '\n' + dataLoad + '\n;\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
 const buf = Buffer.from(html, 'utf8');
 const md5 = crypto.createHash('md5').update(buf).digest('hex');
 /* Service Worker 版本号由产物内容自动生成，避免手工递增漏改让用户拿到旧缓存。
@@ -138,6 +143,16 @@ if (CHECK) {
   } else {
     rows.push(['dist 产物', false, '(未构建)', '执行 node tools/build.mjs --target=web']);
   }
+  DATA_TARGETS.forEach(function (dir) {
+    const label = path.relative(path.resolve(ROOT, '..'), path.dirname(dir)) + ' 外置数据';
+    let ok = fs.existsSync(dir);
+    EXTERNAL_DATA.forEach(function (f) {
+      const src = fileInfo(path.join(DATA_SRC, f));
+      const dst = fileInfo(path.join(dir, f));
+      if (!dst.exists || dst.md5 !== src.md5) { ok = false; }
+    });
+    rows.push([label, ok, ok ? EXTERNAL_DATA.length + ' 个 JSON 与源一致' : '(缺失或不一致)', EXTERNAL_DATA.length + ' 个 JSON 与 quiz/data 一致']);
+  });
   let bad = 0;
   rows.forEach(function (r) {
     if (!r[1]) bad++;
@@ -168,3 +183,16 @@ SW_PATHS.forEach(function (swPath) {
   fs.writeFileSync(swPath, sw.replace(anchor, "var VERSION = '" + ver + "';"), 'utf8');
 });
 console.log('OK: SW VERSION = ' + ver + '（两处 sw.js 已同步）');
+
+/* 同步外置 JSON 到部署包与 dist：两者都是 ./data/... 与 SW 预缓存的实际运行目录 */
+EXTERNAL_DATA.forEach(function (f) {
+  const from = path.join(DATA_SRC, f);
+  if (!fs.existsSync(from)) { throw new Error('缺少外置数据文件：' + from); }
+  const b = fs.readFileSync(from);
+  DATA_TARGETS.forEach(function (dir) {
+    if (!fs.existsSync(path.dirname(dir))) { return; }
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, f), b);
+  });
+});
+console.log('OK: 外置数据已同步（' + EXTERNAL_DATA.length + ' 个 JSON → 部署包 / dist）');

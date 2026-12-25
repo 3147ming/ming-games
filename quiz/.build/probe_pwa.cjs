@@ -9,6 +9,7 @@ const { step } = require('./pace.cjs');
 
 const ROOT = 'D:/Projects/_github_pages/ming-games';
 const PORT = 8849;
+const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 'course_de.json'];
 const LIVE = process.argv[2] || '';                     // 传入线上地址则跳过本地服务
 const results = [];
 function ok(cond, name, extra) {
@@ -91,6 +92,8 @@ function pngSize(file) {
     ok(/quiz-(?:v\d+|[0-9a-f]{10})/.test(ci.keys.join(',')), '缓存名带版本号', ci.keys.join(','));
     ok(hasIdx, '已预缓存页面外壳', hasIdx ? 'yes' : ci.entries.slice(0, 6).join(' | '));
     ok(hasMani && hasIcons === 2, '已预缓存 manifest 与 2 枚图标', 'manifest=' + hasMani + ' icons=' + hasIcons);
+    const cachedData = EXTERNAL_DATA.filter(u => ci.entries.some(x => x.indexOf('/quiz/data/' + u) >= 0));
+    ok(cachedData.length === EXTERNAL_DATA.length, '已预缓存 4 个外置课程/考试 JSON', cachedData.length + '/4');
     ok(!ci.entries.some(u => /opentdb|allorigins|baidu|openai|deepseek/i.test(u)), '外部 API 未进缓存（符合要求）', 'entries=' + ci.entries.length);
 
     // ---------- 离线刷新 ----------
@@ -100,6 +103,21 @@ function pngSize(file) {
     await sleep(2200);
     const offShelf = await s.waitFor('!!document.querySelector(".book")', 12000);
     ok(offShelf, '断网刷新后仍能打开书架', 'title=' + (await s.eval('document.title')) + ' books=' + (await s.eval('document.querySelectorAll(".book").length')));
+
+    // ---------- 批次十二 B1：断网下考试模式与章节学习 ----------
+    await s.eval("document.getElementById('examBtn').click();1");
+    const offExamHome = await s.waitFor("!!document.querySelector('#exam .ex-tile')", 8000);
+    ok(offExamHome, '离线进入考试模式首页正常');
+    const offPaper = await s.eval("(function(){try{return ExamUI.startExam({subj:'de',lessons:[],spec:'std'});}catch(e){return -1;}})()");
+    ok(offPaper === 44, '离线考试模式能正常组卷', 'n=' + offPaper);
+    await s.eval("document.getElementById('learnBtn').click();1");
+    const offLearnHome = await s.waitFor("!!document.querySelector('#learn .ln-subjcard')", 8000);
+    if (offLearnHome) {
+      await s.eval("(function(){var c=document.querySelectorAll('#learn .ln-subjcard');if(c[0])c[0].click();return 1;})()");
+    }
+    const offLearn = await s.waitFor("document.querySelectorAll('#learn .ln-node').length>0", 8000);
+    ok(offLearn, '离线章节学习页能列出章节', 'nodes=' + (await s.eval("document.querySelectorAll('#learn .ln-node').length")));
+    await s.eval("document.getElementById('learnBtn').click();1");   // 回书架，接着跑离线答题
 
     // ---------- 离线完整一局 ----------
     await s.eval(`(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('数学')>=0){bs[i].click();return 1;}}return 0;})()`);
@@ -178,7 +196,19 @@ function pngSize(file) {
     const onlineEntry = await s.waitFor(`(function(){var bs=document.querySelectorAll('#stage button, #shelf button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('联网更新题库')>=0)return true;}return false;})()`, 8000);
     ok(onlineEntry, '在线时「🔄 联网更新题库」入口不受影响');
 
-    const jsErr2 = s.errors.filter(e => !/favicon|sw\.js/i.test(e));
+    // ---------- 批次十二 B1：冷启动时序（首屏先出、数据后到 + 800ms 重试） ----------
+    await s.eval(`(async()=>{var ks=await caches.keys();for(var i=0;i<ks.length;i++){var c=await caches.open(ks[i]);await Promise.all(${JSON.stringify(EXTERNAL_DATA)}.map(function(f){return c.delete(new URL('./data/'+f, location.href).href);}));}return 1;})()`);
+    await s.send('Network.setBlockedURLs', { urls: ['*quiz/data/*.json'] });
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+    await s.eval("document.getElementById('examBtn').click();1");
+    const coldLoading = await s.waitFor("!!document.querySelector('#exam .ex-card') && document.querySelector('#exam .ex-card').textContent.indexOf('正在加载考试数据')>=0", 6000);
+    ok(coldLoading, '冷启动数据未到达时点考试模式显示加载态且不报错');
+    await s.send('Network.setBlockedURLs', { urls: [] });
+    const coldResumed = await s.waitFor("!!document.querySelector('#exam .ex-tile')", 15000);
+    ok(coldResumed, '数据到达后考试首页自动续渲（含失败重试）');
+
+    const jsErr2 = s.errors.filter(e => !/favicon|sw\.js|ERR_BLOCKED_BY_CLIENT/i.test(e));
     ok(jsErr2.length === 0, '在线阶段无 JS 异常', jsErr2.slice(0, 2).join(' | '));
   } catch (e) {
     ok(false, '探针执行异常', e.message + ' @ ' + (e.stack || '').split('\n')[1]);
