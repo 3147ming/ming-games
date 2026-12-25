@@ -3278,15 +3278,19 @@ function appendRewriteChip(fb){
 function appendSol(fb,Q){
   if(!Q||!Q.sol)return;
   var box=h('div','fsol');
-  box.appendChild(ht('div','fsol-t','✅ 参考代码'));
+  /* 批次十四：计算题/证明题的 sol 是解题过程，不是代码 —— 标题得跟着题型走 */
+  var ttl=(Q.type==='proof')?'📖 完整证明':(Q.type==='calc'?'📐 解题过程':'✅ 参考代码');
+  box.appendChild(ht('div','fsol-t',ttl));
   var pre=h('pre','fsol-code');pre.textContent=Q.sol;
   box.appendChild(pre);
   fb.appendChild(box);
 }
-/* 答题思路步骤列表：分步讲清「先干什么后干什么」，手写题的 steps 来自 CODE_TASKS */
+/* 答题思路步骤列表：分步讲清「先干什么后干什么」，手写题的 steps 来自 CODE_TASKS。
+   批次十四：dm 题库的 steps 写成一行中文（「US → US → MP → UG」），字符串也要能渲染。 */
 function appendSteps(fb,Q){
   var st=Q&&Q.steps;
   if(!st||!st.length)return;
+  if(typeof st==='string')st=[st];
   var box=h('div','fsteps');
   box.appendChild(ht('div','fsteps-t','🧭 答题思路'));
   st.forEach(function(s,i){
