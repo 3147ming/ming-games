@@ -26,28 +26,35 @@ Object.keys(data.code).forEach(function (lv) {
 const badTags = Object.keys(codeTags).filter(function (t) { return VALID.indexOf(t) < 0; });
 ok(badTags.length === 0, 'code 题语言标签都在 CODE_LANGS 内', badTags.join(','));
 
-/* 沙箱装配出的 POOLS 与 JSON 一致（镜像没漂） */
+/* 沙箱 hydrate 出的 POOLS 与 JSON 一致（原地填充机制有效） */
 ok(JSON.stringify(SB.E.POOLS) === JSON.stringify(data), '沙箱 POOLS 与 JSON 一致');
 ok(P.assertMatchesCore(fs.readFileSync(path.join(ROOT, 'src', 'engine_core.js'), 'utf8')) === true,
-  'core 镜像一致性断言通过');
+  'core 空骨架与源结构一致');
+ok(P.assertShards(data) === true, '15 分片合并哈希与 data/pools.json 完全一致');
+const idx = JSON.parse(fs.readFileSync(P.INDEX, 'utf8'));
+ok(Object.keys(idx).length === 15 && Object.keys(idx).every(function (k) {
+  return idx[k].file === 'pools/' + k + '.json' && idx[k].count > 0;
+}), 'index.json 结构完整（15 项 count/file）', JSON.stringify(Object.keys(idx)));
 
-/* 产物里的 POOLS 必须由 JSON 序列化注入（不是旧字面量） */
+/* 产物里的 POOLS 只注入空骨架，全量题库绝不进首屏 */
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const want = P.js(data);
-ok(html.indexOf(want) >= 0, '产物内嵌 var POOLS=<JSON>');
+const want = P.js(P.skeleton(data));
+ok(html.indexOf(want) >= 0, '产物内嵌 var POOLS=<空骨架>');
+ok(html.indexOf(P.js(data)) < 0, '全量题库不进 index.html 首屏');
 const a = html.indexOf('var POOLS=');
 const b = html.indexOf('\n', a);
-ok(html.slice(a, b) === want, '产物 POOLS 与 JSON 序列化逐字一致');
+ok(html.slice(a, b) === want, '产物 POOLS 骨架与源结构逐字一致');
 const buildSrc = fs.readFileSync(path.join(__dirname, 'build.js'), 'utf8');
 ok(buildSrc.indexOf("require('./_pools.cjs')") >= 0, 'build.js 接入题库校验器');
-ok(buildSrc.indexOf('POOLS.js(poolsData)') >= 0, 'build.js 用 JSON 序列化注入 POOLS');
-ok(buildSrc.indexOf('POOLS.assertMatchesCore(core)') >= 0, 'build.js 强制镜像一致性');
+ok(buildSrc.indexOf('POOLS.js(POOLS.skeleton(poolsData))') >= 0, 'build.js 注入空骨架');
+ok(buildSrc.indexOf('POOLS.assertMatchesCore(core)') >= 0, 'build.js 强制骨架一致性');
+ok(buildSrc.indexOf('POOLS.assertShards(poolsData)') >= 0, 'build.js 强制分片哈希一致性');
 /* 部署包同源 */
 const dep = path.resolve(ROOT, '..', '_deploy_gym', 'quiz', 'index.html');
 if (fs.existsSync(dep)) {
   const depHtml = fs.readFileSync(dep, 'utf8');
   const da = depHtml.indexOf('var POOLS=');
-  ok(depHtml.slice(da, depHtml.indexOf('\n', da)) === want, '部署包 POOLS 同源');
+  ok(depHtml.slice(da, depHtml.indexOf('\n', da)) === want, '部署包 POOLS 骨架同源');
 } else { ok(true, '部署包存在性（本仓库内）'); }
 
 /* 校验器拒绝坏数据（假阳性/假阴性双向自检） */

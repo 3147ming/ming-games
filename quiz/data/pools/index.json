@@ -1,0 +1,62 @@
+{
+  "geo": {
+    "count": 177,
+    "file": "pools/geo.json"
+  },
+  "history": {
+    "count": 150,
+    "file": "pools/history.json"
+  },
+  "science": {
+    "count": 150,
+    "file": "pools/science.json"
+  },
+  "english": {
+    "count": 150,
+    "file": "pools/english.json"
+  },
+  "common": {
+    "count": 17,
+    "file": "pools/common.json"
+  },
+  "literature": {
+    "count": 16,
+    "file": "pools/literature.json"
+  },
+  "sports": {
+    "count": 15,
+    "file": "pools/sports.json"
+  },
+  "animals": {
+    "count": 16,
+    "file": "pools/animals.json"
+  },
+  "astronomy": {
+    "count": 16,
+    "file": "pools/astronomy.json"
+  },
+  "food": {
+    "count": 12,
+    "file": "pools/food.json"
+  },
+  "code": {
+    "count": 200,
+    "file": "pools/code.json"
+  },
+  "circuit": {
+    "count": 700,
+    "file": "pools/circuit.json"
+  },
+  "de": {
+    "count": 260,
+    "file": "pools/de.json"
+  },
+  "dm": {
+    "count": 250,
+    "file": "pools/dm.json"
+  },
+  "prob": {
+    "count": 220,
+    "file": "pools/prob.json"
+  }
+}

@@ -24,7 +24,11 @@ const SW_PATHS = [
 /* 统一构建链的产物（deploy.config.json 的 publishDir 就是 dist） */
 const DIST_OUT = path.resolve(ROOT, '..', 'dist', 'games', 'quiz', 'index.html');
 /* 批次十二 B1：外置数据必须随产物一起落到部署包与 dist，否则 ./data/... 与 SW 预缓存会 404 */
-const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 'course_de.json'];
+const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 'course_de.json',
+  'pools/index.json', 'pools/animals.json', 'pools/astronomy.json', 'pools/circuit.json', 'pools/code.json',
+  'pools/common.json', 'pools/de.json', 'pools/dm.json', 'pools/english.json', 'pools/food.json',
+  'pools/geo.json', 'pools/history.json', 'pools/literature.json', 'pools/prob.json', 'pools/science.json',
+  'pools/sports.json'];
 const DATA_SRC = path.join(ROOT, 'data');
 const DATA_TARGETS = [
   path.resolve(ROOT, '..', '_deploy_gym', 'quiz', 'data'),
@@ -43,9 +47,12 @@ if (poolReport.errs.length) {
   throw new Error('题库校验失败（' + poolReport.errs.length + ' 项）：\n  ' + poolReport.errs.slice(0, 10).join('\n  '));
 }
 POOLS.assertMatchesCore(core);
+POOLS.assertShards(poolsData);
 const poolBlock = POOLS.coreBlock(core);
-const coreOut = core.slice(0, poolBlock.start) + POOLS.js(poolsData) + core.slice(poolBlock.end);
-console.log('题库校验通过：' + poolReport.stats.questions + ' 题由 data/pools.json 序列化注入');
+/* 批次十二 B2：产物只注入空骨架，题库由 15 个 data/pools/<cat>.json 按需加载；
+   加题只改分片，index.html 骨架字节不增长。 */
+const coreOut = core.slice(0, poolBlock.start) + POOLS.js(POOLS.skeleton(poolsData)) + core.slice(poolBlock.end);
+console.log('题库校验通过：' + poolReport.stats.questions + ' 题 / 15 个分片哈希一致；产物注入空骨架');
 /* 错题本导出/导入的纯函数（UMD：浏览器挂 window.WrongBook，Node 里可 require 做单测）。
    内联进产物的原因：index.html 是单文件离线 PWA，多一个外部脚本就多一个缓存失败点。 */
 const logic = fs.readFileSync(path.join(SRC, 'logic.js'), 'utf8');
@@ -191,8 +198,9 @@ EXTERNAL_DATA.forEach(function (f) {
   const b = fs.readFileSync(from);
   DATA_TARGETS.forEach(function (dir) {
     if (!fs.existsSync(path.dirname(dir))) { return; }
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, f), b);
+    const to = path.join(dir, f);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, b);
   });
 });
 console.log('OK: 外置数据已同步（' + EXTERNAL_DATA.length + ' 个 JSON → 部署包 / dist）');

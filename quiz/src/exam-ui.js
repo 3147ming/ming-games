@@ -185,6 +185,10 @@
                 toast(e.message || '数据加载失败，请检查网络后重试'); return 0;
             });
         }
+        /* 批次十二 B2：组卷前必须等对应科目题库分片；失败已由 Pool 内置兜底并提示 */
+        if (window.Pool && !window.Pool.loaded(cfg.subj)) {
+            return window.Pool.ensure(cfg.subj).then(function () { return startExam(cfg); });
+        }
         try {
             paper = buildPaper(cfg); save(K.cfg, cfg); setupCfg = cfg;
             answers = {}; essayScores = {}; summary = null; aiSuggestions = {}; curIdx = 1;

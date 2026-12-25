@@ -12,9 +12,12 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'data', 'pools.json');
 const CORE = path.join(ROOT, 'src', 'engine_core.js');
+const SHARD_DIR = path.join(ROOT, 'data', 'pools');
+const INDEX = path.join(SHARD_DIR, 'index.json');
 const START = 'var POOLS={';
 const END = '\n};;';
 
@@ -36,12 +39,67 @@ function fromCore(coreText) {
 function js(data) {
   return 'var POOLS=' + JSON.stringify(data) + ';';
 }
+/* 批次十二 B2：core 与产物只保留空骨架，题库全量由 data/pools/<cat>.json 按需加载。
+   骨架形状必须与权威源逐类同构（数组分类→[]，档位分类→{0:[],...}），
+   这样离线填充（原地修改引用）不会改变任何类型的访问方式。 */
+function skeleton(data) {
+  const src = data || load();
+  const out = {};
+  Object.keys(src).forEach(function (k) {
+    out[k] = Array.isArray(src[k]) ? [] : Object.keys(src[k]).reduce(function (o, d) { o[d] = []; return o; }, {});
+  });
+  return out;
+}
+function shards(data) {
+  const src = data || load();
+  const files = {}, index = {};
+  Object.keys(src).forEach(function (k) {
+    const body = JSON.stringify(src[k]);
+    files[k] = body;
+    const count = Array.isArray(src[k]) ? src[k].length
+      : Object.keys(src[k]).reduce(function (s, d) { return s + (src[k][d] || []).length; }, 0);
+    index[k] = { count: count, file: 'pools/' + k + '.json' };
+  });
+  return { index: index, files: files };
+}
+function writeShards(data) {
+  const s = shards(data);
+  fs.mkdirSync(SHARD_DIR, { recursive: true });
+  fs.writeFileSync(INDEX, JSON.stringify(s.index, null, 2) + '\n', 'utf8');
+  Object.keys(s.files).forEach(function (k) {
+    fs.writeFileSync(path.join(ROOT, 'data', s.index[k].file), s.files[k], 'utf8');
+  });
+  return s;
+}
+function sha(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
+function assertShards(data) {
+  const src = data || load();
+  const want = shards(src);
+  const idx = JSON.parse(fs.readFileSync(INDEX, 'utf8'));
+  if (sha(JSON.stringify(idx)) !== sha(JSON.stringify(want.index))) {
+    throw new Error('题库分片索引与 data/pools.json 不一致：请执行 node quiz/.build/_pools.cjs --sync');
+  }
+  const merged = {};
+  Object.keys(idx).forEach(function (k) {
+    const p = path.join(ROOT, 'data', idx[k].file);
+    if (!fs.existsSync(p)) throw new Error('缺少题库分片：' + p);
+    const part = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (sha(JSON.stringify(part)) !== sha(JSON.stringify(src[k]))) {
+      throw new Error('题库分片 ' + k + ' 与 data/pools.json 哈希不一致：请执行 _pools.cjs --sync');
+    }
+    merged[k] = part;
+  });
+  if (sha(JSON.stringify(merged)) !== sha(JSON.stringify(src))) {
+    throw new Error('分片合并结果与 data/pools.json 哈希不一致');
+  }
+  return true;
+}
 function assertMatchesCore(coreText) {
-  const data = load();
+  const want = skeleton(load());
   const mirror = fromCore(coreText);
-  const a = JSON.stringify(data), b = JSON.stringify(mirror);
+  const a = JSON.stringify(want), b = JSON.stringify(mirror);
   if (a !== b) {
-    throw new Error('题库镜像与 data/pools.json 不一致：改完 JSON 请执行 node quiz/.build/_pools.cjs --sync');
+    throw new Error('core 题库骨架与 data/pools.json 结构不一致：改完 JSON 请执行 node quiz/.build/_pools.cjs --sync');
   }
   return true;
 }
@@ -115,9 +173,10 @@ function sync() {
   if (v.errs.length) { console.error('题库校验不通过，拒绝回写：\n  ' + v.errs.slice(0, 20).join('\n  ')); process.exit(1); }
   const core = readCore();
   const b = coreBlock(core);
-  const next = core.slice(0, b.start) + 'var POOLS=' + JSON.stringify(data, null, 2) + ';;' + core.slice(b.end);
+  const next = core.slice(0, b.start) + 'var POOLS=' + JSON.stringify(skeleton(data), null, 2) + ';;' + core.slice(b.end);
   fs.writeFileSync(CORE, next, 'utf8');
-  console.log('已回写 src/engine_core.js 的 POOLS 镜像（' + v.stats.questions + ' 题），请重新构建');
+  const s = writeShards(data);
+  console.log('已回写 src/engine_core.js 空骨架 + 生成 ' + Object.keys(s.files).length + ' 个分片与 index.json（' + v.stats.questions + ' 题），请重新构建');
 }
 
 if (require.main === module) {
@@ -130,10 +189,14 @@ if (require.main === module) {
   }
   if (args.indexOf('--sync') >= 0) { sync(); process.exit(0); }
   assertMatchesCore(readCore());
+  assertShards(data);
   console.log('题库校验通过：' + v.stats.subjects + ' 分类 / ' + v.stats.questions + ' 题' +
     '（3 干扰项 ' + v.stats.withDistractors + ' · 4 候选 ' + v.stats.withCandidates +
     ' · 无定制 ' + v.stats.plain + ' · 带解析 ' + v.stats.meta + '）');
-  console.log('core 镜像与 data/pools.json 一致；产物将由 JSON 序列化注入');
+  console.log('core 空骨架 + 15 分片合并哈希与 data/pools.json 一致');
 }
 
-module.exports = { load, validate, js, fromCore, coreBlock, assertMatchesCore, sync, normKey, DATA, CORE };
+module.exports = {
+  load, validate, js, fromCore, coreBlock, assertMatchesCore, sync, normKey,
+  skeleton, shards, writeShards, assertShards, DATA, CORE, SHARD_DIR, INDEX
+};

@@ -60,9 +60,7 @@
     function readyLoaded() {
         return loaded('exams') && loaded('course', 'de') && loaded('course', 'code') && loaded('course', 'circuit');
     }
-    /* 首屏尽早发出 4 个 JSON 请求（不阻塞书架渲染）；并发只走一份 Promise。 */
-    if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
-        ready().catch(function () { /* 由进入视图时的加载态/错误提示接管 */ });
-    }
+    /* 批次十二 B2：首屏不再预取考试/课程 JSON，控制首屏请求数 ≤5；
+       由 exam-ui.js / learn-ui.js 的视图加载态按需触发 ready()。 */
     return {ensure: ensure, loaded: loaded, ready: ready, readyLoaded: readyLoaded};
 });

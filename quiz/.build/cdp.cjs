@@ -85,6 +85,8 @@ class Session {
     });
     await this.send('Page.navigate', { url });
     await sleep(2200);
+    /* 批次十二 B2：统一等题库索引就位后再让探针断言，避免异步闸门竞态 */
+    await this.waitFor('!!window.Pool && !!window.Pool.getIndex()', 15000);
     return this;
   }
 

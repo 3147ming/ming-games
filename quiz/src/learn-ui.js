@@ -375,6 +375,10 @@
     function startQuiz(id) {
         var l = findLesson(id);
         if (!l) { return; }
+        /* 批次十二 B2：过关测验前必须等对应科目题库分片；失败已由 Pool 内置兜底并提示 */
+        if (window.Pool && !window.Pool.loaded(l._subj)) {
+            return window.Pool.ensure(l._subj).then(function () { return startQuiz(id); });
+        }
         var rule = (l.content && l.content.mastery) || { count: 5, pass: 4 };
         var qs = pickQuestions(l, rule.count);
         quizState = { id: id, qs: qs, idx: 0, correct: 0, rule: { count: rule.count, pass: rule.pass }, done: false };

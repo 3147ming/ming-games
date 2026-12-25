@@ -151,7 +151,15 @@ function trendDays(n){
 /* ---------- 书架 ---------- */
 function showView(v){if(v==='shelf'){shelfEl.hidden=false;stageEl.hidden=true;}else{shelfEl.hidden=true;stageEl.hidden=false;}var _ln=document.getElementById('learn'),_ex=document.getElementById('exam');if(_ln)_ln.hidden=true;if(_ex)_ex.hidden=true;var _ac=document.getElementById('acct');if(_ac)_ac.hidden=true;}
 
-function stdCount(key){return (POOLS[key]&&POOLS[key].length)?POOLS[key].length:0;}
+/* 批次十二 B2：书架题数一律来自 data/pools/index.json 的 count，不加载题库包 */
+function stdCount(key){return (typeof Pool!=='undefined'&&Pool.count(key))||((POOLS[key]&&POOLS[key].length)?POOLS[key].length:0);}
+/* 出题前异步闸门：只有真实分类才等对应分片（math/online 是动态生成，无分片） */
+function withPool(bk,fn){
+  if(bk&&typeof Pool!=='undefined'&&Object.prototype.hasOwnProperty.call(POOLS,bk)&&!Pool.loaded(bk)){
+    return Pool.ensure(bk).then(function(){return fn();});
+  }
+  return fn();
+}
 /* C4：本分类「真能出多少题」= 人工题 + 过校验的 AI 补充题（按题干去重）。
    pickDiffPanel 用它标注「本类仅 N 题」，doStartType 用它做整局提示。
    math / code 是现生成，不受题量限制 → 返回 Infinity。 */
@@ -165,11 +173,11 @@ function stdAvail(bk){
 /* C4：档位是否真的改变题目难度。math 按学业阶段生成、code 按知识点×难度矩阵生成；
    其余分类是扁平题库（pickPoolByDiff 对数组不分档），换档只改题量与扣分 → 不能说「实力：困难」 */
 function diffMatters(bk){return bk==='math'||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='prob';}
-function codeCount(){var n=0;for(var d in POOLS.code){if(POOLS.code.hasOwnProperty(d))n+=POOLS.code[d].length;}return n;}
-function circuitCount(){var n=0;for(var d in POOLS.circuit){if(POOLS.circuit.hasOwnProperty(d))n+=POOLS.circuit[d].length;}return n;}
-function deCount(){var n=0;for(var d in POOLS.de){if(POOLS.de.hasOwnProperty(d))n+=POOLS.de[d].length;}return n;}
-function dmCount(){var n=0;for(var d in POOLS.dm){if(POOLS.dm.hasOwnProperty(d))n+=POOLS.dm[d].length;}return n;}
-function probCount(){var n=0;for(var d in POOLS.prob){if(POOLS.prob.hasOwnProperty(d))n+=POOLS.prob[d].length;}return n;}
+function codeCount(){return stdCount('code');}
+function circuitCount(){return stdCount('circuit');}
+function deCount(){return stdCount('de');}
+function dmCount(){return stdCount('dm');}
+function probCount(){return stdCount('prob');}
 function shelfCount(bk,cn){
   if(bk==='math')return '动态生成';
   if(bk==='code'){var e=codeEstimate();return (e>=10000?Math.floor(e/10000)+'万+':e)+' 题（模板生成，理论组合数）';}
@@ -294,7 +302,8 @@ function afterDetect(bk,cn){
 }
 
 /* ---------- 难度面板 ---------- */
-function pickDiffPanel(bk,cb){
+function pickDiffPanel(bk,cb){return withPool(bk,function(){return pickDiffPanelSync(bk,cb);});}
+function pickDiffPanelSync(bk,cb){
   var T=QA_TYPES[bk],ds=qaDiffs(bk);if(!ds){cb(-1);return;}
   var PANEL=[{auto:true,n:'🤖 自动匹配',d:'无限刷题 · 实时调难度'}].concat(ds.map(function(x,i){return {n:x.n,d:x.d,idx:i,cnt:x.cnt};}));
   /* C4：本类真实可用题量（math/code 为 Infinity，不做标注） */
@@ -458,7 +467,8 @@ function setHandMode(on){
 }
 
 /* ---------- 开始 / 出题 ---------- */
-function startType(bk,cn,forceDiff){
+function startType(bk,cn,forceDiff){return withPool(bk,function(){return startTypeSync(bk,cn,forceDiff);});}
+function startTypeSync(bk,cn,forceDiff){
   if(bk==='online'){startOnline();return;}
   if(!bk&&!cn)return;
   /* 三板块：同一分类首次进入先选板块（自定义题库固定选择题，不打扰） */
@@ -486,7 +496,8 @@ function makeCustomRound(tk,pairs){
   }
   return shuffle(all).slice(0,Math.min(10,all.length));
 }
-function doStartType(bk,cn,d){
+function doStartType(bk,cn,d){return withPool(bk,function(){return doStartTypeSync(bk,cn,d);});}
+function doStartTypeSync(bk,cn,d){
   var ds=bk?qaDiffs(bk):null;
   setQAState({quizOver:false,reviewMode:false,customMixed:false,autoMode:(d==='auto')});cancelPending();navPush('quiz');
   if(autoMode){selfRank=getRank(bk);curDiff=selfRank;}else{curDiff=(ds&&d>=0&&d<ds.length)?d:-1;}
@@ -1641,12 +1652,11 @@ function bkIsCode(key){return key==='b:code';}
 // 编程题的语言标签内联在题目第 3 位（c/python/java/js/sql/web/all），题库调整不再需要同步标签表
 var CODE_TAGS=null;
 function buildCodeTags(){
-  if(CODE_TAGS)return CODE_TAGS;
+  if(CODE_TAGS&&Object.keys(CODE_TAGS).length)return CODE_TAGS;
   CODE_TAGS={};
   for(var d in POOLS.code){if(POOLS.code.hasOwnProperty(d))CODE_TAGS[d]=(POOLS.code[d]||[]).map(function(it){return (it&&it[2])||'all';});}
   return CODE_TAGS;
 }
-buildCodeTags();
 /*=== CODE_ENGINE_START ===*/
 /* ================= 全语言程序化题库（五档：模板 + 随机参数 / 知识点池） =================
    语言键：c / python / java / js / sql / web / all（all = 语言无关）
@@ -2137,9 +2147,14 @@ var CODE_GEN={};
 })();
 /* 题量估算口径（P1-4）：人工题按实际条数、模板生成器按自己的参数空间（kb）累加。
    旧版对没有 kb 的生成器一律按 600 估，书架会显示「≥X 万题」，实际参数空间远小于此。 */
+function codeManualCount(){
+  var n=(typeof Pool!=='undefined'&&Pool.count('code'))||0;
+  if(n)return n;
+  for(var k in POOLS.code)if(POOLS.code.hasOwnProperty(k))n+=POOLS.code[k].length;
+  return n;
+}
 function codeEstimate(){
-  var manual=0,gen=0,k,L;
-  for(k in POOLS.code)if(POOLS.code.hasOwnProperty(k))manual+=POOLS.code[k].length;
+  var manual=codeManualCount(),gen=0,k,L;
   for(L in CODE_GEN)if(CODE_GEN.hasOwnProperty(L)){
     for(k in CODE_GEN[L])if(CODE_GEN[L].hasOwnProperty(k)){
       CODE_GEN[L][k].forEach(function(g){gen+=(g&&g.kb)?g.kb:60;});
@@ -2149,8 +2164,7 @@ function codeEstimate(){
 }
 /* 分项给人看：[人工题, 模板题] */
 function codeEstimateParts(){
-  var n=codeEstimate(),manual=0,k;
-  for(k in POOLS.code)if(POOLS.code.hasOwnProperty(k))manual+=POOLS.code[k].length;
+  var n=codeEstimate(),manual=codeManualCount();
   return {manual:manual,gen:Math.max(0,n-manual),total:n};
 }
 /* 语言档案三态：
@@ -3090,7 +3104,8 @@ function codeQuestionnaire(cb){
   };
   ov.p.appendChild(go);ov.p.appendChild(skip);
 }
-function codeTrial(langs,cb){
+function codeTrial(langs,cb){return withPool('code',function(){CODE_TAGS=null;buildCodeTags();return codeTrialSync(langs,cb);});}
+function codeTrialSync(langs,cb){
   var prof=getCodeProfile()||{done:true,langs:langs,rank:0};
   var allowed=langs.concat(['all']);
   /* P1-3：从入门/基础/进阶三档各抽 2 题（共 6 题，低档在前、难度递增）。
@@ -3534,7 +3549,8 @@ function autoRefill(cn){
    题量不足现在只由 doStartType 的 toast 告知实际题数，绝不偷偷写库。 */
 var BUILTIN_EXTRA_TARGET=30;
 var builtinRefillBusy=false;
-function autoRefillBuiltin(bk,diff){
+function autoRefillBuiltin(bk,diff){return withPool(bk,function(){return autoRefillBuiltinSync(bk,diff);});}
+function autoRefillBuiltinSync(bk,diff){
   if(!bk||bk==='code'||bk==='circuit'||bk==='de'||bk==='dm'||bk==='prob'||bk==='online')return;
   if(builtinRefillBusy||refillBusy)return;
   var T=QA_TYPES[bk];if(!T)return;
@@ -5001,6 +5017,8 @@ function init(){
   });
   navInit();
   renderShelf();
+  /* 批次十二 B2：首屏只请求 1 个 index.json 刷书架题数，题库包按需加载 */
+  if(typeof Pool!=='undefined')Pool.index();
   if(typeof aiJobResume==='function')aiJobResume();
   // 启动时不自动联网，避免首页卡顿；联网在书架「🔄 联网更新题库」触发
   registerSW();

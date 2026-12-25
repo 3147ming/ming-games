@@ -17,6 +17,7 @@ function ck(n, c, e) { (c ? pass : fail).push(n + (e ? ' :: ' + e : '')); }
     await s.reload();
     await s.waitFor('!!document.querySelector(".book")', 15000);
     ck('运行时数据加载器已装配', await s.eval("typeof DataLoad==='object' && typeof DataLoad.ready==='function'"));
+    await s.eval('DataLoad.ready().catch(function(){})');
     const dlOK = await s.waitFor('!!window.DataLoad && DataLoad.readyLoaded()', 15000);
     ck('外置课程与考试数据已到达', dlOK);
     ck('ExamCore 已装配', await s.eval("typeof ExamCore==='object' && typeof ExamCore.buildPaper==='function'"));

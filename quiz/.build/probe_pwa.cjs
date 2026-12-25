@@ -10,6 +10,9 @@ const { step } = require('./pace.cjs');
 const ROOT = 'D:/Projects/_github_pages/ming-games';
 const PORT = 8849;
 const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 'course_de.json'];
+const SHARD_CATS = ['animals', 'astronomy', 'circuit', 'code', 'common', 'de', 'dm', 'english', 'food',
+  'geo', 'history', 'literature', 'prob', 'science', 'sports'];
+const ALL_DATA = EXTERNAL_DATA.concat(['pools/index.json'], SHARD_CATS.map(c => 'pools/' + c + '.json'));
 const LIVE = process.argv[2] || '';                     // 传入线上地址则跳过本地服务
 const results = [];
 function ok(cond, name, extra) {
@@ -30,6 +33,16 @@ function pngSize(file) {
   // #stage 内是否存在含某文案的按钮（结算页/面板用）
   const stageBtn = (t) => s.eval(`[].slice.call(document.querySelectorAll('#stage button')).some(function(b){return b.textContent.indexOf(${JSON.stringify(t)})>=0})`);
   const stageHint = () => s.eval(`(function(){var h=document.querySelector('#stage .hint');return h?h.textContent:'';})()`);
+  const offlineStartSubject = async (name) => {
+    const hit = await s.eval(`(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf(${JSON.stringify(name)})>=0){bs[i].click();return 1;}}return 0;})()`);
+    if (!hit) return false;
+    if (!(await s.waitFor("!!document.querySelector('.secbtn')", 6000))) return false;
+    await s.eval("(function(){var b=document.querySelector('.secbtn');if(b)b.click();return 1;})()");
+    if (!(await s.waitFor("!!document.querySelector('.diffbtn')", 6000))) return false;
+    await s.eval("(function(){var bs=document.querySelectorAll('.diffbtn');(bs[1]||bs[0]).click();return 1;})()");
+    await s.eval("(function(){var bs=document.querySelectorAll('.btn.gold');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('开始出题')>=0){bs[i].click();return 1;}}return 0;})()");
+    return await s.waitFor("!!document.querySelector('.obtn')", 10000);
+  };
 
   try {
     await s.open(APP);
@@ -92,8 +105,8 @@ function pngSize(file) {
     ok(/quiz-(?:v\d+|[0-9a-f]{10})/.test(ci.keys.join(',')), '缓存名带版本号', ci.keys.join(','));
     ok(hasIdx, '已预缓存页面外壳', hasIdx ? 'yes' : ci.entries.slice(0, 6).join(' | '));
     ok(hasMani && hasIcons === 2, '已预缓存 manifest 与 2 枚图标', 'manifest=' + hasMani + ' icons=' + hasIcons);
-    const cachedData = EXTERNAL_DATA.filter(u => ci.entries.some(x => x.indexOf('/quiz/data/' + u) >= 0));
-    ok(cachedData.length === EXTERNAL_DATA.length, '已预缓存 4 个外置课程/考试 JSON', cachedData.length + '/4');
+    const cachedData = ALL_DATA.filter(u => ci.entries.some(x => x.indexOf('/quiz/data/' + u) >= 0));
+    ok(cachedData.length === ALL_DATA.length, '已预缓存 4 个课程/考试 JSON + 16 个题库分片', cachedData.length + '/' + ALL_DATA.length);
     ok(!ci.entries.some(u => /opentdb|allorigins|baidu|openai|deepseek/i.test(u)), '外部 API 未进缓存（符合要求）', 'entries=' + ci.entries.length);
 
     // ---------- 离线刷新 ----------
@@ -117,7 +130,17 @@ function pngSize(file) {
     }
     const offLearn = await s.waitFor("document.querySelectorAll('#learn .ln-node').length>0", 8000);
     ok(offLearn, '离线章节学习页能列出章节', 'nodes=' + (await s.eval("document.querySelectorAll('#learn .ln-node').length")));
-    await s.eval("document.getElementById('learnBtn').click();1");   // 回书架，接着跑离线答题
+    await s.eval("document.getElementById('learnBtn').click();1");   // 回书架
+
+    // ---------- 批次十二 B2：断网点进电路 + 未打开过的概率论都能出题 ----------
+    const offCircuit = await offlineStartSubject('电路');
+    ok(offCircuit, '断网点进「电路」立刻出题（分片已预缓存）');
+    await s.eval("window.confirm=function(){return true;};document.getElementById('backBtn').click();1");
+    await s.waitFor("!!document.querySelector('.book')", 6000);
+    const offProb = await offlineStartSubject('概率论');
+    ok(offProb, '断网点进未打开过的「概率论」也能出题（分片已预缓存）');
+    await s.eval("window.confirm=function(){return true;};document.getElementById('backBtn').click();1");
+    await s.waitFor("!!document.querySelector('.book')", 6000);
 
     // ---------- 离线完整一局 ----------
     await s.eval(`(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('数学')>=0){bs[i].click();return 1;}}return 0;})()`);
@@ -142,7 +165,7 @@ function pngSize(file) {
       const st = await s.eval(`(function(){
         if(document.querySelector('.obtn')){document.querySelector('.obtn').click();return 'opt';}
         var ti=document.querySelector('input[type=text]');
-        if(ti){ti.value='x';var bs=document.querySelectorAll('#stage .btn.gold');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('提交')>=0){bs[i].click();return 'fill';}}}
+        if(ti){ti.value='x';var bs=document.querySelectorAll('.btn.gold');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('提交')>=0){bs[i].click();return 'fill';}}}
         return 'none';
       })()`);
       if (st === 'none') break;
@@ -207,6 +230,27 @@ function pngSize(file) {
     await s.send('Network.setBlockedURLs', { urls: [] });
     const coldResumed = await s.waitFor("!!document.querySelector('#exam .ex-tile')", 15000);
     ok(coldResumed, '数据到达后考试首页自动续渲（含失败重试）');
+
+    // ---------- 批次十二 B2：单包加载失败降级内置兜底 + 提示，不白屏 ----------
+    await s.eval(`(async()=>{var ks=await caches.keys();for(var i=0;i<ks.length;i++){var c=await caches.open(ks[i]);await c.delete(new URL('./data/pools/geo.json', location.href).href);}return 1;})()`);
+    await s.send('Network.setBlockedURLs', { urls: ['*quiz/data/pools/geo.json'] });
+    await s.reload();
+    await s.waitFor('!!document.querySelector(".book")', 12000);
+    const geoStart = await (async () => {
+      const hit = await s.eval("(function(){var bs=document.querySelectorAll('.book');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('地理')>=0){bs[i].click();return 1;}}return 0;})()");
+      if (!hit) return false;
+      if (!(await s.waitFor("!!document.querySelector('.secbtn')", 6000))) return false;
+      await s.eval("(function(){var b=document.querySelector('.secbtn');if(b)b.click();return 1;})()");
+      if (!(await s.waitFor("!!document.querySelector('.diffbtn')", 6000))) return false;
+      await s.eval("(function(){var bs=document.querySelectorAll('.diffbtn');(bs[1]||bs[0]).click();return 1;})()");
+      await s.eval("(function(){var bs=document.querySelectorAll('.btn.gold');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('开始出题')>=0){bs[i].click();return 1;}}return 0;})()");
+      return await s.waitFor("!!document.querySelector('.obtn')", 15000);
+    })();
+    ok(geoStart, '单包加载失败仍可出题（降级内置兜底，不白屏）');
+    await sleep(1200);
+    const fbHint = await s.eval("(function(){var t=document.getElementById('toast');return t?t.textContent:'';})()");
+    ok(/内置兜底|加载失败/.test(fbHint), '单包加载失败给出显式提示', fbHint.slice(0, 60));
+    await s.send('Network.setBlockedURLs', { urls: [] });
 
     const jsErr2 = s.errors.filter(e => !/favicon|sw\.js|ERR_BLOCKED_BY_CLIENT/i.test(e));
     ok(jsErr2.length === 0, '在线阶段无 JS 异常', jsErr2.slice(0, 2).join(' | '));

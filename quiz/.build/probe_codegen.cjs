@@ -50,6 +50,10 @@ function getCodeProfile(){try{return JSON.parse(S.getItem('bt_qa_profile_code')|
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(prelude + '\n' + logic + '\n;\n' + net + '\n;\n' + state + '\n;\n' + core + '\n' + block + '\n', ctx, { filename: 'engine.js' });
+  /* B2：产物 POOLS 是空骨架，Node 沙箱显式 hydrate 权威源 */
+  const P = require('./_pools.cjs');
+  const full = P.load();
+  Object.keys(full).forEach(function (k) { ctx.Pool.hydrate(k, full[k]); });
   return ctx;
 }
 

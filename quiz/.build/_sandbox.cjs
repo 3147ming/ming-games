@@ -104,4 +104,10 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + core + '\n' + ui, ctx, { filename: 'bundle.js' });
 
+/* 批次十二 B2：产物里 POOLS 只有空骨架，Node 沙箱显式把权威源原地 hydrate 进 POOLS，
+   让既有同步探针无需异步 fetch 也能拿到完整题库，并顺带验证原地填充机制。 */
+const P = require('./_pools.cjs');
+const fullPools = P.load();
+Object.keys(fullPools).forEach(function (k) { ctx.Pool.hydrate(k, fullPools[k]); });
+
 module.exports = { ctx, E: ctx.__exp, store, document, fakeEl };
