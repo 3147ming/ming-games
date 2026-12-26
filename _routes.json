@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/quiz/api/*"],
+  "include": ["/quiz/api/*", "/api/free-ai/*"],
   "exclude": []
 }
