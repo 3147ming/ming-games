@@ -160,6 +160,29 @@ if (CHECK) {
     });
     rows.push([label, ok, ok ? EXTERNAL_DATA.length + ' 个 JSON 与源一致' : '(缺失或不一致)', EXTERNAL_DATA.length + ' 个 JSON 与 quiz/data 一致']);
   });
+  /* 题库配图（哈斯图、文氏图、关系图、真值表等 SVG）同步校验 */
+  const imgSrcDir = path.join(DATA_SRC, 'img');
+  function listRel(d) {
+    if (!fs.existsSync(d)) return [];
+    return fs.readdirSync(d).reduce(function (acc, name) {
+      const p = path.join(d, name);
+      if (fs.statSync(p).isDirectory()) {
+        return acc.concat(listRel(p).map(function (r) { return path.join(name, r); }));
+      }
+      acc.push(name); return acc;
+    }, []);
+  }
+  const imgRels = listRel(imgSrcDir);
+  DATA_TARGETS.forEach(function (dir) {
+    let ok = imgRels.length > 0;
+    imgRels.forEach(function (rel) {
+      const s = fileInfo(path.join(imgSrcDir, rel));
+      const t = fileInfo(path.join(dir, 'img', rel));
+      if (!t.exists || t.md5 !== s.md5) ok = false;
+    });
+    rows.push([path.relative(path.resolve(ROOT, '..'), path.dirname(dir)) + ' 题库配图 img/', ok,
+      ok ? imgRels.length + ' 张图与源一致' : '(缺失或不一致)', imgRels.length + ' 张 SVG 与 quiz/data/img 一致']);
+  });
   let bad = 0;
   rows.forEach(function (r) {
     if (!r[1]) bad++;
@@ -204,3 +227,21 @@ EXTERNAL_DATA.forEach(function (f) {
   });
 });
 console.log('OK: 外置数据已同步（' + EXTERNAL_DATA.length + ' 个 JSON → 部署包 / dist）');
+
+/* 同步题库配图目录 data/img（哈斯图/关系图/文氏图/真值表等 SVG）到部署包与 dist */
+(function syncQuizImages() {
+  const fromDir = path.join(DATA_SRC, 'img');
+  if (!fs.existsSync(fromDir)) return;
+  function copyTree(src, dstRoot) {
+    fs.mkdirSync(dstRoot, { recursive: true });
+    fs.readdirSync(src).forEach(function (name) {
+      const s = path.join(src, name), d = path.join(dstRoot, name);
+      if (fs.statSync(s).isDirectory()) copyTree(s, d);
+      else fs.writeFileSync(d, fs.readFileSync(s));
+    });
+  }
+  DATA_TARGETS.forEach(function (dir) {
+    copyTree(fromDir, path.join(dir, 'img'));
+  });
+  console.log('OK: 题库配图目录 data/img 已同步 → 部署包 / dist');
+})();

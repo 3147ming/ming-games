@@ -60,7 +60,7 @@ ok(badOpts === 0, '干扰项含答案计数 = 0', String(badOpts));
 ok(dupOpts === 0, '同题选项重复计数 = 0', String(dupOpts));
 /* 批次十四：dm 新增的非四选一题（判断/填空/计算/证明）按设计不给干扰项，
    这部分计入 plain 是预期值，不是数据缺陷。 */
-const NON_CHOICE_Q = 107;
+const NON_CHOICE_Q = 242;
 ok(plain === NON_CHOICE_Q, '无干扰项的题 = ' + NON_CHOICE_Q + '（dm 非四选一形态，其余全库均为 3 干扰项）', String(plain));
 
 /* 4) code 22 条去重复项后：mkFromPool 抽 5 题，opts 长度 4、唯一、含答案 */

@@ -42,11 +42,27 @@ ck('dm 共 400 题', total === 400, '实际 ' + total);
 /* ---------- ② 题型分布 ---------- */
 const stat = {};
 for (const g of [0, 1, 2, 3, 4]) for (const it of DM[g]) { const t = P.poolTypeOf(it); stat[t] = (stat[t] || 0) + 1; }
-ck('choice 293 题', stat.choice === 293, JSON.stringify(stat));
-ck('tf 判断题 25 题', stat.tf === 25, JSON.stringify(stat));
+ck('choice 158 题', stat.choice === 158, JSON.stringify(stat));
+ck('tf 判断题 80 题', stat.tf === 80, JSON.stringify(stat));
 ck('fill 填空 24 题', stat.fill === 24, JSON.stringify(stat));
-ck('calc 计算题 47 题', stat.calc === 47, JSON.stringify(stat));
-ck('proof 证明题 11 题', stat.proof === 11, JSON.stringify(stat));
+ck('calc 计算题 93 题', stat.calc === 93, JSON.stringify(stat));
+ck('proof 证明题 45 题', stat.proof === 45, JSON.stringify(stat));
+
+/* 汇总真题录入后：题图与答案图必须挂在 meta 上，且本地 SVG 文件真实存在 */
+const fsDm = require('fs'), pathDm = require('path');
+const dmRoot = pathDm.resolve(__dirname, '..');
+let withImg = 0, withSolImg = 0, badImgPath = [];
+for (const g of [0, 1, 2, 3, 4]) for (const it of DM[g]) {
+  const m = it[4] || {};
+  const isFile = p => p && !/^data:/i.test(p) && !/^https?:/i.test(p);
+  if (m.img) { withImg++; if (isFile(m.img) && !fsDm.existsSync(pathDm.join(dmRoot, m.img))) badImgPath.push(m.img); }
+  if (m.solImg) { withSolImg++; if (isFile(m.solImg) && !fsDm.existsSync(pathDm.join(dmRoot, m.solImg))) badImgPath.push(m.solImg); }
+  const q = P.mkFromPool(it, DM[g]);
+  if (m.img && q.img !== m.img) badImgPath.push('mkFromPool 丢 img: ' + q.q.slice(0, 20));
+  if (m.solImg && q.solImg !== m.solImg) badImgPath.push('mkFromPool 丢 solImg: ' + q.q.slice(0, 20));
+}
+ck('题图 ≥45 题、答案图 ≥60 题且 mkFromPool 透传 solImg', withImg >= 45 && withSolImg >= 60, 'img=' + withImg + ' solImg=' + withSolImg);
+ck('全部配图本地 SVG 存在且路径有效', badImgPath.length === 0, badImgPath.slice(0, 4).join('; '));
 
 /* 每档两个板块都必须够一局 12 题 */
 for (const g of [0, 1, 2, 3, 4]) {

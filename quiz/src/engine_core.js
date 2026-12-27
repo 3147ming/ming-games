@@ -299,10 +299,14 @@ function addWeak(item){
     if(!ex.steps&&item.steps)ex.steps=item.steps;
     if(ex.diff==null&&item.diff!=null)ex.diff=item.diff;
     if(!ex.tag&&item.tag)ex.tag=item.tag;
+    if(!ex.qtype&&item.qtype)ex.qtype=item.qtype;
+    if(!ex.img&&item.img)ex.img=item.img;
+    if(!ex.solImg&&item.solImg)ex.solImg=item.solImg;
   }else{
     a.push({n:1,t:Date.now(),type:item.type,diff:item.diff,q:item.q,a:item.a,
       opts:item.opts?item.opts.slice():null,code:item.code,exp:item.exp,sol:item.sol,steps:item.steps,
-      fillin:item.fillin,pick:item.pick||null,src:item.src||null,tag:item.tag||'',srs:srsInit()});
+      fillin:item.fillin,pick:item.pick||null,src:item.src||null,tag:item.tag||'',srs:srsInit(),
+      qtype:item.qtype||'',img:item.img||null,solImg:item.solImg||null});
   }
   saveWeak(a);
 }
@@ -361,6 +365,7 @@ function mkFromPool(item,pool){
   if(meta.sol)_o.sol=meta.sol;
   if(meta.steps)_o.steps=meta.steps;
   if(meta.img)_o.img=meta.img;
+  if(meta.solImg)_o.solImg=meta.solImg;
   if(meta.hint)_o.hint=meta.hint;
   if(meta.tag)_o.tag=meta.tag;
   return _o;
@@ -392,6 +397,7 @@ function mkFromPool(item,pool){
  if(item[4]&&item[4].steps)o.steps=item[4].steps;
  /* 题图：meta.img 为 data URI 或静态路径，UI 直接渲染 */
  if(item[4]&&item[4].img)o.img=item[4].img;
+ if(item[4]&&item[4].solImg)o.solImg=item[4].solImg;
  /* 兜底出来的题干扰项质量不可控，打标记方便后台筛出来返修 */
  if(!custom)o.review=false;
  return o}

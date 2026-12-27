@@ -116,7 +116,8 @@ const MIX = [
     await clickText('#shelf .book', '混合试卷探测');
     await s.waitFor("!!document.querySelector('#stage .qcard')", 10000);
     const hudSec = await txt('#stage .hud .chip.sec');
-    ck('HUD 板块标签显示「混合试卷」而不是「选择题」', /混合试卷/.test(hudSec), hudSec);
+    const hudSecExp = await s.eval("(function(){var Q=qlist[qidx]||{};return Q.type==='tf'?'✓ 判断题':(Q.type==='calc'?'📐 计算题':(Q.type==='proof'?'🧠 证明题':'📄 混合试卷'));})()");
+    ck('HUD 板块标签按当前题题型显示（批次十四规则，非固定选择题）', hudSec === hudSecExp && hudSec !== '选择题', hudSec + ' vs ' + hudSecExp);
 
     const seen = [];
     let wrongDone = false;
@@ -198,7 +199,9 @@ const MIX = [
        预览页 DOM 还在原地 —— 所以不能只等 .qcard（预览卡也在 #stage 里），要等真正的答题 HUD 出现。 */
     await s.waitFor("!!document.querySelector('#stage .hud .chip.sec')", 20000);
     const hud2 = await txt('#stage .hud .chip.sec');
-    ck('入库开局的 HUD 是「混合试卷」', /混合试卷/.test(hud2), hud2);
+    /* 批次十四 HUD：chip 显示当前题题型（判断/计算/证明），其余混合题显示「混合试卷」 */
+    const expectHud = await s.eval("(function(){var Q=qlist[qidx]||{};return Q.type==='tf'?'✓ 判断题':(Q.type==='calc'?'📐 计算题':(Q.type==='proof'?'🧠 证明题':'📄 混合试卷'));})()");
+    ck('入库开局 HUD 标签与当前题题型一致（批次十四规则）', hud2 === expectHud, hud2 + ' vs ' + expectHud);
     const types2 = JSON.parse(await s.eval("JSON.stringify(qlist.map(function(Q){return Q.type||'choice';}))"));
     ck('入库后题目 type 保留（不是全 choice）', types2.filter(t => t !== 'choice').length >= 2, types2.join(','));
     const firstNonChoice = JSON.parse(await s.eval("(function(){var i=-1;for(var k=0;k<qlist.length;k++){if(qlist[k].type&&qlist[k].type!=='choice'){i=k;break;}}return JSON.stringify({i:i,ty:i>=0?qlist[i].type:'none'});})()"));

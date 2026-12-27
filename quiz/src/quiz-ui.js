@@ -416,7 +416,7 @@ function applySection(qs){
     /* 判断题（两选项）和计算/证明题不属于「把选择题摘掉选项」这一套：
        判断题保持两选项，非选择题本来就无选项。只把真正的四选一摘成填空。 */
     if(x.type==='tf'||x.type==='calc'||x.type==='proof'||x.type==='fill')return x;
-    return {q:x.q,a:x.a,opts:null,alts:x.alts,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:1,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak,sol:x.sol,steps:x.steps,img:x.img,form:x.form,type:x.type,hint:x.hint};
+    return {q:x.q,a:x.a,opts:null,alts:x.alts,tag:x.tag,code:x.code,ai:x.ai,src:x.src,fillin:1,kind:x.kind,exp:x.exp,hand:x.hand,task:x.task,weak:x.weak,sol:x.sol,steps:x.steps,img:x.img,solImg:x.solImg||null,form:x.form,type:x.type,hint:x.hint};
   });
 }
 /* ---------- 批次十三：同一道题的三种形态（🎯 选择 / ✍️ 填空 / ⌨️ 敲代码） ----------
@@ -878,8 +878,16 @@ function showQuestion(){
         clearNode(pbox);
         var t1=h('div','hint','结论：'+String(Q.a||''));
         pbox.appendChild(t1);
-        if(Q.sol){var s=h('div','hint','完整证明：'+Q.sol);pbox.appendChild(s);}
-        if(Q.steps){var st=h('div','hint','关键步骤：'+Q.steps);pbox.appendChild(st);}
+        if(Q.sol){
+          pbox.appendChild(ht('div','hint','完整证明：'));
+          var sp=h('pre','fsol-code');sp.textContent=String(Q.sol);sp.style.cssText='max-height:none;white-space:pre-wrap;word-break:break-word;margin:4px 0 6px;font-size:13px';pbox.appendChild(sp);
+        }
+        if(Q.steps){
+          var st=h('div','hint','关键步骤：'+String(Q.steps).replace(/\n+/g,'；'));st.style.whiteSpace='pre-wrap';pbox.appendChild(st);
+        }
+        pbox.appendChild(ht('div','hint','规则对照：P=前提引入，UI=全称实例化，EI=存在实例化，UG=全称推广，EG=存在推广，T=等价/蕴含推理，CP=附加前提法'));
+        pbox.appendChild(ht('div','hint','UI 就是「全称实例化」的缩写。'));
+        if(Q.solImg){pbox.appendChild(ht('div','hint','答案图：'));appendSolImgsTo(pbox,Q.solImg);}
         pbox.style.display='block';
       }else{pbox.style.display='none';}
     };
@@ -1027,8 +1035,26 @@ function aiExplain(Q,cb){
     cb('');
   },20000,'explain');
 }
+/* 答案图（meta.solImg）：支持单个路径字符串或数组；与解析一起在所有反馈路径展示 */
+function appendSolImgsTo(box,srcs){
+  var list=Array.isArray(srcs)?srcs:[srcs];
+  list.forEach(function(s){
+    if(!s)return;
+    var im=h('img','solimg');im.src=s;im.alt='答案图解';
+    im.style.cssText='display:block;max-width:100%;margin:6px auto;background:#fff;border-radius:10px;padding:6px;box-shadow:0 1px 4px rgba(0,0,0,.14)';
+    box.appendChild(im);
+  });
+}
+function appendSolImg(fb,Q){
+  if(!Q||!Q.solImg)return;
+  var box=h('div','fsol solbox');
+  box.appendChild(ht('div','fsol-t','🖼 答案图 / 图解'));
+  appendSolImgsTo(box,Q.solImg);
+  fb.appendChild(box);
+}
 /* 把解析挂到反馈条：有 exp 直接显示，没有就给一个「💡 AI 解析」按钮（手写题判错也走这里） */
 function appendExp(fb,Q){
+  appendSolImg(fb,Q);
   var e=expText(Q);
   if(e){fb.appendChild(ht('div','fexp','💡 解析：'+e));return;}
   if(!Q)return;
@@ -1078,18 +1104,19 @@ function appendSol(fb,Q){
   if(!Q||!Q.sol)return;
   var box=h('div','fsol');
   /* 批次十四：计算题/证明题的 sol 是解题过程，不是代码 —— 标题得跟着题型走 */
-  var ttl=(Q.type==='proof')?'📖 完整证明':(Q.type==='calc'?'📐 解题过程':'✅ 参考代码');
+  var ttl=(Q.type==='proof')?'📖 完整证明':(Q.type==='calc'?'📐 解题过程':(Q.hand?'✅ 参考代码':'📐 详细解答'));
   box.appendChild(ht('div','fsol-t',ttl));
   var pre=h('pre','fsol-code');pre.textContent=Q.sol;
+  if(Q.type==='proof'||Q.type==='calc')pre.style.maxHeight='none';
   box.appendChild(pre);
   fb.appendChild(box);
 }
 /* 答题思路步骤列表：分步讲清「先干什么后干什么」，手写题的 steps 来自 CODE_TASKS。
-   批次十四：dm 题库的 steps 写成一行中文（「US → US → MP → UG」），字符串也要能渲染。 */
+   批次十四：dm 题库的 steps 写成一行中文（「US → US → MP → UG」），字符串也要能渲染；多行 steps 逐行展示。 */
 function appendSteps(fb,Q){
   var st=Q&&Q.steps;
   if(!st||!st.length)return;
-  if(typeof st==='string')st=[st];
+  if(typeof st==='string')st=(st.indexOf('\n')>=0)?st.split(/\n+/).filter(function(s){return s.trim();}):[st];
   var box=h('div','fsteps');
   box.appendChild(ht('div','fsteps-t','🧭 答题思路'));
   st.forEach(function(s,i){
@@ -1187,7 +1214,7 @@ function markUnknown(){
   if(first){
     answeredCount++;   /* 4.0.1-2：点「不会」也算作答过（自动模式结算分母） */
     if(Q&&!reviewMode&&!Q.hand){
-      addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now()});
+      addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       recorded=true;
     }
     /* C2：SRS 复习里点「不会」—— 该题间隔重置，due 改为明天，不再连续出现 */
@@ -1196,7 +1223,7 @@ function markUnknown(){
        4.0.1-3：手写题不进来 —— 与 answer() 的错题分支对齐（重练要再烧一次 AI 评判，
        而且代码题被塞进「只练这几题」会当填空渲染）。 */
     if(Q&&!reviewMode&&!Q.hand&&Q.q){
-      roundWrong.push({q:Q.q,a:Q.a,given:'（未作答）',opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||''});
+      roundWrong.push({q:Q.q,a:Q.a,given:'（未作答）',opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||'',type:Q.type,fillin:Q.fillin,qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
     }
     if(autoMode){
       var _bk=(typeKey.indexOf('b:')===0)?typeKey.slice(2):'';
@@ -1302,7 +1329,7 @@ function answer(correct,given,ans,btn,opt){
         /* P1-2：回顾里答错要计数 +1（此前只提示「保留」，次数不会涨） */
         var _wk=(Q&&Q.weak)||{};
         addWeak({type:_wk.type||typeKey,diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
-          code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src});
+          code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src,qtype:Q.type||_wk.qtype||null,img:Q.img||_wk.img||null,solImg:Q.solImg||_wk.solImg||null});
         fbR.textContent='❌ 正确答案：'+ans+'（保留在薄弱题，错误次数 +1）';
       }
       appendSol(fbR,Q);appendSteps(fbR,Q);appendExp(fbR,Q);appendSrc(fbR,Q);if(canRewrite(Q))appendRewriteChip(fbR);appendNextChip(fbR);
@@ -1325,9 +1352,9 @@ function answer(correct,given,ans,btn,opt){
       if(_pen){score-=5;}
       /* 首次答错也沉淀进薄弱题（结算页文案一直说「错题会进薄弱题」，之前只有「😵 不会」会记）。
          重试答错不重复记 —— 同一题只留一条。 */
-      if(Q&&!Q.hand)addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now()});
+      if(Q&&!Q.hand)addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       /* P2-A1：本局错题回顾（手写题不进来：重练要再烧一次 AI 评判） */
-      if(Q&&!Q.hand&&Q.q)roundWrong.push({q:Q.q,a:Q.a,given:(given==null?'（未作答）':String(given)),opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||''});
+      if(Q&&!Q.hand&&Q.q)roundWrong.push({q:Q.q,a:Q.a,given:(given==null?'（未作答）':String(given)),opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||'',type:Q.type,fillin:Q.fillin,qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
     }
     if(autoMode&&_bk&&QA_TYPES[_bk]&&QA_TYPES[_bk].diffs){
       if(promoState==='challenge'){
@@ -1407,7 +1434,8 @@ function retryRoundWrong(){
   navPush('quiz');
   var gl=langGuard(roundWrong.map(function(w){
     return {q:w.q,a:w.a,opts:(w.opts&&w.opts.length)?w.opts.slice():null,
-            code:w.code,exp:w.exp,sol:w.sol,steps:w.steps,src:w.src,tag:w.tag,weak:null};
+            code:w.code,exp:w.exp,sol:w.sol,steps:w.steps,src:w.src,tag:w.tag,weak:null,
+            type:w.type||undefined,fillin:w.fillin,img:w.img||null,solImg:w.solImg||null};
   }));
   if(!gl.length){toast('✅ 本轮错题都练完了');return;}
   qlist=gl;
@@ -1502,8 +1530,14 @@ function finish(sc){
 
 /* ---------- 薄弱题回顾 ---------- */
 function weakToQ(x){
-  return {q:x.q,a:x.a,opts:(x.opts&&x.opts.length)?x.opts.slice():null,code:x.code,
-          exp:x.exp,sol:x.sol,steps:x.steps,src:x.src,fillin:x.fillin,tag:x.tag,weak:x};
+  var _wt=x.qtype||(x.type&&['tf','fill','calc','proof'].indexOf(x.type)>=0?x.type:null)||
+    (x.opts&&x.opts.length===2?'tf':(x.fillin?'fill':undefined));
+  var _o={q:x.q,a:x.a,opts:(x.opts&&x.opts.length)?x.opts.slice():null,code:x.code,
+          exp:x.exp,sol:x.sol,steps:x.steps,src:x.src,fillin:x.fillin,tag:x.tag,weak:x,
+          img:x.img||null,solImg:x.solImg||null};
+  if(_wt)_o.type=_wt;
+  if(_wt==='tf')_o.opts=['对','错'];
+  return _o;
 }
 function weakCatName(t){
   var k=String(t||'');
