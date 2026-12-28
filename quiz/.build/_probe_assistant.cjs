@@ -201,20 +201,23 @@ ck('6c. sw.js 含 ./data/assistant.json 与 quiz- VERSION 前缀',
     /* 12. 页面内 mock：主通道成功 / 主备互备 / 全挂离线兜底 */
     await s.eval(`(function(){
       window.__origFetch=window.fetch;
-      window.__origRaw=(window.QAAI&&window.QAAI.raw)||null;
-      window.__origCallAIRaw=(window.QAUI&&window.QAUI.callAIRaw)||null;
       window.__mockMode='primary_ok';
+      window.__backupDown=false;
       window.fetch=function(u,init){
-        if(String(u).indexOf('/api/free-ai/')>=0){
+        if(String(u).indexOf('/quiz/api/ai')>=0){
+          var m='';
+          try{ m=JSON.parse(init.body||'{}').model||''; }catch(e){}
+          if(m==='quiz-fast'){
+            window.__lastBackupBody=init&&init.body||'';
+            if(window.__backupDown) return Promise.resolve(new Response('err',{status:503}));
+            return Promise.resolve(new Response(JSON.stringify({choices:[{message:{content:'MOCK_BACKUP_REPLY_备用成功'}}]}),{status:200,headers:{'Content-Type':'application/json'}}));
+          }
           window.__lastPrimaryBody=init&&init.body||'';
           if(window.__mockMode==='primary_ok')return Promise.resolve(new Response(JSON.stringify({choices:[{message:{content:'MOCK_PRIMARY_REPLY_测试通过'}}]}),{status:200,headers:{'Content-Type':'application/json'}}));
           return Promise.resolve(new Response('err',{status:503}));
         }
         return window.__origFetch.apply(window,arguments);
       };
-      function mockRaw(cfg,prompt,cb){cb('MOCK_BACKUP_REPLY_备用成功',null);}
-      if(window.QAAI)window.QAAI.raw=mockRaw;
-      if(window.QAUI)window.QAUI.callAIRaw=mockRaw;
       return 1;
     })()`);
     await s.eval("(function(){var bs=document.querySelectorAll('.qas-quick-btn');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('讲这道题')>=0){bs[i].click();return 1;}}return 0;})()");
@@ -222,8 +225,8 @@ ck('6c. sw.js 含 ./data/assistant.json 与 quiz- VERSION 前缀',
     const pTxt = await s.eval("document.querySelector('.qas-chat').textContent");
     ck('12a. 主通道 mock 成功，渲染回复且标注「主通道」', /MOCK_PRIMARY_REPLY_测试通过/.test(pTxt) && /主通道/.test(pTxt), pTxt.slice(-160));
     const pBody = await s.eval("window.__lastPrimaryBody||''");
-    ck('12b. 主通道请求体为 auto-free 且含当前题上下文与提示词',
-      /"auto-free"/.test(pBody) && /当前题上下文/.test(pBody) && /考点/.test(pBody), pBody.slice(0, 160));
+    ck('12b. 主通道走本站网关 quiz-pro 且含当前题上下文与提示词（不再用 auto-free）',
+      /"quiz-pro"/.test(pBody) && !/"auto-free"/.test(pBody) && /当前题上下文/.test(pBody) && /考点/.test(pBody), pBody.slice(0, 160));
 
     /* 概念卡 AI 按钮把卡片正文带入当前请求 */
     await s.eval("(function(){var bs=document.querySelectorAll('.qas-tab');for(var i=0;i<bs.length;i++){if(bs[i].getAttribute('data-tab')==='concept'){bs[i].click();return 1;}}return 0;})()");
@@ -243,9 +246,12 @@ ck('6c. sw.js 含 ./data/assistant.json 与 quiz- VERSION 前缀',
     const bTxt = await s.eval("document.querySelector('.qas-chat').textContent");
     ck('12d. 主通道 503 自动切备用通道，渲染回复且标注「备用通道」',
       /MOCK_BACKUP_REPLY_备用成功/.test(bTxt) && /备用通道/.test(bTxt), bTxt.slice(-160));
+    const mainBodyAfterDm = await s.eval("window.__lastPrimaryBody||''");
+    ck('12d2. 提问「主析取范式」时 system 自动注入本地已核对知识卡片防幻觉',
+      /已核对知识卡片/.test(mainBodyAfterDm) && /主析取范式/.test(mainBodyAfterDm), mainBodyAfterDm.slice(0, 220));
 
     /* 主备全挂 → 本地离线速查 */
-    await s.eval("(function(){if(window.QAAI)window.QAAI.raw=function(cfg,p,cb){cb(null,'network down');};if(window.QAUI)window.QAUI.callAIRaw=function(cfg,p,cb){cb(null,'network down');};return 1;})()");
+    await s.eval("window.__mockMode='down'; window.__backupDown=true; 1");
     await s.eval("(function(){var t=document.querySelector('.qas-input');t.value='哈斯图 上确界';document.querySelector('.qas-send-btn').click();return 1;})()");
     await s.waitFor("/本地离线速查/.test(document.querySelector('.qas-chat')?document.querySelector('.qas-chat').textContent:'')", 8000);
     const fbTxt = await s.eval("document.querySelector('.qas-chat').textContent");
@@ -255,7 +261,7 @@ ck('6c. sw.js 含 ./data/assistant.json 与 quiz- VERSION 前缀',
       /跨域受限/.test(await s.eval("document.querySelector('.qas-status')?document.querySelector('.qas-status').textContent:''")));
 
     /* 恢复 fetch / raw */
-    await s.eval("(function(){window.fetch=window.__origFetch;if(window.QAAI)window.QAAI.raw=window.__origRaw;if(window.QAUI)window.QAUI.callAIRaw=window.__origCallAIRaw;return 1;})()");
+    await s.eval("(function(){window.fetch=window.__origFetch;window.__mockMode='primary_ok';window.__backupDown=false;return 1;})()");
 
     /* 13. 返回键关闭弹窗（不退出做题页） */
     await s.eval("document.querySelector('#curOverlay .close').click();1");

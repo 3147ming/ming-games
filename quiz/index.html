@@ -7682,7 +7682,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
   var SUBJECT_KEYS = ['math','geo','history','code','circuit','de','dm','prob',
     'science','english','common','literature','sports','animals','astronomy','food'];
-  var AI_SYSTEM_PROMPT = '你是严谨、通俗的大学/中学学科随身助教，回答优先保证事实和公式正确，不要编造定理或数值；不确定时明确说明。用中文作答。';
+  var AI_SYSTEM_PROMPT = '你是严谨、通俗的大学/中学学科随身助教，用中文作答。回答必须优先保证事实和公式准确：若提供了【已核对知识卡片】，卡片中的定义、公式和适用条件为最高依据，不得编造与之冲突的公式、符号或英文缩写；若卡片未覆盖该问题，只给严谨通用回答，拿不准时明确建议对照教材或讲义核对，严禁编造阻抗/电源等物理模型公式。';
   var MAX_PROMPT = 3500;
   var MAX_CONTEXT = 1200;
   var AI_MODES = {
@@ -7961,26 +7961,52 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     return state.loadPromise;
   }
 
-  /* ---------- AI 调用：主通道 A → 备用通道 B → 本地兜底 ---------- */
-  function tryPrimary(system, prompt, onStatus, cb) {
+  /* ---------- AI 调用：本站网关 quiz-pro（带概念卡）→ quiz-fast → 本地兜底 ---------- */
+  function buildGroundingNotes(queryText, subjectKey, dataObj) {
+    var rootData = dataObj || state.data;
+    if (!rootData || !rootData.subjects) return '';
+    var subj = rootData.subjects[subjectKey];
+    if (!subj) return '';
+    var kws = extractKeywords(String(queryText || '')).slice(0, 12).join(' ');
+    var cs = searchConcepts(subj.concepts || [], kws || String(queryText || ''), { limit: 3 });
+    var ts = searchTips(subj.tips || [], kws || String(queryText || ''), { limit: 1 });
+    if (!cs.length && !ts.length) return '';
+    var blocks = ['【已核对知识卡片】（以下定义与公式已由本地知识库核对，请严格遵循）'];
+    cs.forEach(function (c, i) {
+      var s = (i + 1) + '. 《' + c.t + '》\n定义：' + (c.d || '');
+      if (c.pit) s += '\n易错坑：' + c.pit;
+      if (c.ex) s += '\n小例子：' + c.ex;
+      blocks.push(s);
+    });
+    ts.forEach(function (t) {
+      blocks.push('相关技巧：《' + t.t + '》（适用：' + (t.when || '') + '）' + (t.d || ''));
+    });
+    var out = blocks.join('\n');
+    return out.length > 2200 ? out.slice(0, 2200) + '…' : out;
+  }
+  function isPagesHost() {
+    return (typeof location !== 'undefined') && /\.pages\.dev$/i.test(location.hostname);
+  }
+  function postGateway(model, system, prompt, timeoutMs, useAbsolute, cb) {
     var w = window;
     if (!w || typeof w.fetch !== 'function') return cb(false, '');
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 25000) : null;
+    var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs) : null;
     var init = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'auto-free',
+        model: model,
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-        stream: false, max_tokens: 1200, temperature: 0.4
+        temperature: 0, task: 'chat'
       })
     };
     if (ctrl) init.signal = ctrl.signal;
+    var url = useAbsolute ? 'https://ming-games.pages.dev/quiz/api/ai' : '/quiz/api/ai';
     var settled = false;
     function done(ok, text) { if (settled) return; settled = true; if (timer) clearTimeout(timer); cb(ok, text); }
     try {
-      w.fetch('/api/free-ai/v1/chat/completions', init).then(function (r) {
+      w.fetch(url, init).then(function (r) {
         if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
         return r.json();
       }).then(function (d) {
@@ -7990,41 +8016,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       }).catch(function () { done(false, ''); });
     } catch (e) { done(false, ''); }
   }
-  function tryBackup(system, prompt, cb, useAbsolute) {
-    var w = window;
-    var raw = (w.QAAI && typeof w.QAAI.raw === 'function') ? w.QAAI.raw
-      : ((w.QAUI && typeof w.QAUI.callAIRaw === 'function') ? w.QAUI.callAIRaw : null);
-    if (!raw) return cb(false, '');
-    var cfg = (w.QAAI && typeof w.QAAI.cfg === 'function') ? w.QAAI.cfg() : null;
-    if (useAbsolute && cfg) {
-      cfg = Object.assign({}, cfg, { url: 'https://ming-games.pages.dev/quiz/api/ai', proxy: '' });
-    }
-    if (!cfg) cfg = { url: useAbsolute ? 'https://ming-games.pages.dev/quiz/api/ai' : '/quiz/api/ai', key: '', model: 'quiz-fast', proxy: '' };
-    var full = system + '\n\n' + prompt;
-    var settled = false;
-    try {
-      raw(cfg, full, function (text, err) {
-        if (settled) return;
-        settled = true;
-        if (text && String(text).trim()) cb(true, String(text));
-        else cb(false, String(err || ''));
-      }, 45000, 'chat');
-    } catch (e) { if (!settled) { settled = true; cb(false, String(e)); } }
+  function tryPrimary(system, prompt, onStatus, cb) {
+    postGateway('quiz-pro', system, prompt, 12000, !isPagesHost(), cb);
+  }
+  function tryBackup(system, prompt, cb) {
+    postGateway('quiz-fast', system, prompt, 10000, !isPagesHost(), function (ok, text) {
+      if (ok || isPagesHost()) return cb(ok, text);
+      postGateway('quiz-fast', system, prompt, 10000, true, cb);
+    });
   }
   function callAI(system, prompt, onStatus, cb) {
     tryPrimary(system, prompt, onStatus, function (ok, text) {
-      if (ok) return cb(text, '免费 AI 主通道');
+      if (ok) return cb(text, '免费 AI 主通道（已核对概念卡）');
       try { onStatus('主通道响应较慢，正在切换备用 AI…'); } catch (e) {}
       tryBackup(system, prompt, function (ok2, text2) {
-        if (ok2) return cb(text2, '免费 AI 备用通道');
-        var onPages = (typeof location !== 'undefined') && /\.pages\.dev$/i.test(location.hostname);
-        if (!onPages) {
-          tryBackup(system, prompt, function (ok3, text3) {
-            if (ok3) return cb(text3, '免费 AI 备用通道');
-            cb(null, null);
-          }, true);
-        } else cb(null, null);
-      }, false);
+        if (ok2) return cb(text2, '免费 AI 备用通道（已核对概念卡）');
+        cb(null, null);
+      });
     });
   }
   function localFallback(query, ctx, subjectKey) {
@@ -8170,7 +8178,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     ui.sendBtn.disabled = true;
     setAiStatus('主通道思考中…');
     var sendBtn = ui.sendBtn;
-    callAI(AI_SYSTEM_PROMPT, prompt, setAiStatus, function (text, source) {
+    var grounding = buildGroundingNotes(qText + ' ' + (ctx.q || '') + ' ' + (ctx.tag || '') + ' ' + String(extra || '').slice(0, 120), state.subject);
+    var sysText = grounding ? (AI_SYSTEM_PROMPT + '\n\n' + grounding) : AI_SYSTEM_PROMPT;
+    callAI(sysText, prompt, setAiStatus, function (text, source) {
       sendBtn.disabled = false;
       setAiStatus('');
       if (text) {
@@ -8561,6 +8571,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     searchConcepts: searchConcepts,
     searchTips: searchTips,
     buildAiPrompt: buildAiPrompt,
+    buildGroundingNotes: buildGroundingNotes,
     extractKeywords: extractKeywords,
     formatContextText: formatContextText,
     flattenPool: flattenPool,
