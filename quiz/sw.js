@@ -15,13 +15,13 @@
      不要手工改；产物一变缓存名就变，旧缓存会在 activate 里被清掉。
    ============================================================= */
 
-var VERSION = 'quiz-6b9a6f6f60';
+var VERSION = 'quiz-3db95bd5d8';
 var CACHE = VERSION;
 var BASE = self.registration ? self.registration.scope : self.location.href.replace(/sw\.js.*$/, '');
 
 /* 应用外壳：必须缓存成功 */
 var CORE = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
-  './data/exams.json', './data/course_circuit.json', './data/course_code.json', './data/course_de.json',
+  './data/exams.json', './data/assistant.json', './data/course_circuit.json', './data/course_code.json', './data/course_de.json',
   './data/pools/index.json',
   './data/pools/animals.json', './data/pools/astronomy.json', './data/pools/circuit.json',
   './data/pools/code.json', './data/pools/common.json', './data/pools/de.json', './data/pools/dm.json',

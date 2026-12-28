@@ -28,7 +28,7 @@ const EXTERNAL_DATA = ['exams.json', 'course_circuit.json', 'course_code.json', 
   'pools/index.json', 'pools/animals.json', 'pools/astronomy.json', 'pools/circuit.json', 'pools/code.json',
   'pools/common.json', 'pools/de.json', 'pools/dm.json', 'pools/english.json', 'pools/food.json',
   'pools/geo.json', 'pools/history.json', 'pools/literature.json', 'pools/prob.json', 'pools/science.json',
-  'pools/sports.json'];
+  'pools/sports.json', 'assistant.json'];
 const DATA_SRC = path.join(ROOT, 'data');
 const DATA_TARGETS = [
   path.resolve(ROOT, '..', '_deploy_gym', 'quiz', 'data'),
@@ -66,6 +66,7 @@ const net = fs.readFileSync(path.join(SRC, 'net.js'), 'utf8');
 const state = fs.readFileSync(path.join(SRC, 'state.js'), 'utf8');
 const wb = fs.readFileSync(path.join(SRC, 'wrongbook.js'), 'utf8');
 const ui = fs.readFileSync(path.join(SRC, 'quiz-ui.js'), 'utf8');
+const assistant = fs.readFileSync(path.join(SRC, 'assistant.js'), 'utf8');
 const examCore = fs.readFileSync(path.join(SRC, 'exam_core.js'), 'utf8');
 const examUI = fs.readFileSync(path.join(SRC, 'exam-ui.js'), 'utf8');
 const accountCore = fs.readFileSync(path.join(SRC, 'account_core.js'), 'utf8');
@@ -107,7 +108,7 @@ const IDB = [
 /* 写产物之前先跑语言标签断言：不合规直接阻断，绝不产出会让语言闸漏题的 index.html */
 require('./_guard_tags.cjs');
 
-const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + DATA_PLACEHOLDER + '\n' + dataLoad + '\n;\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
+const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + assistant + '\n;\n' + DATA_PLACEHOLDER + '\n' + dataLoad + '\n;\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
 const buf = Buffer.from(html, 'utf8');
 const md5 = crypto.createHash('md5').update(buf).digest('hex');
 /* Service Worker 版本号由产物内容自动生成，避免手工递增漏改让用户拿到旧缓存。

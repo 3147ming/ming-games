@@ -5342,6 +5342,7 @@ function registerSW(){
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge,why:aiWhy};
 window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
+  overlayPanel:overlayPanel,closeOverlay:closeOverlay,loadAICfg:loadAICfg,callAIRaw:callAIRaw,
   snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
   writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
 window.QAAskAI=function(prompt,cb){
