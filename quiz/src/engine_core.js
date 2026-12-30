@@ -350,6 +350,7 @@ function sectionWantsType(t,sec){
  if(sec==='fill')return t==='fill'||t==='calc'||t==='proof';
  return t==='choice'||t==='tf';
 }
+function unPipeOpt(s){return String(s==null?'':s).replace(/｜｜/g,'||');}
 function mkFromPool(item,pool){
  var meta=(item[4]&&typeof item[4]==='object')?item[4]:{};
  var _t=poolTypeOf(item);
@@ -368,6 +369,8 @@ function mkFromPool(item,pool){
   if(meta.solImg)_o.solImg=meta.solImg;
   if(meta.hint)_o.hint=meta.hint;
   if(meta.tag)_o.tag=meta.tag;
+  if(meta.code)_o.code=meta.code;
+  if(typeof item[3]==='string'&&item[3].indexOf('|')>0)_o.alts=item[3].split('|').map(unPipeOpt);
   return _o;
  }
  var ans=_ans,seen={};seen[ans]=1;var ws=[];
@@ -375,7 +378,7 @@ function mkFromPool(item,pool){
  var custom=item[3]||item.opts;
  if(custom){
   var srcArr=Array.isArray(custom)?custom.map(function(x){return String(x);}):String(custom).split('|');
-  srcArr.forEach(function(w){w=String(w).trim();if(ws.length>=3)return;if(!w||seen[w])return;seen[w]=1;ws.push(w)});
+  srcArr.forEach(function(w){w=unPipeOpt(w).trim();if(ws.length>=3)return;if(!w||seen[w])return;seen[w]=1;ws.push(w)});
  }
  /* P0-1：没有定制干扰项时，只允许非否定题走随机兜底 —— 否定题随机补选项必然多解 */
  if(ws.length<3&&!NEG_Q_RE.test(String(item[0]))){
@@ -398,6 +401,9 @@ function mkFromPool(item,pool){
  /* 题图：meta.img 为 data URI 或静态路径，UI 直接渲染 */
  if(item[4]&&item[4].img)o.img=item[4].img;
  if(item[4]&&item[4].solImg)o.solImg=item[4].solImg;
+ /* 本卷程序分析题：把拼进题干的代码段拆成独立代码块渲染（防止普通段落吞换行） */
+ if(item[4]&&item[4].rev===1&&typeof o.q==='string'&&o.q.indexOf('\n')>0){var _qi=o.q.indexOf('\n');o.code=o.q.slice(_qi+1);o.q=o.q.slice(0,_qi);}
+ if(meta.tag&&!o.tag)o.tag=meta.tag;
  /* 兜底出来的题干扰项质量不可控，打标记方便后台筛出来返修 */
  if(!custom)o.review=false;
  return o}

@@ -183,7 +183,7 @@
         Object.keys(pool).forEach(function (tier) {
             (pool[tier] || []).forEach(function (it) {
                 if (!it || it.length < 3) { return; }
-                var parts = typeof it[3] === 'string' ? it[3].split('|') : [];
+                var parts = typeof it[3] === 'string' ? it[3].split('|').map(function(s){return String(s).replace(/｜｜/g,'||');}) : [];
                 var threeDistractors = parts.length === 3 && parts.every(function (x) { return x !== ''; });
                 /* 编程题库另有 22 道“四候选”题：候选串已含正确答案，不能再前置一次。 */
                 var fourCandidates = subj === 'code' && parts.length === 4 && parts.indexOf(it[1]) >= 0;

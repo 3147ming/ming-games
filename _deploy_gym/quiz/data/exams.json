@@ -1464,6 +1464,195 @@
           "exp": "正好相反：is 比较身份（同一对象），== 比较值。",
           "tag": "python",
           "lv": 3
+        },
+        {
+          "q": "switch 语句中每个 case 后面必须加 break。",
+          "a": false,
+          "exp": "break 不是必须的。不加 break 程序会「穿透」继续执行下一个 case 的语句；需要终止分支时才加 break。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "C 语言中 5/2 的结果是 2.5。",
+          "a": false,
+          "exp": "两个整数相除结果仍为整数，小数部分被截断，5/2=2 而不是 2.5（想得到 2.5 需写成 5.0/2）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "赋值表达式左边必须是变量。",
+          "a": true,
+          "exp": "赋值号 = 左边必须能接收值（即左值，最常见的就是变量，也可以是数组元素 a[0] 或 *p），不能是常量或算术表达式。考试按原卷口径判对。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "C 语言支持函数重载。",
+          "a": false,
+          "exp": "C 语言不支持函数重载（同一作用域内不能有同名函数，函数名即唯一标识），函数重载是 C++ 的特性。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "if(x<=y) 后面加分号不会影响程序运行逻辑。",
+          "a": false,
+          "exp": "if(x<=y); 会把紧跟的分号当成循环体/if 语句体（空语句），if 判断完就结束，后面的语句再也不受 if 条件控制，完全改变程序逻辑！",
+          "tag": "c",
+          "lv": 2
+        },
+        {
+          "q": "常量的值在程序运行过程中可以被修改。",
+          "a": false,
+          "exp": "常量的值在程序运行过程中不能被修改；能被反复修改的是变量。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "空语句就是只包含一个分号的语句。",
+          "a": true,
+          "exp": "一个单独的分号 ; 就是一个合法的空语句（什么都不执行，常用于空循环体）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "自增表达式 ++i 和 i++ 在任何情况下效果完全一样。",
+          "a": false,
+          "exp": "单独写一句 i++; 和 ++i; 效果相同（都让 i 加 1）；但在表达式中不同：++i 先加后用新值，i++ 先用旧值再加。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "赋值运算符 = 的优先级高于算术运算符 *。",
+          "a": false,
+          "exp": "赋值运算符优先级很低（低于算术、关系、逻辑运算符），所以 a=b*2 是先算 b*2 再赋值给 a。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "C 语言中 0 和 '0' 是等价的。",
+          "a": false,
+          "exp": "0 是整型数字零；'0' 是字符常量，在内存里存的是字符 '0' 的 ASCII 码 48。二者不相等。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "变量可以先使用后定义。",
+          "a": false,
+          "exp": "C 语言要求变量必须先声明/定义再使用，不能先使用未声明的变量（编译报错 undeclared identifier）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "数组名代表数组首元素的地址。",
+          "a": true,
+          "exp": "在大多数表达式中，数组名会退化为指向首元素 a[0] 的常量指针，因此数组名就代表首元素的地址（注：sizeof(a) 和 &a 两种特殊情形除外）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "函数不可以嵌套定义，但可以嵌套调用。",
+          "a": true,
+          "exp": "C 语言标准规定函数定义不能写在另一个函数体内（不能嵌套定义），但在一个函数里可以调用另一个函数（嵌套调用，如 main 调 max，max 里调 sqrt）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "标识符区分大小写。",
+          "a": true,
+          "exp": "C 语言标识符严格区分大小写，例如 sum、Sum、SUM 是三个不同的变量名。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "函数可以嵌套定义也可以嵌套调用。",
+          "a": false,
+          "exp": "前半句错：C 语言不允许函数嵌套定义（虽然允许嵌套调用）。与第 13 题对照记忆：不能嵌套定义、可以嵌套调用。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "printf 是 C 语言的关键字。",
+          "a": false,
+          "exp": "printf 是标准库 stdio.h 里的函数名，不是关键字（所以你也可以把自定义变量取名叫 printf，尽管不推荐）。关键字有 int、if、for、while、return 等 32 个。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "continue 可以用来跳出 switch 语句。",
+          "a": false,
+          "exp": "continue 只作用于循环，作用是跳过本次循环剩余部分进入下一次迭代；它跳不出 switch！跳出 switch 要用 break。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "C 语言中 a=b=c 是合法的赋值语句。",
+          "a": true,
+          "exp": "赋值运算符右结合：a=b=c 等价于 a=(b=c)，先把 c 的值赋给 b，再把结果赋给 a（前提 b、c 已定义为变量）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "for 循环三个表达式都可以省略但两个分号不能省。",
+          "a": true,
+          "exp": "for(;;) 是合法的省略写法（三个表达式全省略时条件恒为真，形成无限循环），但分隔用的两个分号一个都不能少。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "同一数组中所有元素的数据类型必须相同。",
+          "a": true,
+          "exp": "数组是同类型数据的集合，一个数组里每个元素占同样大小的空间、数据类型完全一致，不能混放 int 和 char*。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "表达式 5 == 5 的结果是 1。",
+          "a": true,
+          "exp": "关系表达式 5==5 判断为真，C 语言用整数 1 表示逻辑真（非零即可，标准关系运算结果固定为 1）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "while(1) 是合法的循环语句。",
+          "a": true,
+          "exp": "while(1) 完全合法，条件常量 1 永远为真，形成无限循环（循环体内可用 break 跳出）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "return 语句只能出现在 main 函数中。",
+          "a": false,
+          "exp": "任何函数都可以使用 return 语句结束函数并返回结果，不是 main 专利。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "int、char、float 都属于 C 语言基本数据类型。",
+          "a": true,
+          "exp": "int（整型）、char（字符型）、float（单精度浮点型）都是 C 语言最基本的数据类型（还有 double 等）。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "标识符不区分大小写。",
+          "a": false,
+          "exp": "错，C 语言标识符区分大小写（如 Sum 和 sum 是不同变量）。与第 14 题互为正反表述，对照记忆。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "char 类型占 4 个字节。",
+          "a": false,
+          "exp": "char 类型固定占 1 个字节（8 位）；int 通常占 4 个字节。sizeof(char) 恒为 1。",
+          "tag": "c",
+          "lv": 1
+        },
+        {
+          "q": "int a[5] 和 int a[] = {1,2,3,4,5} 含义相同。",
+          "a": true,
+          "exp": "【按原卷答案收录为「对」，注意考试与理解的边界】原卷解析：后者让编译器根据花括号里 5 个元素自动推断数组长度也是 5，二者声明的数组长度都是 5，故判 √。严格补充：若论元素初值，int a[5] 定义在函数内时元素是未初始化的随机值，而初始化写法 5 个元素分别是 1~5；若考试遇到本题建议按原卷/老师口径答「对」。",
+          "tag": "c",
+          "lv": 3
         }
       ],
       "essay": [
@@ -1610,6 +1799,228 @@
           "tag": "python",
           "lv": 3,
           "kind": "write"
+        },
+        {
+          "q": "求数组最大值。找出并改正程序中的 2 处错误（不改正确语句）。\n/********FOUND********/\nint a[4] = {2, 8, 5, 3}, max = a[0];\n/********FOUND********/\nfor(i = 0; i <= 4; i++)\n    if(a[i] > max) max = a[i];",
+          "a": "① 补上循环变量 i 的声明：改为 int a[4] = {2, 8, 5, 3}, i, max = a[0];；② 循环上界越界：i<=4 改为 i<4（下标只能用 0~3）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int a[4] = {2, 8, 5, 3}, i, max = a[0];\n    for(i = 0; i < 4; i++)\n        if(a[i] > max) max = a[i];\n    printf(\"%d\\n\", max);\n    return 0;\n}",
+          "keys": [
+            "补充声明循环变量 i",
+            "循环条件改为 i<4（不越界）"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：声明中漏了变量 i，应把 i 一起声明（int a[4]={2,8,5,3}, i, max=a[0];）。；第 2 处：数组长度是 4，合法下标只有 0~3，i<=4 会让 i=4 访问越界，改为 i<4。"
+        },
+        {
+          "q": "矩阵主对角线之和。找出并改正程序中的 2 处错误。\nint a[3][3] = {{1,2,3},{4,5,6},{7,8,9}};\nint i, s = 0;\n/********FOUND********/\nfor(i = 0; i <= 3; i++)\n/********FOUND********/\n    s += a[i][0];",
+          "a": "① i<=3 越界改为 i<3；② 取主对角线元素应改为 s += a[i][i];（行号等于列号，而不是固定第 0 列）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int a[3][3] = {{1,2,3},{4,5,6},{7,8,9}};\n    int i, s = 0;\n    for(i = 0; i < 3; i++)\n        s += a[i][i];\n    printf(\"%d\\n\", s);\n    return 0;\n}",
+          "keys": [
+            "循环上界改为 i<3",
+            "累加项改为 a[i][i]"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：3 阶矩阵行下标是 0、1、2，i<=3 越界，改为 i<3。；第 2 处：主对角线元素的行标和列标相等，应累加 a[i][i] 而不是 a[i][0]（改后结果 1+5+9=15）。"
+        },
+        {
+          "q": "输出 100 以内所有能被 7 整除的数（含 100）。找出并改正 2 处错误。\n#include <stdio.h>\nint main(void){\n    int i;\n    /********FOUND********/\n    for(i = 1; i < 100; i++)\n        /********FOUND********/\n        if(i / 7 == 0)\n            printf(\"%d \", i);\n    return 0;\n}",
+          "a": "① 循环范围包含 100：改为 for(i = 1; i <= 100; i++); ② 判断整除要用取余：改为 if(i % 7 == 0)。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int i;\n    for(i = 1; i <= 100; i++)\n        if(i % 7 == 0)\n            printf(\"%d \", i);\n    printf(\"\\n\");\n    return 0;\n}",
+          "keys": [
+            "循环条件改为 i<=100",
+            "判断条件改为 i%7==0"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：i<100 漏掉了边界 100，改为 i<=100。；第 2 处：整数除法 i/7 在 i<7 时商都是 0 会误判，判断整除必须用取余运算 i%7==0。"
+        },
+        {
+          "q": "求 10 个学生成绩的平均分。找出并改正程序中的 2 处错误（注：score 与 sum 的初始化及累加需配套修正）。\n#include <stdio.h>\nint main(void){\n    int i;\n    float score, sum;\n    for(i = 0; i < 10; i++)\n    /********FOUND********/\n        scanf(\"%f\", score);\n    /********FOUND********/\n    sum = sum / 10;\n    printf(\"%.2f\\n\", sum);\n    return 0;\n}",
+          "a": "① scanf 传地址并在循环中累加：改为 scanf(\"%f\",&score); sum += score;；② sum 累加前必须先初始化为 0（在循环前加 sum = 0; 或声明时写 float score, sum = 0;）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int i;\n    float score, sum = 0;\n    for(i = 0; i < 10; i++){\n        scanf(\"%f\", &score);\n        sum += score;\n    }\n    sum = sum / 10;\n    printf(\"%.2f\\n\", sum);\n    return 0;\n}",
+          "keys": [
+            "scanf 变量前加 & 并在循环内累加 sum",
+            "循环前将 sum 初始化为 0"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：scanf 的变量前漏了 &（会把值写到非法地址导致崩溃），且循环里忘了累加 sum，改成 scanf(\"%f\",&score); sum+=score;。；第 2 处：sum 定义后没初始化是垃圾值，必须在累加前赋初值 sum=0;。"
+        },
+        {
+          "q": "求 1~10 之和。找出并改正程序中的 2 处错误。\n/********FOUND********/\nint i, s;\n/********FOUND********/\nfor(i = 1; i <= 10; i++);\n    s = s + i;\nprintf(\"%d\\n\", s);",
+          "a": "① s 未初始化：改为 int i, s=0;；② 去掉 for 后面多余的分号：改为 for(i = 1; i <= 10; i++)（不带分号）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int i, s = 0;\n    for(i = 1; i <= 10; i++)\n        s = s + i;\n    printf(\"%d\\n\", s);\n    return 0;\n}",
+          "keys": [
+            "s 初始化为 0",
+            "删除 for 语句末尾多余的分号"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：累加器 s 没初始化为 0，改为 int i, s=0;。；第 2 处：for(...) 后面多打了分号，使 for 循环体变成空语句（空转 10 次后 i=11，再执行一次 s=s+11），必须删掉 for 后的分号让 s+=i 成为真正的循环体。"
+        },
+        {
+          "q": "函数求两数之和。找出并改正程序中的 2 处错误。\nint add(int a, int b){\n    /********FOUND********/\n    return a - b;\n}\nint main(void){\n    int x = 5, y = 7;\n    /********FOUND********/\n    printf(\"%d\\n\", add(x));\n    return 0;\n}",
+          "a": "① 求和应改为 return a+b;；② 函数调用漏传第二个实参，改为 printf(\"%d\\n\", add(x,y));。\n修改后完整参考代码：\n#include <stdio.h>\nint add(int a, int b){\n    return a + b;\n}\nint main(void){\n    int x = 5, y = 7;\n    printf(\"%d\\n\", add(x, y));\n    return 0;\n}",
+          "keys": [
+            "return a-b 改为 return a+b",
+            "调用改为 add(x,y) 传满两个参数"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：函数功能是求和，return a-b 写成了减法，改为 return a+b;。；第 2 处：add 定义了 2 个形参，调用 add(x) 只给了 1 个实参，必须传齐 add(x,y)。"
+        },
+        {
+          "q": "求 1~100 的偶数和。找出并改正程序中的 2 处错误。\n/********FOUND********/\nint i, s;\nfor(i = 2; i <= 100; i += 2)\n    /********FOUND********/\n    s = s - i;\nprintf(\"%d\\n\", s);",
+          "a": "① s 未初始化：改为 int i, s=0;；② 求和应使用加法不是减法：改为 s = s + i;（或 s += i;）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int i, s = 0;\n    for(i = 2; i <= 100; i += 2)\n        s = s + i;\n    printf(\"%d\\n\", s);\n    return 0;\n}",
+          "keys": [
+            "s 初始化为 0",
+            "s = s - i 改为 s = s + i"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：s 累加前必须初始化为 0，改为 int i, s=0;。；第 2 处：原代码印的是 s = s - i（减法），求偶数和必须改成加法 s = s + i;，修正后结果为 2550。"
+        },
+        {
+          "q": "递归求 1~n 之和。找出并改正程序中的 2 处错误。\nint f(int n){\n    /********FOUND********/\n    if(n == 0) return 1;\n    /********FOUND********/\n    return n + f(n + 1);\n}\nint main(void){\n    printf(\"%d\\n\", f(4));\n    return 0;\n}",
+          "a": "① 终止条件改为 if(n==0) return 0;（0 加到 n 里 0 不贡献值，返回 1 会多加 1）；② 递归方向改为 return n + f(n-1);（每次减 1 逼近 0，而不是加 1 无穷发散）。\n修改后完整参考代码：\n#include <stdio.h>\nint f(int n){\n    if(n == 0) return 0;\n    return n + f(n - 1);\n}\nint main(void){\n    printf(\"%d\\n\", f(4));\n    return 0;\n}",
+          "keys": [
+            "终止返回值改为 return 0",
+            "递归参数改为 n-1"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：边界 n==0 时累加和应为 0，return 1 会让总和多算 1，改为 return 0。；第 2 处：f(n+1) 参数越来越大永远到不了 n==0 会栈溢出，必须改为 f(n-1) 向终止条件靠近。修正后 f(4)=4+3+2+1=10。"
+        },
+        {
+          "q": "函数求两数较大值。找出并改正程序中的 2 处错误。\nint max(int a, int b){\n    /********FOUND********/\n    if(a > b) return b;\n    else return a;\n}\nint main(void){\n    int x = 3, y = 5;\n    /********FOUND********/\n    printf(\"%d\\n\", max(x));\n    return 0;\n}",
+          "a": "① 较大值应返回 a 而不是 b：改为 if(a>b) return a;；② 调用需传两个参数：改为 printf(\"%d\\n\", max(x,y));。\n修改后完整参考代码：\n#include <stdio.h>\nint max(int a, int b){\n    if(a > b) return a;\n    else return b;\n}\nint main(void){\n    int x = 3, y = 5;\n    printf(\"%d\\n\", max(x, y));\n    return 0;\n}",
+          "keys": [
+            "if(a>b) 分支改为 return a",
+            "调用改为 max(x,y)"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：条件 a>b 成立说明 a 才是较大值，原代码却 return b 返回了较小值，逻辑颠倒，改为 return a。；第 2 处：max 有两个参数，调用写成 max(x) 少传了 y，改为 max(x,y)。"
+        },
+        {
+          "q": "输入两个整数并输出它们的平均值（保留 2 位小数）。找出并改正程序中的 2 处错误。\n#include <stdio.h>\nint main(void){\n    int a, b;\n    float avg;\n    /********FOUND********/\n    scanf(\"%d%d\", a, b);\n    /********FOUND********/\n    avg = (a+b) / 2;\n    printf(\"%.2f\\n\", avg);\n    return 0;\n}",
+          "a": "① scanf 参数需传变量地址：改为 scanf(\"%d%d\", &a, &b);；② 整数除法会截断小数，改为浮点除法 avg = (a+b) / 2.0;。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    int a, b;\n    float avg;\n    scanf(\"%d%d\", &a, &b);\n    avg = (a + b) / 2.0;\n    printf(\"%.2f\\n\", avg);\n    return 0;\n}",
+          "keys": [
+            "scanf 改为 &a,&b",
+            "除数改为 2.0（或强制转 float）"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：scanf 普通变量前必须加地址符 &，改为 &a, &b。；第 2 处：a 和 b 都是 int，(a+b)/2 先做整数除法把小数抹掉了（如 5+6=11 除以 2 得 5），改成除以 2.0 触发浮点除法。"
+        },
+        {
+          "q": "函数求 n 的平方。找出并改正程序中的 2 处错误。\nint sq(int n){\n    /********FOUND********/\n    return n + n;\n}\nint main(void){\n    int a = 6;\n    /********FOUND********/\n    printf(\"%d\\n\", sq());\n    return 0;\n}",
+          "a": "① n+n 是求 2n，求平方应改为 return n*n;；② sq() 缺少实参，改为 sq(a)。\n修改后完整参考代码：\n#include <stdio.h>\nint sq(int n){\n    return n * n;\n}\nint main(void){\n    int a = 6;\n    printf(\"%d\\n\", sq(a));\n    return 0;\n}",
+          "keys": [
+            "return n+n 改为 return n*n",
+            "调用改为 sq(a)"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "第 1 处：n+n 算的是 2 倍不是平方，平方要乘自己 return n*n;。；第 2 处：函数声明带一个形参 n，调用 sq() 空括号没传实参，改成 sq(a)。修正后输出 36。"
+        },
+        {
+          "q": "判断字符是否为小写字母（若是则输出 lower）。找出并改正程序中的 2 处错误。\nchar c;\n/********FOUND********/\nscanf(\"%c\", c);\n/********FOUND********/\nif(c >= 'a' && c <= 90)\n    printf(\"lower\\n\");",
+          "a": "① 改为 scanf(\"%c\", &c);；② 小写字母上界写错（90 是大写 Z 的 ASCII 码）：改为 c <= 'z'（即 c<=122）。\n修改后完整参考代码：\n#include <stdio.h>\nint main(void){\n    char c;\n    scanf(\"%c\", &c);\n    if(c >= 'a' && c <= 'z')\n        printf(\"lower\\n\");\n    return 0;\n}",
+          "keys": [
+            "scanf 改为 scanf(\"%c\", &c)",
+            "上界 90 改为 'z'（即 122）"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "第 1 处：scanf 字符变量也必须加 & 传地址，改为 scanf(\"%c\",&c);。；第 2 处：小写字母范围是 'a'(97) 到 'z'(122)，90 是大写 'Z' 的 ASCII 码，混进 90 会把大写字母也误判进来，改为 'z'（或 122）。"
+        },
+        {
+          "q": "编写函数 int gcd(int a,int b) 求最大公约数。在 main 中输入两个正整数并输出 GCD。",
+          "a": "#include <stdio.h>\nint gcd(int a, int b){\n    int t;\n    while(b != 0){\n        t = b;\n        b = a % b;\n        a = t;\n    }\n    return a;\n}\nint main(void){\n    int x, y;\n    scanf(\"%d%d\", &x, &y);\n    printf(\"%d\\n\", gcd(x, y));\n    return 0;\n}",
+          "keys": [
+            "定义 gcd 函数并用辗转相除 while(b!=0) 循环",
+            "每轮正确更新 t=b; b=a%b; a=t;",
+            "main 中正确输入并用 gcd(x,y) 输出结果"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "辗转相除法（欧几里得算法）：反复用较大数对较小数取余，直到余数为 0 为止，此时的除数（a）就是最大公约数。例：gcd(18,12) 过程 18%12=6、12%6=0，得 6。 Dev-C++ 实测输入 18 12 输出 6。"
+        },
+        {
+          "q": "编写程序：从键盘输入一个正整数 n，输出 n 的阶乘 n!。",
+          "a": "#include <stdio.h>\nint main(void){\n    int n, i;\n    long result = 1;\n    scanf(\"%d\", &n);\n    for(i = 1; i <= n; i++)\n        result *= i;\n    printf(\"%d! = %ld\\n\", n, result);\n    return 0;\n}",
+          "keys": [
+            "result 初始化为 1 并用 long 类型",
+            "for 循环从 1 乘到 n",
+            "用 %ld 格式正确输出 long 型结果"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "阶乘从 1 累乘到 n：result 初值设为 1（不能是 0），for 循环 i 从 1 到 n 逐个 result *= i。注意用 long 保存并用 %ld 输出以防 int 溢出（原卷输出格式带「n! = 」前缀，答案按原卷代码输出）。 Dev-C++ 实测输入 5 输出 5! = 120。"
+        },
+        {
+          "q": "编写函数 int isPrime(int n)：若 n 是素数返回 1 否则返回 0。在 main 中输入正整数判断并输出结果（prime / not prime）。",
+          "a": "#include <stdio.h>\nint isPrime(int n){\n    int i;\n    if(n <= 1) return 0;\n    for(i = 2; i * i <= n; i++)\n        if(n % i == 0) return 0;\n    return 1;\n}\nint main(void){\n    int num;\n    scanf(\"%d\", &num);\n    if(isPrime(num)) printf(\"prime\\n\");\n    else printf(\"not prime\\n\");\n    return 0;\n}",
+          "keys": [
+            "排除 n<=1 非素数情况",
+            "试除循环到 sqrt(n)（i*i<=n）且 n%i==0 返回 0",
+            "正确返回 1 并在 main 按 prime/not prime 分支输出"
+          ],
+          "tag": "c",
+          "lv": 2,
+          "kind": "write",
+          "exp": "素数是大于 1 且除了 1 和本身外没有别的正因子的整数。先排除 n<=1，再从 2 试除到 sqrt(n)（写成 i*i<=n 不用开方），一旦 n%i==0 立刻返回 0，循环跑完都没整除才返回 1。 Dev-C++ 实测 7 输出 prime，12 和 1 输出 not prime。"
+        },
+        {
+          "q": "定义一维数组 int a[10]; 从键盘输入 10 个整数，将其逆序输出。",
+          "a": "#include <stdio.h>\nint main(void){\n    int a[10], i;\n    for(i = 0; i < 10; i++)\n        scanf(\"%d\", &a[i]);\n    for(i = 9; i >= 0; i--)\n        printf(\"%d \", a[i]);\n    printf(\"\\n\");\n    return 0;\n}",
+          "keys": [
+            "正序循环读入 10 个元素到数组",
+            "逆序循环 i 从 9 递减到 0（含 0）",
+            "按顺序输出空格分隔元素"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "正序从下标 0 读到 9 存进数组，然后倒序循环 for(i=9; i>=0; i--) 依次打印即可（不用真的交换元素，逆序遍历最省事）。注意循环终止是 i>=0 不能写 i>0 漏掉 a[0]。 Dev-C++ 实测输入 1~10 输出 10 9 8 7 6 5 4 3 2 1。"
+        },
+        {
+          "q": "输入 8 个整数存入一维数组，统计其中偶数的个数并输出。",
+          "a": "#include <stdio.h>\nint main(void){\n    int a[8], i, cnt = 0;\n    for(i = 0; i < 8; i++){\n        scanf(\"%d\", &a[i]);\n        if(a[i] % 2 == 0) cnt++;\n    }\n    printf(\"%d\\n\", cnt);\n    return 0;\n}",
+          "keys": [
+            "定义长度为 8 的数组并将计数器 cnt 置 0",
+            "循环输入并用 %2==0 判断累加 cnt",
+            "循环结束后正确输出 cnt"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "计数器 cnt 先清零，循环遍历数组（也可在读入时顺便统计）用 a[i]%2==0 判断偶数（负数偶数同样满足），满足就让 cnt++，循环结束打印 cnt。 Dev-C++ 实测输入 1~8 输出 4。"
+        },
+        {
+          "q": "编写函数 int sign(int n)：n>0 返回 1，n<0 返回 -1，n=0 返回 0。在 main 中调用并输出。",
+          "a": "#include <stdio.h>\nint sign(int n){\n    if(n > 0) return 1;\n    else if(n < 0) return -1;\n    else return 0;\n}\nint main(void){\n    int num;\n    scanf(\"%d\", &num);\n    printf(\"%d\\n\", sign(num));\n    return 0;\n}",
+          "keys": [
+            "正确编写 sign 函数的 if-else if-else 三分支",
+            "三种情况分别准确返回 1、-1、0",
+            "main 中读入整数并调用输出"
+          ],
+          "tag": "c",
+          "lv": 1,
+          "kind": "write",
+          "exp": "符号函数用 if-else 三分支分别处理正、负、零三种情况（也可以写成 (n>0)-(n<0) 一行，但考试写 if-else 最清晰稳妥不丢分）。 Dev-C++ 实测输入 -8 输出 -1，输入 0 输出 0，输入 5 输出 1。"
         }
       ]
     },

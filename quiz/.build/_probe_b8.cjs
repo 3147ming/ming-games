@@ -87,7 +87,7 @@ for (const k of Object.keys(data.code)) data.code[k].forEach(it => {
   const n = e ? [...e].length : 0;
   if (n < 40 || n > 90 || !m.src || /[|]/.test(e) || !/记忆点|易错点/.test(e) || BAN.some(b => e.includes(b))) codeBad++;
 });
-ok(codeTotal === 200 && codeBad === 0, 'code 全库 200 条 exp 40–90 字含记忆点/易错点且 src 齐备', codeTotal + '/' + codeBad);
+ok(codeTotal === 257 && codeBad === 0, 'code 全库 257 条（原200+本卷57）exp 40–90 字含记忆点/易错点且 src 齐备', codeTotal + '/' + codeBad);
 
 console.log('=== 批次八/九数据质量探针：' + pass + '/' + total + ' ===');
 process.exit(pass === total ? 0 : 1);

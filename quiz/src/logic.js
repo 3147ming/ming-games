@@ -143,7 +143,13 @@
         return true;
     }
 
+    /* C 语言期末临时专题截止时间：2027-01-15 23:59:59（北京时间），之后入口自动下架，题目保留在总题库 */
+    var CFINAL_EXPIRE_MS = Date.parse('2027-01-15T23:59:59+08:00');
+    function cfinalActive(nowMs) { return typeof nowMs === 'number' && isFinite(nowMs) && nowMs < CFINAL_EXPIRE_MS; }
+
     return {
+        CFINAL_EXPIRE_MS: CFINAL_EXPIRE_MS,
+        cfinalActive: cfinalActive,
         DAY: DAY,
         SRS_INTERVALS: SRS_INTERVALS,
         validateState: validateState,

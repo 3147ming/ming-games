@@ -67,7 +67,7 @@ const poolTool = read('.build/_pools.cjs');
 ok(/k === 'circuit'/.test(poolTool) || /k==='circuit'/.test(poolTool), '_pools.cjs 校验器给 circuit 开标签白名单');
 const probePools = read('.build/_probe_pools.cjs');
 ok(/subjects === 15/.test(probePools), '_probe_pools 分类数更新为 15');
-ok(/TOTAL_Q = 2499/.test(probePools), '_probe_pools 题量基线更新为 2499（批次十四 dm 250→400）');
+ok(/TOTAL_Q = 2556/.test(probePools), '_probe_pools 题量基线更新为 2556（含 C 语言期末卷入库 +57）');
 
 // ---------- 5. 构建注入 ----------
 const html = read('index.html');

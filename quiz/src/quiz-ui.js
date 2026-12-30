@@ -221,6 +221,7 @@ function renderShelf(){
   var bSrs=ht('span','act','⏰ 待复习'+(_due?(' · '+_due):''));bSrs.onclick=function(){startSrs();};
   var bNew=ht('span','act','➕ 新建');bNew.onclick=function(){openNewCategory();};
   acts.appendChild(bWeak);acts.appendChild(bSrs);acts.appendChild(bNew);sec1.appendChild(acts);
+  var _cfBanner=renderCfinalBanner();if(_cfBanner)shelfEl.appendChild(_cfBanner);
   shelfEl.appendChild(sec1);
   aiJobBar();
 
@@ -523,7 +524,7 @@ function genAutoOne(){
 function switchSection(){
   promoReset();   /* C7：换板块 = 放弃挑战 */
   var bk=(typeKey&&typeKey.indexOf('b:')===0)?typeKey.slice(2):'';
-  if(!bk||bk==='online'||bk==='weak'||bk==='srs'||bk==='round')return;
+  if(!bk||bk==='online'||bk==='weak'||bk==='srs'||bk==='round'||bk==='cfinal')return;
   var back=(lastRun&&lastRun.d!=null)?lastRun.d:(autoMode?'auto':curDiff);
   pickSection(bk,function(k){
     if(k===qaSection)return;
@@ -767,7 +768,8 @@ function showQuestion(){
     var t=Q&&Q.type;
     if(t==='tf')return '✓ 判断题';
     if(t==='calc')return '📐 计算题';
-    if(t==='proof')return '🧠 证明题';
+    if(t==='proof')return (Q&&Q.prog)?'💻 编程大题':'🧠 证明题';
+    if(typeKey==='b:cfinal'){if(t==='fill')return '✍️ 填空题';if(t==='choice')return '🎯 选择题';}
     return customMixed?'📄 混合试卷':sectionName(qaSection);
   })();
   var sec=ht('span','chip sec',_secName);
@@ -867,7 +869,7 @@ function showQuestion(){
     var pw=h('div');pw.style.marginTop='6px';
     var pta=document.createElement('textarea');
     pta.className='provinp';pta.rows=7;
-    pta.placeholder='写出证明过程（不会自动判分；写完可对照参考答案自评）';
+    pta.placeholder=Q.prog?'在这里写出修改后的代码或解题思路，写完点下方按钮对照参考程序自评（离线可用）':'写出证明过程（不会自动判分；写完可对照参考答案自评）';
     pta.style.cssText='width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #d8d3e6;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical;background:#fff';
     pta.setAttribute('autocapitalize','off');pta.setAttribute('autocorrect','off');pta.setAttribute('spellcheck','false');
     pw.appendChild(pta);card.appendChild(pw);
@@ -876,17 +878,19 @@ function showQuestion(){
     pshow.onclick=function(){
       if(pbox.style.display==='none'){
         clearNode(pbox);
-        var t1=h('div','hint','结论：'+String(Q.a||''));
+        var t1=h('div','hint',(Q.prog?'改法要点：':'结论：')+String(Q.a||''));
         pbox.appendChild(t1);
         if(Q.sol){
-          pbox.appendChild(ht('div','hint','完整证明：'));
+          pbox.appendChild(ht('div','hint',Q.prog?'✅ 参考程序（已用 gcc 实测通过）：':'完整证明：'));
           var sp=h('pre','fsol-code');sp.textContent=String(Q.sol);sp.style.cssText='max-height:none;white-space:pre-wrap;word-break:break-word;margin:4px 0 6px;font-size:13px';pbox.appendChild(sp);
         }
         if(Q.steps){
-          var st=h('div','hint','关键步骤：'+String(Q.steps).replace(/\n+/g,'；'));st.style.whiteSpace='pre-wrap';pbox.appendChild(st);
+          var st=h('div','hint',(Q.prog?'关键说明：':'关键步骤：')+(Q.steps instanceof Array?Q.steps.join('；'):String(Q.steps)).replace(/\n+/g,'；'));st.style.whiteSpace='pre-wrap';pbox.appendChild(st);
         }
-        pbox.appendChild(ht('div','hint','规则对照：P=前提引入，UI=全称实例化，EI=存在实例化，UG=全称推广，EG=存在推广，T=等价/蕴含推理，CP=附加前提法'));
-        pbox.appendChild(ht('div','hint','UI 就是「全称实例化」的缩写。'));
+        if(!Q.prog){
+          pbox.appendChild(ht('div','hint','规则对照：P=前提引入，UI=全称实例化，EI=存在实例化，UG=全称推广，EG=存在推广，T=等价/蕴含推理，CP=附加前提法'));
+          pbox.appendChild(ht('div','hint','UI 就是「全称实例化」的缩写。'));
+        }
         if(Q.solImg){pbox.appendChild(ht('div','hint','答案图：'));appendSolImgsTo(pbox,Q.solImg);}
         pbox.style.display='block';
       }else{pbox.style.display='none';}
@@ -1104,7 +1108,7 @@ function appendSol(fb,Q){
   if(!Q||!Q.sol)return;
   var box=h('div','fsol');
   /* 批次十四：计算题/证明题的 sol 是解题过程，不是代码 —— 标题得跟着题型走 */
-  var ttl=(Q.type==='proof')?'📖 完整证明':(Q.type==='calc'?'📐 解题过程':(Q.hand?'✅ 参考代码':'📐 详细解答'));
+  var ttl=(Q.type==='proof')?(Q.prog?'✅ 参考答案代码':'📖 完整证明'):(Q.type==='calc'?'📐 解题过程':(Q.hand?'✅ 参考代码':'📐 详细解答'));
   box.appendChild(ht('div','fsol-t',ttl));
   var pre=h('pre','fsol-code');pre.textContent=Q.sol;
   if(Q.type==='proof'||Q.type==='calc')pre.style.maxHeight='none';
@@ -1214,7 +1218,7 @@ function markUnknown(){
   if(first){
     answeredCount++;   /* 4.0.1-2：点「不会」也算作答过（自动模式结算分母） */
     if(Q&&!reviewMode&&!Q.hand){
-      addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       recorded=true;
     }
     /* C2：SRS 复习里点「不会」—— 该题间隔重置，due 改为明天，不再连续出现 */
@@ -1328,7 +1332,7 @@ function answer(correct,given,ans,btn,opt){
       }else{
         /* P1-2：回顾里答错要计数 +1（此前只提示「保留」，次数不会涨） */
         var _wk=(Q&&Q.weak)||{};
-        addWeak({type:_wk.type||typeKey,diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
+        addWeak({type:(typeKey==='b:cfinal'?'b:code':(_wk.type||typeKey)),diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
           code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src,qtype:Q.type||_wk.qtype||null,img:Q.img||_wk.img||null,solImg:Q.solImg||_wk.solImg||null});
         fbR.textContent='❌ 正确答案：'+ans+'（保留在薄弱题，错误次数 +1）';
       }
@@ -1352,7 +1356,7 @@ function answer(correct,given,ans,btn,opt){
       if(_pen){score-=5;}
       /* 首次答错也沉淀进薄弱题（结算页文案一直说「错题会进薄弱题」，之前只有「😵 不会」会记）。
          重试答错不重复记 —— 同一题只留一条。 */
-      if(Q&&!Q.hand)addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      if(Q&&!Q.hand)addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       /* P2-A1：本局错题回顾（手写题不进来：重练要再烧一次 AI 评判） */
       if(Q&&!Q.hand&&Q.q)roundWrong.push({q:Q.q,a:Q.a,given:(given==null?'（未作答）':String(given)),opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||'',type:Q.type,fillin:Q.fillin,qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
     }
@@ -1513,6 +1517,7 @@ function finish(sc){
     if(typeKey==='b:round'){if(roundWrong.length){retryRoundWrong();}else{renderShelf();}return;}
     if(typeKey==='b:weak'){startReview();return;}
     if(typeKey==='b:srs'){startSrs();return;}
+    if(typeKey==='b:cfinal'){startCFinal(lastCfinalGroup);return;}
     if(typeKey==='b:online'){startOnline();return;}
     if(lastRun){doStartType(lastRun.bk,lastRun.cn,lastRun.d);return;}
     renderShelf();
@@ -1773,6 +1778,108 @@ function srsNextDueDays(){
   if(best==null)return null;
   return Math.max(0,Math.ceil(best/86400000));
 }
+/* ==================== C 语言期末重点题库（临时入口，2027-01-15 后自动下架） ==================== */
+var lastCfinalGroup='all';
+var CFINAL_GROUPS=[
+  {k:'all',label:'全部混合',sub:'102题'},
+  {k:'choice',label:'单选题',sub:'29题'},
+  {k:'tf',label:'判断题',sub:'27题'},
+  {k:'fill',label:'填空题',sub:'18题'},
+  {k:'read',label:'程序分析',sub:'10题'},
+  {k:'prog',label:'改错与设计',sub:'18题'}
+];
+function cfinalItems(){
+  return (typeof CFINAL_REVIEW!=='undefined'&&CFINAL_REVIEW&&CFINAL_REVIEW.items)?CFINAL_REVIEW.items:[];
+}
+function cfinalCountFor(k){
+  var arr=cfinalItems();
+  if(k==='all')return arr.length;
+  if(k==='prog'){var n=0;arr.forEach(function(x){if(x.kind==='fix'||x.kind==='write')n++;});return n;}
+  var m=0;arr.forEach(function(x){if(x.kind===k)m++;});return m;
+}
+function cfinalMakeQ(it){
+  var base={q:it.q,a:it.a,exp:it.exp||'',topic:it.topic||'',src:'C语言期末重点复习卷',tag:'c'};
+  if(it.kind==='choice'){
+    base.type='choice';base.fillin=0;
+    base.alts=(it.alts||[]).slice(0,3);
+    base.opts=shuffle([it.a].concat(base.alts)).slice(0,4);
+    if(base.opts.indexOf(it.a)<0)base.opts[0]=it.a;
+    return base;
+  }
+  if(it.kind==='tf'){
+    base.type='tf';base.opts=['对','错'];base.fillin=0;return base;
+  }
+  if(it.kind==='fill'){
+    base.type='fill';base.opts=null;base.fillin=1;
+    base.alts=(it.alts||[]).slice(0,3);   /* 供「重新选择题型」一键切四选一 */
+    return base;
+  }
+  if(it.kind==='read'){
+    base.type='fill';base.opts=null;base.fillin=1;
+    base.code=it.code||'';base.alts=(it.alts||[]).slice(0,3);
+    return base;
+  }
+  /* fix / write：离线可自评的参考代码模式（prog 标记去掉离散数学口诀、换用代码标题） */
+  base.type='proof';base.prog=1;base.opts=null;base.fillin=0;
+  if(it.code)base.code=it.code;
+  base.sol=it.sol||'';
+  base.steps=it.steps||[];
+  return base;
+}
+function cfinalBuildList(group){
+  var arr=cfinalItems(),pool=[];
+  arr.forEach(function(it){
+    if(group==='all')pool.push(it);
+    else if(group==='prog'){if(it.kind==='fix'||it.kind==='write')pool.push(it);}
+    else if(it.kind===group)pool.push(it);
+  });
+  return shuffle(pool).map(cfinalMakeQ);
+}
+function startCFinal(group){
+  group=group||'all';
+  var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
+  var _act=(typeof QALogic!=='undefined'&&QALogic.cfinalActive)?QALogic.cfinalActive(Date.now()):(Date.now()<_exp);
+  if(!_act){toast('⏰ 本专题临时入口已于 1月15日 截止下架；题目已永久收入题库，可在「编程」练习或薄弱题本中继续复习');renderShelf();return;}
+  var list=cfinalBuildList(group);
+  if(!list.length){toast('题库尚未就绪，请稍后再试');return;}
+  lastCfinalGroup=group;
+  if(typeof closeAllModals==='function')closeAllModals();
+  setQAState({reviewMode:false,autoMode:false,quizOver:false,locked:false,qaSection:'choice',handMode:false});
+  curDiff=-1;curDiffLabel='';
+  reviewOne=false;typeKey='b:cfinal';typeLabel='🎯 C语言期末重点（临时）';
+  navPush('quiz');
+  qlist=list;ok=0;qidx=0;score=0;answeredCount=0;total=qlist.length;roundWrong=[];
+  promoReset();showQuestion();
+}
+function renderCfinalBanner(){
+  var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
+  var now=Date.now();
+  var _act=(typeof QALogic!=='undefined'&&QALogic.cfinalActive)?QALogic.cfinalActive(now):(now<_exp);
+  if(!_act)return null;
+  if(!cfinalItems().length)return null;
+  var days=Math.max(1,Math.ceil((_exp-now)/86400000));
+  var card=h('div','card cfinal-banner');
+  card.style.cssText='background:linear-gradient(135deg,#fff7ed 0%,#ffedd5 100%);border:2px solid #fb923c;margin:6px 0 16px;padding:14px 14px 12px;box-shadow:0 4px 14px rgba(249,115,22,.12)';
+  var top=h('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
+  var tt=ht('div',null,'🔥 C 语言期末重点题库（临时）');tt.style.cssText='font-size:17px;font-weight:800;color:#9a3412';
+  var bd=ht('div',null,'距 1月15日 截止仅剩 '+days+' 天');bd.style.cssText='font-size:11.5px;font-weight:700;color:#fff;background:#ea580c;border-radius:999px;padding:3px 10px';
+  top.appendChild(tt);top.appendChild(bd);card.appendChild(top);
+  var sub=ht('div',null,'你发的期末复习卷精练 '+cfinalItems().length+' 道独立题（已去掉 5 道重复/同题，全部附解析，大题参考代码均经 gcc 编译实测）。题目已永久收纳进总题库与考试组卷；本临时入口 1月15日 后自动下架，错题仍留在编程薄弱题本。');
+  sub.style.cssText='font-size:12px;line-height:1.65;color:#7c2d12;margin:7px 0 10px';card.appendChild(sub);
+  var grid=h('div');grid.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:7px';
+  CFINAL_GROUPS.forEach(function(g){
+    var cnt=cfinalCountFor(g.k);
+    var b=h('button',null,g.label+'\n'+cnt+' 题');
+    b.type='button';
+    b.style.cssText='white-space:pre-line;border:1px solid #fdba74;background:#fff;color:#9a3412;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:700;line-height:1.35;cursor:pointer';
+    if(g.k==='all')b.style.cssText='white-space:pre-line;border:none;background:#ea580c;color:#fff;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:800;line-height:1.35;cursor:pointer';
+    b.onclick=function(){startCFinal(g.k);};
+    grid.appendChild(b);
+  });
+  card.appendChild(grid);
+  return card;
+}
+
 function startSrs(){
   var a=loadWeak().filter(srsDue);
   if(!a.length){toast('⏰ 今天没有到期复习题：错题会按 1/2/4/7/15/30 天间隔安排复习');return;}
@@ -3088,6 +3195,27 @@ QA_TYPES.code.genSection=function(n,diff,sec){
     }
   }
   fill(poolWith(true),1500);
+  /* 本卷程序分析真题混入：仅锁定 C 单语言档案（['c','all']）的选择题板块，随机槽位替换 1~2 道带代码块真题。
+     不混概念选择题以守住编程分类「题题带代码块」规范；all 多语言档案不混入以免影响 Java/Python 分布。 */
+  if((_sec==='choice'||!_sec)&&Array.isArray(allowed)&&allowed.length===2&&allowed.indexOf('c')>=0&&allowed.indexOf('all')>=0&&typeof POOLS!=='undefined'&&POOLS&&POOLS.code){
+    var revItems=[];
+    for(var _lv=0;_lv<5;_lv++){
+      var _pa=POOLS.code[String(_lv)]||[];
+      for(var _pi=0;_pi<_pa.length;_pi++){
+        var _it=_pa[_pi],_pm=_it[4];
+        if(_pm&&_pm.rev===1&&String(_it[0]).indexOf('\n')>0&&poolTypeOf(_it)==='choice'){
+          var _pq=null;
+          try{_pq=mkFromPool(_it,_pa);}catch(e){}
+          if(_pq&&_pq.code&&_pq.opts&&_pq.opts.length===4&&_pq.exp)revItems.push(_pq);
+        }
+      }
+    }
+    revItems=shuffle(revItems);
+    var _wantRev=Math.min(2,revItems.length,out.length);
+    for(var _ri=0;_ri<_wantRev;_ri++){
+      out[Math.floor(Math.random()*out.length)]=revItems[_ri];
+    }
+  }
   /* 旧随机池兜底只留给非选择题板块：POOLS.code 的硬凑干扰项不再进选择题 */
   if(out.length<n&&_sec!=='choice'){
     var more=QA_TYPES.code.gen(n-out.length,dd);
@@ -5341,7 +5469,7 @@ function registerSW(){
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge,why:aiWhy};
-window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
+window.QAUI={renderShelf:renderShelf,toast:toast,startCFinal:startCFinal,cfinalMakeQ:cfinalMakeQ,safeSet:safeSet,showView:showView,
   overlayPanel:overlayPanel,closeOverlay:closeOverlay,loadAICfg:loadAICfg,callAIRaw:callAIRaw,
   snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
   writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};

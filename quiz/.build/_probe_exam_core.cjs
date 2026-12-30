@@ -155,7 +155,7 @@ ok(fbSum.byTag.js && fbSum.byTag.js.max === 1 && fbSum.byTag['Python 语言核�
   'B11 无 topic 的旧题回落到 tag，有 topic 的按章节聚合');
 ok(!Object.keys(fbSum.byTag).includes(''), 'B11 byTag 不出现空键');
 const cPool = [].concat(...Object.keys(pool.code).map(lv => pool.code[lv])).filter(it => it[2] === 'c');
-eq(cPool.length, 111, 'B11 C 语言题库共 111 道');
+eq(cPool.length, 168, 'B11 C 语言题库共 168 道（111+本卷期末真题57）');
 eq(cPool.filter(it => !(it[4] && it[4].topic && it[4].topic.trim())).length, 0, 'B11 全部 C 语言题均带非空章节 topic');
 
 console.log('\n通过 ' + pass + '/' + total);

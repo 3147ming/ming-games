@@ -76,6 +76,9 @@ const EXAM_GLOBAL = 'var EXAM_TEXTBOOKS=' + JSON.stringify(textbooksData) + ';';
 /* 批次十 A3：考前速览卡（一句话结论，不参与计分/SRS） */
 const cardsData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'cards.json'), 'utf8'));
 const CARDS_GLOBAL = 'var CARDS_DATA=' + JSON.stringify(cardsData) + ';';
+const cfinalData = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/cfinal_review.json'), 'utf8'));
+if (!cfinalData || !Array.isArray(cfinalData.items) || cfinalData.items.length !== 102) throw new Error('cfinal_review.json 应为 102 道独立题');
+const CFINAL_GLOBAL = 'var CFINAL_REVIEW=' + JSON.stringify(cfinalData) + ';';
 
 // 全局框架：引擎核心(全局作用域)依赖这些符号，必须在引擎之前定义
 const FRAMEWORK = [
@@ -108,7 +111,7 @@ const IDB = [
 /* 写产物之前先跑语言标签断言：不合规直接阻断，绝不产出会让语言闸漏题的 index.html */
 require('./_guard_tags.cjs');
 
-const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + ui + '\n;\n' + assistant + '\n;\n' + DATA_PLACEHOLDER + '\n' + dataLoad + '\n;\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
+const html = head + '\n' + FRAMEWORK + '\n' + logic + '\n;\n' + learnCore + '\n;\n' + net + '\n;\n' + state + '\n;\n' + coreOut + '\n' + IDB + '\n;\n' + wb + '\n;\n' + CFINAL_GLOBAL + ui + '\n;\n' + assistant + '\n;\n' + DATA_PLACEHOLDER + '\n' + dataLoad + '\n;\n' + learnUI + '\n;\n' + EXAM_GLOBAL + '\n' + CARDS_GLOBAL + '\n' + examCore + '\n;\n' + examUI + '\n;\n' + accountCore + '\n;\n' + accountUI + '\n</script>\n</body>\n</html>\n';
 const buf = Buffer.from(html, 'utf8');
 const md5 = crypto.createHash('md5').update(buf).digest('hex');
 /* Service Worker 版本号由产物内容自动生成，避免手工递增漏改让用户拿到旧缓存。

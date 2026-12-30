@@ -146,7 +146,7 @@ select:focus{outline:none;border-color:#c3b0ff;box-shadow:0 0 0 3px rgba(124,92,
 .pbar{height:7px;background:#eee8ff;border-radius:99px;overflow:hidden;margin:0 0 12px}
 .pbar > i{display:block;height:100%;border-radius:99px;
   background:linear-gradient(90deg,#9d80ff,#7c5cff);transition:width .28s ease}
-.qbox{background:linear-gradient(180deg,#fbf9ff,#f6f1ff);border-radius:16px;padding:20px 16px;margin:6px 0 14px;
+.qbox{background:linear-gradient(180deg,#fbf9ff,#f6f1ff);border-radius:16px;padding:20px 16px;margin:6px 0 14px;white-space:pre-wrap;
   font-size:18px;font-weight:800;line-height:1.55;text-align:center;min-height:76px;
   display:flex;align-items:center;justify-content:center;
   box-shadow:inset 0 0 0 1px rgba(124,92,255,.08)}
@@ -869,7 +869,13 @@ function qaDiffDefault(bk){var ds=qaDiffs(bk);if(!ds)return -1;var sv=parseInt(S
         return true;
     }
 
+    /* C 语言期末临时专题截止时间：2027-01-15 23:59:59（北京时间），之后入口自动下架，题目保留在总题库 */
+    var CFINAL_EXPIRE_MS = Date.parse('2027-01-15T23:59:59+08:00');
+    function cfinalActive(nowMs) { return typeof nowMs === 'number' && isFinite(nowMs) && nowMs < CFINAL_EXPIRE_MS; }
+
     return {
+        CFINAL_EXPIRE_MS: CFINAL_EXPIRE_MS,
+        cfinalActive: cfinalActive,
         DAY: DAY,
         SRS_INTERVALS: SRS_INTERVALS,
         validateState: validateState,
@@ -1778,6 +1784,7 @@ function sectionWantsType(t,sec){
  if(sec==='fill')return t==='fill'||t==='calc'||t==='proof';
  return t==='choice'||t==='tf';
 }
+function unPipeOpt(s){return String(s==null?'':s).replace(/｜｜/g,'||');}
 function mkFromPool(item,pool){
  var meta=(item[4]&&typeof item[4]==='object')?item[4]:{};
  var _t=poolTypeOf(item);
@@ -1796,6 +1803,8 @@ function mkFromPool(item,pool){
   if(meta.solImg)_o.solImg=meta.solImg;
   if(meta.hint)_o.hint=meta.hint;
   if(meta.tag)_o.tag=meta.tag;
+  if(meta.code)_o.code=meta.code;
+  if(typeof item[3]==='string'&&item[3].indexOf('|')>0)_o.alts=item[3].split('|').map(unPipeOpt);
   return _o;
  }
  var ans=_ans,seen={};seen[ans]=1;var ws=[];
@@ -1803,7 +1812,7 @@ function mkFromPool(item,pool){
  var custom=item[3]||item.opts;
  if(custom){
   var srcArr=Array.isArray(custom)?custom.map(function(x){return String(x);}):String(custom).split('|');
-  srcArr.forEach(function(w){w=String(w).trim();if(ws.length>=3)return;if(!w||seen[w])return;seen[w]=1;ws.push(w)});
+  srcArr.forEach(function(w){w=unPipeOpt(w).trim();if(ws.length>=3)return;if(!w||seen[w])return;seen[w]=1;ws.push(w)});
  }
  /* P0-1：没有定制干扰项时，只允许非否定题走随机兜底 —— 否定题随机补选项必然多解 */
  if(ws.length<3&&!NEG_Q_RE.test(String(item[0]))){
@@ -1826,6 +1835,9 @@ function mkFromPool(item,pool){
  /* 题图：meta.img 为 data URI 或静态路径，UI 直接渲染 */
  if(item[4]&&item[4].img)o.img=item[4].img;
  if(item[4]&&item[4].solImg)o.solImg=item[4].solImg;
+ /* 本卷程序分析题：把拼进题干的代码段拆成独立代码块渲染（防止普通段落吞换行） */
+ if(item[4]&&item[4].rev===1&&typeof o.q==='string'&&o.q.indexOf('\n')>0){var _qi=o.q.indexOf('\n');o.code=o.q.slice(_qi+1);o.q=o.q.slice(0,_qi);}
+ if(meta.tag&&!o.tag)o.tag=meta.tag;
  /* 兜底出来的题干扰项质量不可控，打标记方便后台筛出来返修 */
  if(!custom)o.review=false;
  return o}
@@ -2308,7 +2320,7 @@ function loadBlob(key,cb){openIDB().then(function(db){var tx=db.transaction("blo
 });
 
 ;
-/* ===== 知识问答 独立应用 UI 层（书架式 + 实力检测 + AI/免费建题库 + 背景音乐） ===== */
+var CFINAL_REVIEW={"srcTag":"C语言期末重点复习卷","expireAt":"2027-01-15T23:59:59+08:00","expireMs":1800028799000,"note":"来源：用户2026-12-24发送的《1-C语言期末练习题》截图（PDF 1-17页完整拼合），107题去重合并5题后102道独立题；临时入口截止2027-01-15 23:59:59北京时间。","items":[{"kind":"choice","q":"表达式 !(3>5) 的值为（ ）","a":"1","exp":"3>5 为假，C 语言逻辑假用 0 表示，再取逻辑非 !0 得 1。记忆点：C 语言只有 0 表示假，非零数都算真。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["0","3","5"]},{"kind":"choice","q":"下面属于 C 语言合法整型常量的是（ ）","a":"-123","exp":"下划线开头的 _sum 合法；2a 以数字开头、int 是关键字、a-b 含减号都不行。记忆点：变量名只准字母、数字、下划线，且不能以数字开头或撞关键字。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["018","2e3","3.14"]},{"kind":"choice","q":"以下变量名合法的是（ ）","a":"_sum","exp":"while 先判断条件再执行循环体，条件一开始为假就一次不执行；do-while 先执行一次再判断。易错点：do-while 末尾有分号，且至少执行一次。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["2a","int","a-b"]},{"kind":"choice","q":"以下循环中可能一次也不执行的是（ ）","a":"while","exp":"printf 是标准库输出函数名（来自 stdio.h），不是 C 语言关键字；int、return、while 才是关键字。易错点：常用库函数名能当变量名，关键字绝对不能。","topic":"第5章 循环结构","lv":0,"alts":["do-while","两者都是","两者都不"]},{"kind":"choice","q":"以下程序段的输出是：int a=5,b=3; printf(\"%d\",a++*b);","a":"15","exp":"&& 是逻辑与，要求两边同时成立，所以表示 a 在 10 到 20 开区间内。记忆点：逻辑与两个半角符号连写，单个按位与符号只做二进制运算，逻辑或才表示「或者」。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["18","16","24"]},{"kind":"choice","q":"若 int *p,a=10; p=&a; 则 *p 的值是（ ）","a":"10","exp":"num 由纯字母组成且不是关键字，完全合法；int 是关键字，3num 数字开头，a-b 含减号。记忆点：变量名三禁——禁关键字、禁数字开头、禁特殊符号。","topic":"第8章 指针","lv":1,"alts":["10 的地址","不确定","0"]},{"kind":"choice","q":"表达式 (3>2)+(2>3) 的值是（ ）","a":"1","exp":"switch 中 break 用来跳出分支结构，漏写 break 会穿透执行下一分支。易错点：continue 只结束本轮循环，不能跳出 switch。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["0","2","3"]},{"kind":"choice","q":"以下不属于 C 语言关键字的是（ ）","a":"printf","exp":"C 语言注释只有双斜线单行注释和斜线星号块注释两种；# 是预处理指令开头（如包含头文件），不能当注释。记忆点：预处理符号留给编译准备阶段，跟代码注释不同。","topic":"第1章 C语言概述","lv":0,"alts":["int","return","while"]},{"kind":"choice","q":"if(a>10 && a<20) 含义是（ ）","a":"a 大于 10 并且小于 20","exp":"% 是求余运算符，10 除以 3 商 3 余 1，所以结果为 1。记忆点：取余只看余数不看商，且 % 两边必须是整数，浮点数不能直接用 % 取余。","topic":"第4章 选择结构","lv":0,"alts":["a>10 或者 a<20","a<=10","a>=20"]},{"kind":"choice","q":"下面合法变量名是（ ）","a":"num","exp":"'M' 用单引号包住且只有一个字符，是合法字符常量。易错点：双引号包的是字符串，补充同考点：单引号 a 合法，而双引号 a 是字符串、单引号 ab 含两个字符不合法。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["int","3num","a-b"]},{"kind":"choice","q":"以下函数定义中正确的是（ ）","a":"void f(int a,int b){...}","exp":"函数声明最前面的 int 就是返回值类型，规定 return 返回一个整型值。记忆点：函数名前的类型只管返回值，括号里的参数类型管的是形参。","topic":"第7章 函数","lv":1,"alts":["int f(int a;int b){...}","f(int a;int b){...}","int f(int a,int b);{...}"]},{"kind":"choice","q":"break 语句在 switch 中的作用是（ ）","a":"跳出 switch 语句","exp":"a-=2 是复合赋值，等价于 a=a-2，即 5-2=3。记忆点：减等于把右值从整体中减去，单独赋值语句不影响其他变量。","topic":"第4章 选择结构","lv":0,"alts":["终止整个程序","跳过当前 case 继续下一个","跳出最外层循环"]},{"kind":"choice","q":"若 int a=3; 则 sizeof(a) 的值通常是（ ）","a":"4","exp":"a++ 表示变量 a 自增 1，所以 10 执行后变成 11。易错点：单独成句时前置自增和后置自增效果相同；只有参与其他运算时先后次序才有区别。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["1","2","8"]},{"kind":"choice","q":"以下哪个不是合法的 C 语言注释（ ）","a":"#comment#","exp":"23 除以 7 商 3 余 2（7 乘 3 得 21，23 减 21 等于 2）。记忆点：取余运算符求的是余数，若问商是多少才写整数除法。","topic":"第1章 C语言概述","lv":0,"alts":["//注释","/*注释*/","/*多行注释*/"]},{"kind":"choice","q":"int i; for(i=0;i<5;i++); 循环体是（ ）","a":"空语句","exp":"x+=3 等价于 x=x+3，所以 x 由 5 变成 8。记忆点：复合赋值符右边整体参与运算，若写乘等于括号外的加减要先算右边整体。","topic":"第5章 循环结构","lv":1,"alts":["i=0","i<5","i++"]},{"kind":"choice","q":"若 char s[]=\"hello\"; 则 sizeof(s) 的值是（ ）","a":"6","exp":"标准 C 的 main 返回类型为 int，末尾 return 0; 表示正常结束。记忆点：main 返回整型状态码给系统，不推荐写 void main。","topic":"第6章 数组","lv":1,"alts":["5","7","不确定"]},{"kind":"choice","q":"int a[3]={1,2,3}; 则 *(a+1) 的值是（ ）","a":"2","exp":"-123 是带负号的合法整型常量；018 以 0 开头按八进制解析却含非法数字 8，2e3 和 3.14 属于浮点常量。易错点：前导 0 整数是八进制，别把 08 当十进制。","topic":"第8章 指针","lv":2,"alts":["1","3","不确定"]},{"kind":"choice","q":"若有 int a=10 则 a%3 的值是（ ）","a":"1","exp":"a++ 是后置自增：先拿 a 的原值 5 与 b 相乘得 15，语句结束 a 才变 6。记忆点：后置自增先用后加，前置自增才是先加后用。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["0","3","3.3"]},{"kind":"choice","q":"若 int a=2,b=3; 则 a>b?a:b 的值是（ ）","a":"3","exp":"p=&a 让指针 p 存变量 a 的地址，*p 解引用取出 a 的值 10。易错点：p 存的是地址，*p 取的才是值；分清指针本身与指向的内容。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["2","1","0"]},{"kind":"choice","q":"下面属于字符常量的是（ ）","a":"'M'","exp":"关系运算结果为逻辑值：3>2 为真得 1，2>3 为假得 0，相加得 1。记忆点：C 语言真值就是整数 1、假值是 0，所以关系表达式可以直接参与加减运算。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["\"M\"","M","'MN'"]},{"kind":"choice","q":"若 int x=3,y=5; 表达式 x>y?x:y 的值是（ ）","a":"5","exp":"参数列表各参数之间用逗号分隔，函数头右括号后不能加分号（加分号就变成声明）。易错点：每个参数前都要单独写类型，不能几个参数共用一个 int 简写。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["3","1","0"]},{"kind":"choice","q":"以下语句中能正确表示 0<x<10 的是（ ）","a":"if(x>0 && x<10)","exp":"sizeof 统计变量占用的字节数，Dev-C++ 中 int 占 4 字节。记忆点：char 占 1、int 占 4、double 占 8。","topic":"第4章 选择结构","lv":1,"alts":["if(0<x<10)","if(x>0 || x<10)","if(0<x && <10)"]},{"kind":"choice","q":"以下哪个表达式的结果类型为 int（ ）","a":"5/2","exp":"for 括号后紧跟的分号就是循环体空语句，循环把它执行 5 次后 i 变为 5。易错点：for 或 while 后随手多打的分号会吞掉循环体，后面的语句只执行一次。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["3.0+1","5.0/2","5.0+0.0"]},{"kind":"choice","q":"若有函数声明 int add(int x,int y); 则函数返回值类型是（ ）","a":"int","exp":"字符串 hello 末尾编译器自动补结束符 \\0，sizeof 统计整个数组字节数，所以是 5+1=6。易错点：sizeof 包含结束符，strlen 不含结束符，两者相差 1。","topic":"第7章 函数","lv":0,"alts":["void","char","float"]},{"kind":"choice","q":"int a=5; a-=2; 执行后 a 等于（ ）","a":"3","exp":"三目运算符按条件真假二选一取值：a=2、b=3，条件 a>b 为假，取冒号后的 b 得 3。记忆点：问号后是条件成立时的结果，冒号后是不成立时的结果。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["5","7","2"]},{"kind":"choice","q":"若 int a=10; a++; 执行后 a 的值是（ ）","a":"11","exp":"x=3、y=5，条件 x>y 不成立，三目运算取冒号后面的 y，结果为 5。记忆点：先判断问号前的条件，真值取前式、假值取后式，不要凭感觉选大的。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["10","9","0"]},{"kind":"choice","q":"以下关于 scanf 的调用正确的是（x 为 int 变量）（ ）","a":"scanf(\"%d\",&x);","exp":"数学区间 0<x<10 在 C 里必须拆成两个比较式用逻辑与连接。易错点：直接写连写不等式会先算左半部分得 0 或 1，再和 10 比几乎恒真，是高频错法。","topic":"第3章 顺序结构程序设计","lv":1,"alts":["scanf(\"%d\",x);","scanf(%d,&x);","scanf(\"%d\",*x);"]},{"kind":"choice","q":"int b[6]={1,2}; 没有初始化的元素默认值是（ ）","a":"0","exp":"5/2 两个整数相除结果仍为 int（截断小数得 2）。易错点：只要除号两边有一个浮点常量（如 5.0 除以 2），结果就升级为 double 得 2.5，类型不再是 int。","topic":"第6章 数组","lv":1,"alts":["随机值","1","2"]},{"kind":"choice","q":"若有 int a[5]={1,2}; 则 a[3] 的值是（ ）","a":"0","exp":"scanf 格式串必须用英文双引号括起，普通变量前必须加取地址符 &。记忆点：格式串用双引号、普通变量加地址符；数组名本身代表首地址，输入时反而不加 &。","topic":"第6章 数组","lv":1,"alts":["1","2","不确定"]},{"kind":"fill","q":"设有 int x = !1; 执行后 x 的值为 ___。","a":"0","exp":"int 数组部分初始化只给了前 2 个元素初值 1、2，其余未写出的元素由系统自动置 0。易错点：部分初始化剩余补零，完全不写花括号初始化的局部数组才是随机垃圾值。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["1","-1","2"]},{"kind":"fill","q":"一维数组 int a[10]; 中，最大的合法下标是 ___。","a":"9","exp":"数组初值只给 a[0]=1、a[1]=2 赋了值，后面未赋值的元素默认都是 0，所以 a[3]=0。记忆点：部分初始化剩余补零，下标从 0 开始数位置别数错。","topic":"第6章 数组","lv":1,"alts":["10","8","11"]},{"kind":"fill","q":"判断整数 x 是奇数的条件可写为 x%2 != ___。","a":"0","exp":"逻辑非作用于真值 1：1 为真，取反后得假即 0，所以 x=0。记忆点：逻辑非口诀是「0 变 1、非 0 都变 0」，与数字具体大小无关只看是不是零。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["1","2","-1"]},{"kind":"fill","q":"23%7 的结果是 ___。","a":"2","exp":"C 语言数组下标从 0 开始，长度 10 的合法下标范围是 0 到 9，最大下标为 9。记忆点：最大下标等于元素个数减 1，访问最后一个之后的下标就越界。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["3","1","4"]},{"kind":"fill","q":"一维数组 int a[100]; 中，最大的合法下标是 ___。","a":"99","exp":"奇数对 2 取余结果不为 0（可能是 1 或 -1），所以写余数不等于 0 判断奇数。易错点：负奇数取余得 -1 而非 1，用不等于 0 判断比等于 1 更稳妥。","topic":"第6章 数组","lv":1,"alts":["100","98","101"]},{"kind":"fill","q":"设有 int k=0; while(k++<6); 循环结束后 k 的值为 ___。","a":"7","exp":"下标从 0 开始，长度 100 的数组合法范围是 0 到 99，最大下标是 100 减 1 得 99。记忆点：长度减 1 得最大下标，访问下标 100 就越界访问下一个内存位置。","topic":"第5章 循环结构","lv":2,"alts":["6","5","8"]},{"kind":"fill","q":"若 char c = 'A' + 32; 则 c 的值为 ___。","a":"'a'","exp":"'A' 的 ASCII 码为 65，加 32 得 97 即小写 'a'。记忆点：大小写字母 ASCII 码相差 32，大写加 32 变小写。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["'b'","'A'","'z'"]},{"kind":"fill","q":"C 语言中 % 称为求模（取余）运算符，它只能用于 ___ 类型数据（填类型关键字，如 int）。","a":"int","exp":"求余运算符 % 只能用于整数类型（int 及整型家族）数据，浮点数不能直接用 % 取余。易错点：float 或 double 想求余数要用数学库函数，填类型关键字 int。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["float","double","char"]},{"kind":"fill","q":"若 int x=5; x+=3; 执行后 x 的值为 ___。","a":"8","exp":"do-while 末尾条件括号后的分号不能漏，整条语句以分号结束。易错点：普通 while 括号后不加此分号，do-while 漏写会编译报错。","topic":"第2章 数据类型、运算符与表达式","lv":0,"alts":["5","3","2"]},{"kind":"fill","q":"设有 int k=0; while(k++<3); 循环结束后 k 的值为 ___。","a":"4","exp":"逻辑与运算符是两个半角 & 连写，单个 & 是按位与，感叹号是逻辑非。记忆点：逻辑运算结果只有 0 或 1 两种逻辑值，按位运算才逐二进制位处理。","topic":"第5章 循环结构","lv":2,"alts":["3","2","5"]},{"kind":"fill","q":"设有 int a=0,b=2,c; c = a && ++b; 执行后 b 的值为 ___。","a":"2","exp":"二维数组按行乘列计算元素总数：3 行 4 列共 3×4=12 个元素。易错点：下标范围行是 0 到 2、列是 0 到 3，总个数是行数乘列数而不是最大下标相加。","topic":"第2章 数据类型、运算符与表达式","lv":3,"alts":["3","0","1"]},{"kind":"fill","q":"do-while 语句中，while 后面的条件表达式后不能漏掉 ___（直接填标点符号）。","a":";","exp":"整数除法 7/2 商为 3（截去小数），取余 7%2 余 1，商加余数等于 3+1=4，故依次输出 3 1 4。记忆点：商乘除数加余数等于被除数，可用来快速验算结果。","topic":"第5章 循环结构","lv":1,"alts":["{","}",","]},{"kind":"fill","q":"C 语言中 main 函数的返回类型通常为 ___。","a":"int","exp":"i 取 0、1、3 输出，i=2 遇 continue 跳过，i=4 遇 break 结束循环，输出 0 1 3。易错点：continue 跳一次，break 终止全部。","topic":"第1章 C语言概述","lv":0,"alts":["void","char","float"]},{"kind":"fill","q":"若 int a=5,*p=&a; 则 *p+1 的值为 ___。","a":"6","exp":"程序用打擂台法找最大值：先把第一个元素 3 当当前最大值，后面的元素逐个与它比较、更大就更新，最终最大值是 9。记忆点：找最值变量用首元素初始化最稳妥，能防全负数数组。","topic":"第8章 指针","lv":2,"alts":["5","4","0x1"]},{"kind":"fill","q":"当 a=3,b=2,c=1 时，表达式 f=a>b>c 的值是 ___。","a":"0","exp":"三目条件取两数较大值：a=10、b=20，条件 a>b 为假，取冒号后的 b 赋给 c，输出 20。记忆点：先判断条件是否成立再选分支值，不要没看条件就直接找最大值。","topic":"第4章 选择结构","lv":3,"alts":["1","2","3"]},{"kind":"fill","q":"在 C 语言中，表示逻辑与的运算符是 ___（直接写符号）。","a":"&&","exp":"数组名 a 是首元素地址，a+1 指向 a[1]，解引用即 a[1] 的值 2。记忆点：*(a+i) 与下标 a[i] 等价。","topic":"第2章 数据类型、运算符与表达式","lv":1,"alts":["||","&","!"]},{"kind":"fill","q":"若 int a[3][4]; 则数组 a 共有 ___ 个元素。","a":"12","exp":"k++ 先比较再自增：k 增到 6 后用 6<6 判断不成立，但本次判断完仍自增为 7。易错点：最后一次判断失败也会执行后置自增。","topic":"第6章 数组","lv":1,"alts":["7","9","16"]},{"kind":"fill","q":"设有 int a=0,b=1,c; c = a && ++b; 执行后 b 的值为 ___。","a":"1","exp":"k 从 0、1、2 空转到 3，再拿 3<3 判断为假退出，但本次判断后 k 又加 1 变 4。记忆点：后置自增在判断后执行，失败当次也加 1。","topic":"第2章 数据类型、运算符与表达式","lv":3,"alts":["2","0","-1"]},{"kind":"tf","q":"switch 语句中每个 case 后面必须加 break。","a":"错","exp":"break 不是必须的。不加 break 程序会「穿透」继续执行下一个 case 的语句；需要终止分支时才加 break。","topic":"第4章 选择结构","lv":1},{"kind":"tf","q":"C 语言中 5/2 的结果是 2.5。","a":"错","exp":"两个整数相除结果仍为整数，小数部分被截断，5/2=2 而不是 2.5（想得到 2.5 需写成 5.0/2）。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"赋值表达式左边必须是变量。","a":"对","exp":"赋值号 = 左边必须能接收值（即左值，最常见的就是变量，也可以是数组元素 a[0] 或 *p），不能是常量或算术表达式。考试按原卷口径判对。","topic":"第2章 数据类型、运算符与表达式","lv":1},{"kind":"tf","q":"C 语言支持函数重载。","a":"错","exp":"C 语言不支持函数重载（同一作用域内不能有同名函数，函数名即唯一标识），函数重载是 C++ 的特性。","topic":"第7章 函数","lv":1},{"kind":"tf","q":"if(x<=y) 后面加分号不会影响程序运行逻辑。","a":"错","exp":"if(x<=y); 会把紧跟的分号当成循环体/if 语句体（空语句），if 判断完就结束，后面的语句再也不受 if 条件控制，完全改变程序逻辑！","topic":"第4章 选择结构","lv":2},{"kind":"tf","q":"常量的值在程序运行过程中可以被修改。","a":"错","exp":"常量的值在程序运行过程中不能被修改；能被反复修改的是变量。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"空语句就是只包含一个分号的语句。","a":"对","exp":"一个单独的分号 ; 就是一个合法的空语句（什么都不执行，常用于空循环体）。","topic":"第1章 C语言概述","lv":0},{"kind":"tf","q":"自增表达式 ++i 和 i++ 在任何情况下效果完全一样。","a":"错","exp":"单独写一句 i++; 和 ++i; 效果相同（都让 i 加 1）；但在表达式中不同：++i 先加后用新值，i++ 先用旧值再加。","topic":"第2章 数据类型、运算符与表达式","lv":1},{"kind":"tf","q":"赋值运算符 = 的优先级高于算术运算符 *。","a":"错","exp":"赋值运算符优先级很低（低于算术、关系、逻辑运算符），所以 a=b*2 是先算 b*2 再赋值给 a。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"C 语言中 0 和 '0' 是等价的。","a":"错","exp":"0 是整型数字零；'0' 是字符常量，在内存里存的是字符 '0' 的 ASCII 码 48。二者不相等。","topic":"第2章 数据类型、运算符与表达式","lv":1},{"kind":"tf","q":"变量可以先使用后定义。","a":"错","exp":"C 语言要求变量必须先声明/定义再使用，不能先使用未声明的变量（编译报错 undeclared identifier）。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"数组名代表数组首元素的地址。","a":"对","exp":"在大多数表达式中，数组名会退化为指向首元素 a[0] 的常量指针，因此数组名就代表首元素的地址（注：sizeof(a) 和 &a 两种特殊情形除外）。","topic":"第8章 指针","lv":1},{"kind":"tf","q":"函数不可以嵌套定义，但可以嵌套调用。","a":"对","exp":"C 语言标准规定函数定义不能写在另一个函数体内（不能嵌套定义），但在一个函数里可以调用另一个函数（嵌套调用，如 main 调 max，max 里调 sqrt）。","topic":"第7章 函数","lv":1},{"kind":"tf","q":"标识符区分大小写。","a":"对","exp":"C 语言标识符严格区分大小写，例如 sum、Sum、SUM 是三个不同的变量名。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"函数可以嵌套定义也可以嵌套调用。","a":"错","exp":"前半句错：C 语言不允许函数嵌套定义（虽然允许嵌套调用）。与第 13 题对照记忆：不能嵌套定义、可以嵌套调用。","topic":"第7章 函数","lv":1},{"kind":"tf","q":"printf 是 C 语言的关键字。","a":"错","exp":"printf 是标准库 stdio.h 里的函数名，不是关键字（所以你也可以把自定义变量取名叫 printf，尽管不推荐）。关键字有 int、if、for、while、return 等 32 个。","topic":"第1章 C语言概述","lv":0},{"kind":"tf","q":"continue 可以用来跳出 switch 语句。","a":"错","exp":"continue 只作用于循环，作用是跳过本次循环剩余部分进入下一次迭代；它跳不出 switch！跳出 switch 要用 break。","topic":"第5章 循环结构","lv":1},{"kind":"tf","q":"C 语言中 a=b=c 是合法的赋值语句。","a":"对","exp":"赋值运算符右结合：a=b=c 等价于 a=(b=c)，先把 c 的值赋给 b，再把结果赋给 a（前提 b、c 已定义为变量）。","topic":"第2章 数据类型、运算符与表达式","lv":1},{"kind":"tf","q":"for 循环三个表达式都可以省略但两个分号不能省。","a":"对","exp":"for(;;) 是合法的省略写法（三个表达式全省略时条件恒为真，形成无限循环），但分隔用的两个分号一个都不能少。","topic":"第5章 循环结构","lv":1},{"kind":"tf","q":"同一数组中所有元素的数据类型必须相同。","a":"对","exp":"数组是同类型数据的集合，一个数组里每个元素占同样大小的空间、数据类型完全一致，不能混放 int 和 char*。","topic":"第6章 数组","lv":0},{"kind":"tf","q":"表达式 5 == 5 的结果是 1。","a":"对","exp":"关系表达式 5==5 判断为真，C 语言用整数 1 表示逻辑真（非零即可，标准关系运算结果固定为 1）。","topic":"第2章 数据类型、运算符与表达式","lv":1},{"kind":"tf","q":"while(1) 是合法的循环语句。","a":"对","exp":"while(1) 完全合法，条件常量 1 永远为真，形成无限循环（循环体内可用 break 跳出）。","topic":"第5章 循环结构","lv":0},{"kind":"tf","q":"return 语句只能出现在 main 函数中。","a":"错","exp":"任何函数都可以使用 return 语句结束函数并返回结果，不是 main 专利。","topic":"第7章 函数","lv":0},{"kind":"tf","q":"int、char、float 都属于 C 语言基本数据类型。","a":"对","exp":"int（整型）、char（字符型）、float（单精度浮点型）都是 C 语言最基本的数据类型（还有 double 等）。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"标识符不区分大小写。","a":"错","exp":"错，C 语言标识符区分大小写（如 Sum 和 sum 是不同变量）。与第 14 题互为正反表述，对照记忆。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"char 类型占 4 个字节。","a":"错","exp":"char 类型固定占 1 个字节（8 位）；int 通常占 4 个字节。sizeof(char) 恒为 1。","topic":"第2章 数据类型、运算符与表达式","lv":0},{"kind":"tf","q":"int a[5] 和 int a[] = {1,2,3,4,5} 含义相同。","a":"对","exp":"【按原卷答案收录为「对」，注意考试与理解的边界】原卷解析：后者让编译器根据花括号里 5 个元素自动推断数组长度也是 5，二者声明的数组长度都是 5，故判 √。严格补充：若论元素初值，int a[5] 定义在函数内时元素是未初始化的随机值，而初始化写法 5 个元素分别是 1~5；若考试遇到本题建议按原卷/老师口径答「对」。","topic":"第6章 数组","lv":3},{"kind":"read","q":"程序分析（第 1 题）：以下程序的运行结果是（填三个整数，用空格隔开）：","a":"3 1 4","exp":"指针指向变量 a，解引用取出 a 的值 5；星号优先级高于加法，所以先解引用再加 1 得 6。易错点：先加一指针再解引用与先解引用再加数值结果完全不同，括号位置决定顺序。","topic":"第2章 数据类型、运算符与表达式","lv":1,"code":"#include <stdio.h>\nint main(void){\n    int a = 7, b = 2;\n    printf(\"%d %d %d\\n\", a/b, a%b, a/b + a%b);\n    return 0;\n}","alts":["3 1 3","3.5 1 4.5","2 2 4"]},{"kind":"read","q":"程序分析（第 2 题）：以下程序的运行结果是（填输出的数字序列，用空格隔开）：","a":"0 1 3","exp":"C 语言普通参数是值传递：调用时只把实参副本交给形参，函数里交换的是副本，main 里的变量不受影响，仍输出 3 5。易错点：想真正修改实参必须传地址配合指针形参。","topic":"第5章 循环结构","lv":1,"code":"#include <stdio.h>\nint main(void){\n    int i;\n    for(i = 0; i < 5; i++){\n        if(i == 2) continue;\n        if(i == 4) break;\n        printf(\"%d \", i);\n    }\n    printf(\"\\n\");\n    return 0;\n}","alts":["0 1 2 3","0 1 3 4","1 2 3"]},{"kind":"read","q":"程序分析（第 3 题）：以下程序的运行结果是（填 x 和 y 的值，用空格隔开）：","a":"3 5","exp":"x=3 匹配分支打印 C，无 break 继续穿透打印下一分支的 D，遇下个 break 才退出，输出 CD。记忆点：case 漏写 break 会往下穿透。","topic":"第7章 函数","lv":2,"code":"#include <stdio.h>\nvoid swap(int a, int b){\n    int t = a; a = b; b = t;\n}\nint main(void){\n    int x = 3, y = 5;\n    swap(x, y);\n    printf(\"%d %d\\n\", x, y);\n    return 0;\n}","alts":["5 3","3 3","5 5"]},{"kind":"read","q":"程序分析（第 4 题）：以下程序的运行结果是：","a":"9","exp":"先自增再判断：i 变为 1~5，偶数被 continue 跳过累加，只加 1、3、5 得 9。易错点：continue 只跳过本次累加，不终止整个循环。","topic":"第6章 数组","lv":1,"code":"#include <stdio.h>\nint main(void){\n    int a[6] = {3, 1, 4, 1, 5, 9};\n    int i, max = a[0];\n    for(i = 1; i < 6; i++)\n        if(a[i] > max) max = a[i];\n    printf(\"%d\\n\", max);\n    return 0;\n}","alts":["5","3","1"]},{"kind":"read","q":"程序分析（第 5 题）：以下程序的运行结果是（直接填字母，不带空格）：","a":"CD","exp":"递归求阶乘逐层展开递推到终止条件 n<=1 时返回 1，再逐层回溯相乘 5×4×3×2×1=120。记忆点：递归两要素是终止条件与递推关系，缺终止条件会一直调用导致栈溢出。","topic":"第4章 选择结构","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int x = 3;\n    switch(x){\n        case 1: printf(\"A\");\n        case 2: printf(\"B\"); break;\n        case 3: printf(\"C\");\n        case 4: printf(\"D\"); break;\n        default: printf(\"E\");\n    }\n    printf(\"\\n\");\n    return 0;\n}","alts":["C","CDE","D"]},{"kind":"read","q":"程序分析（第 6 题）：以下程序的运行结果是：","a":"9","exp":"双层循环是冒泡排序：相邻两数比较、逆序就交换，每轮把最大数换到末尾，最终升序排列为 1 2 3 5 8。易错点：内层相邻比较下标跨度是 1，交换时借助临时变量防覆盖。","topic":"第5章 循环结构","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int i = 0, s = 0;\n    while(i < 5){\n        i++;\n        if(i % 2 == 0) continue;\n        s += i;\n    }\n    printf(\"%d\\n\", s);\n    return 0;\n}","alts":["15","6","4"]},{"kind":"read","q":"程序分析（第 7 题）：以下程序的运行结果是：","a":"120","exp":"循环累加 1~10 并跳过 3 的倍数 3、6、9，其余相加得 37（总和 55 减 18 可验算）。记忆点：跳过项可从总和里减去快速验算。","topic":"第7章 函数","lv":2,"code":"#include <stdio.h>\nint f(int n){\n    if(n <= 1) return 1;\n    return n * f(n - 1);\n}\nint main(void){\n    printf(\"%d\\n\", f(5));\n    return 0;\n}","alts":["24","15","720"]},{"kind":"read","q":"程序分析（第 8 题）：以下程序的运行结果是（填排序后的数字序列，用空格隔开）：","a":"1 2 3 5 8","exp":"a=0 为假，逻辑与发生短路，右边的自增表达式不再求值，所以 b 保持 2 不变、整体逻辑值为 0。记忆点：逻辑与左边为假右边不算，自增写在右边最容易漏判不执行。","topic":"第6章 数组","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int a[5] = {5, 3, 8, 1, 2};\n    int i, j, t;\n    for(i = 0; i < 4; i++)\n        for(j = 0; j < 4-i; j++)\n            if(a[j] > a[j+1]){\n                t = a[j]; a[j] = a[j+1]; a[j+1] = t;\n            }\n    for(i = 0; i < 5; i++) printf(\"%d \", a[i]);\n    return 0;\n}","alts":["5 3 8 1 2","8 5 3 2 1","1 2 5 3 8"]},{"kind":"read","q":"程序分析（第 9 题）：以下程序的运行结果是：","a":"20","exp":"关系运算符从左向右结合：先算 3>2 得逻辑值 1，再算 1>1 为假得 0，所以结果是 0。易错点：C 语言不能照搬数学连写不等式，连续比较要用逻辑与把两段条件连起来。","topic":"第2章 数据类型、运算符与表达式","lv":1,"code":"#include <stdio.h>\nint main(void){\n    int a = 10, b = 20, c;\n    c = (a > b) ? a : b;\n    printf(\"%d\\n\", c);\n    return 0;\n}","alts":["10","30","0"]},{"kind":"read","q":"程序分析（第 10 题）：以下程序的运行结果是：","a":"37","exp":"a=0 为假导致逻辑与短路，右边的自增不会执行，所以 b 保持初值 1 不变、逻辑结果为 0。易错点：是否短路只由左边真假决定，跟右边变量初始值是几无关。","topic":"第5章 循环结构","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int i, sum = 0;\n    for(i = 1; i <= 10; i++){\n        if(i % 3 == 0) continue;\n        sum += i;\n    }\n    printf(\"%d\\n\", sum);\n    return 0;\n}","alts":["55","33","27"]},{"kind":"fix","q":"求数组最大值。找出并改正程序中的 2 处错误（不改正确语句）。","a":"① 补上循环变量 i 的声明：改为 int a[4] = {2, 8, 5, 3}, i, max = a[0];；② 循环上界越界：i<=4 改为 i<4（下标只能用 0~3）。","exp":"第 1 处：声明中漏了变量 i，应把 i 一起声明（int a[4]={2,8,5,3}, i, max=a[0];）。；第 2 处：数组长度是 4，合法下标只有 0~3，i<=4 会让 i=4 访问越界，改为 i<4。","topic":"第6章 数组","lv":1,"code":"/********FOUND********/\nint a[4] = {2, 8, 5, 3}, max = a[0];\n/********FOUND********/\nfor(i = 0; i <= 4; i++)\n    if(a[i] > max) max = a[i];","sol":"#include <stdio.h>\nint main(void){\n    int a[4] = {2, 8, 5, 3}, i, max = a[0];\n    for(i = 0; i < 4; i++)\n        if(a[i] > max) max = a[i];\n    printf(\"%d\\n\", max);\n    return 0;\n}","steps":["第 1 处：声明中漏了变量 i，应把 i 一起声明（int a[4]={2,8,5,3}, i, max=a[0];）。","第 2 处：数组长度是 4，合法下标只有 0~3，i<=4 会让 i=4 访问越界，改为 i<4。"],"keys":["补充声明循环变量 i","循环条件改为 i<4（不越界）"]},{"kind":"fix","q":"矩阵主对角线之和。找出并改正程序中的 2 处错误。","a":"① i<=3 越界改为 i<3；② 取主对角线元素应改为 s += a[i][i];（行号等于列号，而不是固定第 0 列）。","exp":"第 1 处：3 阶矩阵行下标是 0、1、2，i<=3 越界，改为 i<3。；第 2 处：主对角线元素的行标和列标相等，应累加 a[i][i] 而不是 a[i][0]（改后结果 1+5+9=15）。","topic":"第6章 数组","lv":2,"code":"int a[3][3] = {{1,2,3},{4,5,6},{7,8,9}};\nint i, s = 0;\n/********FOUND********/\nfor(i = 0; i <= 3; i++)\n/********FOUND********/\n    s += a[i][0];","sol":"#include <stdio.h>\nint main(void){\n    int a[3][3] = {{1,2,3},{4,5,6},{7,8,9}};\n    int i, s = 0;\n    for(i = 0; i < 3; i++)\n        s += a[i][i];\n    printf(\"%d\\n\", s);\n    return 0;\n}","steps":["第 1 处：3 阶矩阵行下标是 0、1、2，i<=3 越界，改为 i<3。","第 2 处：主对角线元素的行标和列标相等，应累加 a[i][i] 而不是 a[i][0]（改后结果 1+5+9=15）。"],"keys":["循环上界改为 i<3","累加项改为 a[i][i]"]},{"kind":"fix","q":"输出 100 以内所有能被 7 整除的数（含 100）。找出并改正 2 处错误。","a":"① 循环范围包含 100：改为 for(i = 1; i <= 100; i++); ② 判断整除要用取余：改为 if(i % 7 == 0)。","exp":"第 1 处：i<100 漏掉了边界 100，改为 i<=100。；第 2 处：整数除法 i/7 在 i<7 时商都是 0 会误判，判断整除必须用取余运算 i%7==0。","topic":"第5章 循环结构","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int i;\n    /********FOUND********/\n    for(i = 1; i < 100; i++)\n        /********FOUND********/\n        if(i / 7 == 0)\n            printf(\"%d \", i);\n    return 0;\n}","sol":"#include <stdio.h>\nint main(void){\n    int i;\n    for(i = 1; i <= 100; i++)\n        if(i % 7 == 0)\n            printf(\"%d \", i);\n    printf(\"\\n\");\n    return 0;\n}","steps":["第 1 处：i<100 漏掉了边界 100，改为 i<=100。","第 2 处：整数除法 i/7 在 i<7 时商都是 0 会误判，判断整除必须用取余运算 i%7==0。"],"keys":["循环条件改为 i<=100","判断条件改为 i%7==0"]},{"kind":"fix","q":"求 10 个学生成绩的平均分。找出并改正程序中的 2 处错误（注：score 与 sum 的初始化及累加需配套修正）。","a":"① scanf 传地址并在循环中累加：改为 scanf(\"%f\",&score); sum += score;；② sum 累加前必须先初始化为 0（在循环前加 sum = 0; 或声明时写 float score, sum = 0;）。","exp":"第 1 处：scanf 的变量前漏了 &（会把值写到非法地址导致崩溃），且循环里忘了累加 sum，改成 scanf(\"%f\",&score); sum+=score;。；第 2 处：sum 定义后没初始化是垃圾值，必须在累加前赋初值 sum=0;。","topic":"第3章 顺序结构程序设计","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int i;\n    float score, sum;\n    for(i = 0; i < 10; i++)\n    /********FOUND********/\n        scanf(\"%f\", score);\n    /********FOUND********/\n    sum = sum / 10;\n    printf(\"%.2f\\n\", sum);\n    return 0;\n}","sol":"#include <stdio.h>\nint main(void){\n    int i;\n    float score, sum = 0;\n    for(i = 0; i < 10; i++){\n        scanf(\"%f\", &score);\n        sum += score;\n    }\n    sum = sum / 10;\n    printf(\"%.2f\\n\", sum);\n    return 0;\n}","steps":["第 1 处：scanf 的变量前漏了 &（会把值写到非法地址导致崩溃），且循环里忘了累加 sum，改成 scanf(\"%f\",&score); sum+=score;。","第 2 处：sum 定义后没初始化是垃圾值，必须在累加前赋初值 sum=0;。"],"keys":["scanf 变量前加 & 并在循环内累加 sum","循环前将 sum 初始化为 0"]},{"kind":"fix","q":"求 1~10 之和。找出并改正程序中的 2 处错误。","a":"① s 未初始化：改为 int i, s=0;；② 去掉 for 后面多余的分号：改为 for(i = 1; i <= 10; i++)（不带分号）。","exp":"第 1 处：累加器 s 没初始化为 0，改为 int i, s=0;。；第 2 处：for(...) 后面多打了分号，使 for 循环体变成空语句（空转 10 次后 i=11，再执行一次 s=s+11），必须删掉 for 后的分号让 s+=i 成为真正的循环体。","topic":"第5章 循环结构","lv":1,"code":"/********FOUND********/\nint i, s;\n/********FOUND********/\nfor(i = 1; i <= 10; i++);\n    s = s + i;\nprintf(\"%d\\n\", s);","sol":"#include <stdio.h>\nint main(void){\n    int i, s = 0;\n    for(i = 1; i <= 10; i++)\n        s = s + i;\n    printf(\"%d\\n\", s);\n    return 0;\n}","steps":["第 1 处：累加器 s 没初始化为 0，改为 int i, s=0;。","第 2 处：for(...) 后面多打了分号，使 for 循环体变成空语句（空转 10 次后 i=11，再执行一次 s=s+11），必须删掉 for 后的分号让 s+=i 成为真正的循环体。"],"keys":["s 初始化为 0","删除 for 语句末尾多余的分号"]},{"kind":"fix","q":"函数求两数之和。找出并改正程序中的 2 处错误。","a":"① 求和应改为 return a+b;；② 函数调用漏传第二个实参，改为 printf(\"%d\\n\", add(x,y));。","exp":"第 1 处：函数功能是求和，return a-b 写成了减法，改为 return a+b;。；第 2 处：add 定义了 2 个形参，调用 add(x) 只给了 1 个实参，必须传齐 add(x,y)。","topic":"第7章 函数","lv":1,"code":"int add(int a, int b){\n    /********FOUND********/\n    return a - b;\n}\nint main(void){\n    int x = 5, y = 7;\n    /********FOUND********/\n    printf(\"%d\\n\", add(x));\n    return 0;\n}","sol":"#include <stdio.h>\nint add(int a, int b){\n    return a + b;\n}\nint main(void){\n    int x = 5, y = 7;\n    printf(\"%d\\n\", add(x, y));\n    return 0;\n}","steps":["第 1 处：函数功能是求和，return a-b 写成了减法，改为 return a+b;。","第 2 处：add 定义了 2 个形参，调用 add(x) 只给了 1 个实参，必须传齐 add(x,y)。"],"keys":["return a-b 改为 return a+b","调用改为 add(x,y) 传满两个参数"]},{"kind":"fix","q":"求 1~100 的偶数和。找出并改正程序中的 2 处错误。","a":"① s 未初始化：改为 int i, s=0;；② 求和应使用加法不是减法：改为 s = s + i;（或 s += i;）。","exp":"第 1 处：s 累加前必须初始化为 0，改为 int i, s=0;。；第 2 处：原代码印的是 s = s - i（减法），求偶数和必须改成加法 s = s + i;，修正后结果为 2550。","topic":"第5章 循环结构","lv":1,"code":"/********FOUND********/\nint i, s;\nfor(i = 2; i <= 100; i += 2)\n    /********FOUND********/\n    s = s - i;\nprintf(\"%d\\n\", s);","sol":"#include <stdio.h>\nint main(void){\n    int i, s = 0;\n    for(i = 2; i <= 100; i += 2)\n        s = s + i;\n    printf(\"%d\\n\", s);\n    return 0;\n}","steps":["第 1 处：s 累加前必须初始化为 0，改为 int i, s=0;。","第 2 处：原代码印的是 s = s - i（减法），求偶数和必须改成加法 s = s + i;，修正后结果为 2550。"],"keys":["s 初始化为 0","s = s - i 改为 s = s + i"]},{"kind":"fix","q":"递归求 1~n 之和。找出并改正程序中的 2 处错误。","a":"① 终止条件改为 if(n==0) return 0;（0 加到 n 里 0 不贡献值，返回 1 会多加 1）；② 递归方向改为 return n + f(n-1);（每次减 1 逼近 0，而不是加 1 无穷发散）。","exp":"第 1 处：边界 n==0 时累加和应为 0，return 1 会让总和多算 1，改为 return 0。；第 2 处：f(n+1) 参数越来越大永远到不了 n==0 会栈溢出，必须改为 f(n-1) 向终止条件靠近。修正后 f(4)=4+3+2+1=10。","topic":"第7章 函数","lv":2,"code":"int f(int n){\n    /********FOUND********/\n    if(n == 0) return 1;\n    /********FOUND********/\n    return n + f(n + 1);\n}\nint main(void){\n    printf(\"%d\\n\", f(4));\n    return 0;\n}","sol":"#include <stdio.h>\nint f(int n){\n    if(n == 0) return 0;\n    return n + f(n - 1);\n}\nint main(void){\n    printf(\"%d\\n\", f(4));\n    return 0;\n}","steps":["第 1 处：边界 n==0 时累加和应为 0，return 1 会让总和多算 1，改为 return 0。","第 2 处：f(n+1) 参数越来越大永远到不了 n==0 会栈溢出，必须改为 f(n-1) 向终止条件靠近。修正后 f(4)=4+3+2+1=10。"],"keys":["终止返回值改为 return 0","递归参数改为 n-1"]},{"kind":"fix","q":"函数求两数较大值。找出并改正程序中的 2 处错误。","a":"① 较大值应返回 a 而不是 b：改为 if(a>b) return a;；② 调用需传两个参数：改为 printf(\"%d\\n\", max(x,y));。","exp":"第 1 处：条件 a>b 成立说明 a 才是较大值，原代码却 return b 返回了较小值，逻辑颠倒，改为 return a。；第 2 处：max 有两个参数，调用写成 max(x) 少传了 y，改为 max(x,y)。","topic":"第7章 函数","lv":1,"code":"int max(int a, int b){\n    /********FOUND********/\n    if(a > b) return b;\n    else return a;\n}\nint main(void){\n    int x = 3, y = 5;\n    /********FOUND********/\n    printf(\"%d\\n\", max(x));\n    return 0;\n}","sol":"#include <stdio.h>\nint max(int a, int b){\n    if(a > b) return a;\n    else return b;\n}\nint main(void){\n    int x = 3, y = 5;\n    printf(\"%d\\n\", max(x, y));\n    return 0;\n}","steps":["第 1 处：条件 a>b 成立说明 a 才是较大值，原代码却 return b 返回了较小值，逻辑颠倒，改为 return a。","第 2 处：max 有两个参数，调用写成 max(x) 少传了 y，改为 max(x,y)。"],"keys":["if(a>b) 分支改为 return a","调用改为 max(x,y)"]},{"kind":"fix","q":"输入两个整数并输出它们的平均值（保留 2 位小数）。找出并改正程序中的 2 处错误。","a":"① scanf 参数需传变量地址：改为 scanf(\"%d%d\", &a, &b);；② 整数除法会截断小数，改为浮点除法 avg = (a+b) / 2.0;。","exp":"第 1 处：scanf 普通变量前必须加地址符 &，改为 &a, &b。；第 2 处：a 和 b 都是 int，(a+b)/2 先做整数除法把小数抹掉了（如 5+6=11 除以 2 得 5），改成除以 2.0 触发浮点除法。","topic":"第2章 数据类型、运算符与表达式","lv":2,"code":"#include <stdio.h>\nint main(void){\n    int a, b;\n    float avg;\n    /********FOUND********/\n    scanf(\"%d%d\", a, b);\n    /********FOUND********/\n    avg = (a+b) / 2;\n    printf(\"%.2f\\n\", avg);\n    return 0;\n}","sol":"#include <stdio.h>\nint main(void){\n    int a, b;\n    float avg;\n    scanf(\"%d%d\", &a, &b);\n    avg = (a + b) / 2.0;\n    printf(\"%.2f\\n\", avg);\n    return 0;\n}","steps":["第 1 处：scanf 普通变量前必须加地址符 &，改为 &a, &b。","第 2 处：a 和 b 都是 int，(a+b)/2 先做整数除法把小数抹掉了（如 5+6=11 除以 2 得 5），改成除以 2.0 触发浮点除法。"],"keys":["scanf 改为 &a,&b","除数改为 2.0（或强制转 float）"]},{"kind":"fix","q":"函数求 n 的平方。找出并改正程序中的 2 处错误。","a":"① n+n 是求 2n，求平方应改为 return n*n;；② sq() 缺少实参，改为 sq(a)。","exp":"第 1 处：n+n 算的是 2 倍不是平方，平方要乘自己 return n*n;。；第 2 处：函数声明带一个形参 n，调用 sq() 空括号没传实参，改成 sq(a)。修正后输出 36。","topic":"第7章 函数","lv":1,"code":"int sq(int n){\n    /********FOUND********/\n    return n + n;\n}\nint main(void){\n    int a = 6;\n    /********FOUND********/\n    printf(\"%d\\n\", sq());\n    return 0;\n}","sol":"#include <stdio.h>\nint sq(int n){\n    return n * n;\n}\nint main(void){\n    int a = 6;\n    printf(\"%d\\n\", sq(a));\n    return 0;\n}","steps":["第 1 处：n+n 算的是 2 倍不是平方，平方要乘自己 return n*n;。","第 2 处：函数声明带一个形参 n，调用 sq() 空括号没传实参，改成 sq(a)。修正后输出 36。"],"keys":["return n+n 改为 return n*n","调用改为 sq(a)"]},{"kind":"fix","q":"判断字符是否为小写字母（若是则输出 lower）。找出并改正程序中的 2 处错误。","a":"① 改为 scanf(\"%c\", &c);；② 小写字母上界写错（90 是大写 Z 的 ASCII 码）：改为 c <= 'z'（即 c<=122）。","exp":"第 1 处：scanf 字符变量也必须加 & 传地址，改为 scanf(\"%c\",&c);。；第 2 处：小写字母范围是 'a'(97) 到 'z'(122)，90 是大写 'Z' 的 ASCII 码，混进 90 会把大写字母也误判进来，改为 'z'（或 122）。","topic":"第3章 顺序结构程序设计","lv":2,"code":"char c;\n/********FOUND********/\nscanf(\"%c\", c);\n/********FOUND********/\nif(c >= 'a' && c <= 90)\n    printf(\"lower\\n\");","sol":"#include <stdio.h>\nint main(void){\n    char c;\n    scanf(\"%c\", &c);\n    if(c >= 'a' && c <= 'z')\n        printf(\"lower\\n\");\n    return 0;\n}","steps":["第 1 处：scanf 字符变量也必须加 & 传地址，改为 scanf(\"%c\",&c);。","第 2 处：小写字母范围是 'a'(97) 到 'z'(122)，90 是大写 'Z' 的 ASCII 码，混进 90 会把大写字母也误判进来，改为 'z'（或 122）。"],"keys":["scanf 改为 scanf(\"%c\", &c)","上界 90 改为 'z'（即 122）"]},{"kind":"write","q":"编写函数 int gcd(int a,int b) 求最大公约数。在 main 中输入两个正整数并输出 GCD。","a":"辗转相除法（欧几里得算法）：反复用较大数对较小数取余，直到余数为 0 为止，此时的除数（a）就是最大公约数。例：gcd(18,12) 过程 18%12=6、12%6=0，得 6。 Dev-C++ 实测输入 18 12 输出 6。","exp":"辗转相除法（欧几里得算法）：反复用较大数对较小数取余，直到余数为 0 为止，此时的除数（a）就是最大公约数。例：gcd(18,12) 过程 18%12=6、12%6=0，得 6。 Dev-C++ 实测输入 18 12 输出 6。","topic":"第7章 函数","lv":2,"sol":"#include <stdio.h>\nint gcd(int a, int b){\n    int t;\n    while(b != 0){\n        t = b;\n        b = a % b;\n        a = t;\n    }\n    return a;\n}\nint main(void){\n    int x, y;\n    scanf(\"%d%d\", &x, &y);\n    printf(\"%d\\n\", gcd(x, y));\n    return 0;\n}","steps":["辗转相除法（欧几里得算法）：反复用较大数对较小数取余，直到余数为 0 为止，此时的除数（a）就是最大公约数","例：gcd(18,12) 过程 18%12=6、12%6=0，得 6","编译实测：Dev-C++ 实测输入 18 12 输出 6。"],"keys":["定义 gcd 函数并用辗转相除 while(b!=0) 循环","每轮正确更新 t=b; b=a%b; a=t;","main 中正确输入并用 gcd(x,y) 输出结果"]},{"kind":"write","q":"编写程序：从键盘输入一个正整数 n，输出 n 的阶乘 n!。","a":"阶乘从 1 累乘到 n：result 初值设为 1（不能是 0），for 循环 i 从 1 到 n 逐个 result *= i。注意用 long 保存并用 %ld 输出以防 int 溢出（原卷输出格式带「n! = 」前缀，答案按原卷代码输出）。 Dev-C++ 实测输入 5 输出 5! = 120。","exp":"阶乘从 1 累乘到 n：result 初值设为 1（不能是 0），for 循环 i 从 1 到 n 逐个 result *= i。注意用 long 保存并用 %ld 输出以防 int 溢出（原卷输出格式带「n! = 」前缀，答案按原卷代码输出）。 Dev-C++ 实测输入 5 输出 5! = 120。","topic":"第5章 循环结构","lv":1,"sol":"#include <stdio.h>\nint main(void){\n    int n, i;\n    long result = 1;\n    scanf(\"%d\", &n);\n    for(i = 1; i <= n; i++)\n        result *= i;\n    printf(\"%d! = %ld\\n\", n, result);\n    return 0;\n}","steps":["阶乘从 1 累乘到 n：result 初值设为 1（不能是 0），for 循环 i 从 1 到 n 逐个 result *= i","注意用 long 保存并用 %ld 输出以防 int 溢出（原卷输出格式带「n! = 」前缀，答案按原卷代码输出）","编译实测：Dev-C++ 实测输入 5 输出 5! = 120。"],"keys":["result 初始化为 1 并用 long 类型","for 循环从 1 乘到 n","用 %ld 格式正确输出 long 型结果"]},{"kind":"write","q":"编写函数 int isPrime(int n)：若 n 是素数返回 1 否则返回 0。在 main 中输入正整数判断并输出结果（prime / not prime）。","a":"素数是大于 1 且除了 1 和本身外没有别的正因子的整数。先排除 n<=1，再从 2 试除到 sqrt(n)（写成 i*i<=n 不用开方），一旦 n%i==0 立刻返回 0，循环跑完都没整除才返回 1。 Dev-C++ 实测 7 输出 prime，12 和 1 输出 not prime。","exp":"素数是大于 1 且除了 1 和本身外没有别的正因子的整数。先排除 n<=1，再从 2 试除到 sqrt(n)（写成 i*i<=n 不用开方），一旦 n%i==0 立刻返回 0，循环跑完都没整除才返回 1。 Dev-C++ 实测 7 输出 prime，12 和 1 输出 not prime。","topic":"第7章 函数","lv":2,"sol":"#include <stdio.h>\nint isPrime(int n){\n    int i;\n    if(n <= 1) return 0;\n    for(i = 2; i * i <= n; i++)\n        if(n % i == 0) return 0;\n    return 1;\n}\nint main(void){\n    int num;\n    scanf(\"%d\", &num);\n    if(isPrime(num)) printf(\"prime\\n\");\n    else printf(\"not prime\\n\");\n    return 0;\n}","steps":["素数是大于 1 且除了 1 和本身外没有别的正因子的整数","先排除 n<=1，再从 2 试除到 sqrt(n)（写成 i*i<=n 不用开方），一旦 n%i==0 立刻返回 0，循环跑完都没整除才返回 1","编译实测：Dev-C++ 实测 7 输出 prime，12 和 1 输出 not prime。"],"keys":["排除 n<=1 非素数情况","试除循环到 sqrt(n)（i*i<=n）且 n%i==0 返回 0","正确返回 1 并在 main 按 prime/not prime 分支输出"]},{"kind":"write","q":"定义一维数组 int a[10]; 从键盘输入 10 个整数，将其逆序输出。","a":"正序从下标 0 读到 9 存进数组，然后倒序循环 for(i=9; i>=0; i--) 依次打印即可（不用真的交换元素，逆序遍历最省事）。注意循环终止是 i>=0 不能写 i>0 漏掉 a[0]。 Dev-C++ 实测输入 1~10 输出 10 9 8 7 6 5 4 3 2 1。","exp":"正序从下标 0 读到 9 存进数组，然后倒序循环 for(i=9; i>=0; i--) 依次打印即可（不用真的交换元素，逆序遍历最省事）。注意循环终止是 i>=0 不能写 i>0 漏掉 a[0]。 Dev-C++ 实测输入 1~10 输出 10 9 8 7 6 5 4 3 2 1。","topic":"第6章 数组","lv":1,"sol":"#include <stdio.h>\nint main(void){\n    int a[10], i;\n    for(i = 0; i < 10; i++)\n        scanf(\"%d\", &a[i]);\n    for(i = 9; i >= 0; i--)\n        printf(\"%d \", a[i]);\n    printf(\"\\n\");\n    return 0;\n}","steps":["正序从下标 0 读到 9 存进数组，然后倒序循环 for(i=9; i>=0; i--) 依次打印即可（不用真的交换元素，逆序遍历最省事）","注意循环终止是 i>=0 不能写 i>0 漏掉 a[0]","编译实测：Dev-C++ 实测输入 1~10 输出 10 9 8 7 6 5 4 3 2 1。"],"keys":["正序循环读入 10 个元素到数组","逆序循环 i 从 9 递减到 0（含 0）","按顺序输出空格分隔元素"]},{"kind":"write","q":"输入 8 个整数存入一维数组，统计其中偶数的个数并输出。","a":"计数器 cnt 先清零，循环遍历数组（也可在读入时顺便统计）用 a[i]%2==0 判断偶数（负数偶数同样满足），满足就让 cnt++，循环结束打印 cnt。 Dev-C++ 实测输入 1~8 输出 4。","exp":"计数器 cnt 先清零，循环遍历数组（也可在读入时顺便统计）用 a[i]%2==0 判断偶数（负数偶数同样满足），满足就让 cnt++，循环结束打印 cnt。 Dev-C++ 实测输入 1~8 输出 4。","topic":"第6章 数组","lv":1,"sol":"#include <stdio.h>\nint main(void){\n    int a[8], i, cnt = 0;\n    for(i = 0; i < 8; i++){\n        scanf(\"%d\", &a[i]);\n        if(a[i] % 2 == 0) cnt++;\n    }\n    printf(\"%d\\n\", cnt);\n    return 0;\n}","steps":["计数器 cnt 先清零，循环遍历数组（也可在读入时顺便统计）用 a[i]%2==0 判断偶数（负数偶数同样满足），满足就让 cnt++，循环结束打印 cnt","编译实测：Dev-C++ 实测输入 1~8 输出 4。"],"keys":["定义长度为 8 的数组并将计数器 cnt 置 0","循环输入并用 %2==0 判断累加 cnt","循环结束后正确输出 cnt"]},{"kind":"write","q":"编写函数 int sign(int n)：n>0 返回 1，n<0 返回 -1，n=0 返回 0。在 main 中调用并输出。","a":"符号函数用 if-else 三分支分别处理正、负、零三种情况（也可以写成 (n>0)-(n<0) 一行，但考试写 if-else 最清晰稳妥不丢分）。 Dev-C++ 实测输入 -8 输出 -1，输入 0 输出 0，输入 5 输出 1。","exp":"符号函数用 if-else 三分支分别处理正、负、零三种情况（也可以写成 (n>0)-(n<0) 一行，但考试写 if-else 最清晰稳妥不丢分）。 Dev-C++ 实测输入 -8 输出 -1，输入 0 输出 0，输入 5 输出 1。","topic":"第4章 选择结构","lv":1,"sol":"#include <stdio.h>\nint sign(int n){\n    if(n > 0) return 1;\n    else if(n < 0) return -1;\n    else return 0;\n}\nint main(void){\n    int num;\n    scanf(\"%d\", &num);\n    printf(\"%d\\n\", sign(num));\n    return 0;\n}","steps":["符号函数用 if-else 三分支分别处理正、负、零三种情况（也可以写成 (n>0)-(n<0) 一行，但考试写 if-else 最清晰稳妥不丢分）","编译实测：Dev-C++ 实测输入 -8 输出 -1，输入 0 输出 0，输入 5 输出 1。"],"keys":["正确编写 sign 函数的 if-else if-else 三分支","三种情况分别准确返回 1、-1、0","main 中读入整数并调用输出"]}]};/* ===== 知识问答 独立应用 UI 层（书架式 + 实力检测 + AI/免费建题库 + 背景音乐） ===== */
 /*
 C 代码规范（本项目统一）：
 1) 缩进一律 4 个空格，不用 Tab；
@@ -2531,6 +2543,7 @@ function renderShelf(){
   var bSrs=ht('span','act','⏰ 待复习'+(_due?(' · '+_due):''));bSrs.onclick=function(){startSrs();};
   var bNew=ht('span','act','➕ 新建');bNew.onclick=function(){openNewCategory();};
   acts.appendChild(bWeak);acts.appendChild(bSrs);acts.appendChild(bNew);sec1.appendChild(acts);
+  var _cfBanner=renderCfinalBanner();if(_cfBanner)shelfEl.appendChild(_cfBanner);
   shelfEl.appendChild(sec1);
   aiJobBar();
 
@@ -2833,7 +2846,7 @@ function genAutoOne(){
 function switchSection(){
   promoReset();   /* C7：换板块 = 放弃挑战 */
   var bk=(typeKey&&typeKey.indexOf('b:')===0)?typeKey.slice(2):'';
-  if(!bk||bk==='online'||bk==='weak'||bk==='srs'||bk==='round')return;
+  if(!bk||bk==='online'||bk==='weak'||bk==='srs'||bk==='round'||bk==='cfinal')return;
   var back=(lastRun&&lastRun.d!=null)?lastRun.d:(autoMode?'auto':curDiff);
   pickSection(bk,function(k){
     if(k===qaSection)return;
@@ -3077,7 +3090,8 @@ function showQuestion(){
     var t=Q&&Q.type;
     if(t==='tf')return '✓ 判断题';
     if(t==='calc')return '📐 计算题';
-    if(t==='proof')return '🧠 证明题';
+    if(t==='proof')return (Q&&Q.prog)?'💻 编程大题':'🧠 证明题';
+    if(typeKey==='b:cfinal'){if(t==='fill')return '✍️ 填空题';if(t==='choice')return '🎯 选择题';}
     return customMixed?'📄 混合试卷':sectionName(qaSection);
   })();
   var sec=ht('span','chip sec',_secName);
@@ -3177,7 +3191,7 @@ function showQuestion(){
     var pw=h('div');pw.style.marginTop='6px';
     var pta=document.createElement('textarea');
     pta.className='provinp';pta.rows=7;
-    pta.placeholder='写出证明过程（不会自动判分；写完可对照参考答案自评）';
+    pta.placeholder=Q.prog?'在这里写出修改后的代码或解题思路，写完点下方按钮对照参考程序自评（离线可用）':'写出证明过程（不会自动判分；写完可对照参考答案自评）';
     pta.style.cssText='width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #d8d3e6;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical;background:#fff';
     pta.setAttribute('autocapitalize','off');pta.setAttribute('autocorrect','off');pta.setAttribute('spellcheck','false');
     pw.appendChild(pta);card.appendChild(pw);
@@ -3186,17 +3200,19 @@ function showQuestion(){
     pshow.onclick=function(){
       if(pbox.style.display==='none'){
         clearNode(pbox);
-        var t1=h('div','hint','结论：'+String(Q.a||''));
+        var t1=h('div','hint',(Q.prog?'改法要点：':'结论：')+String(Q.a||''));
         pbox.appendChild(t1);
         if(Q.sol){
-          pbox.appendChild(ht('div','hint','完整证明：'));
+          pbox.appendChild(ht('div','hint',Q.prog?'✅ 参考程序（已用 gcc 实测通过）：':'完整证明：'));
           var sp=h('pre','fsol-code');sp.textContent=String(Q.sol);sp.style.cssText='max-height:none;white-space:pre-wrap;word-break:break-word;margin:4px 0 6px;font-size:13px';pbox.appendChild(sp);
         }
         if(Q.steps){
-          var st=h('div','hint','关键步骤：'+String(Q.steps).replace(/\n+/g,'；'));st.style.whiteSpace='pre-wrap';pbox.appendChild(st);
+          var st=h('div','hint',(Q.prog?'关键说明：':'关键步骤：')+(Q.steps instanceof Array?Q.steps.join('；'):String(Q.steps)).replace(/\n+/g,'；'));st.style.whiteSpace='pre-wrap';pbox.appendChild(st);
         }
-        pbox.appendChild(ht('div','hint','规则对照：P=前提引入，UI=全称实例化，EI=存在实例化，UG=全称推广，EG=存在推广，T=等价/蕴含推理，CP=附加前提法'));
-        pbox.appendChild(ht('div','hint','UI 就是「全称实例化」的缩写。'));
+        if(!Q.prog){
+          pbox.appendChild(ht('div','hint','规则对照：P=前提引入，UI=全称实例化，EI=存在实例化，UG=全称推广，EG=存在推广，T=等价/蕴含推理，CP=附加前提法'));
+          pbox.appendChild(ht('div','hint','UI 就是「全称实例化」的缩写。'));
+        }
         if(Q.solImg){pbox.appendChild(ht('div','hint','答案图：'));appendSolImgsTo(pbox,Q.solImg);}
         pbox.style.display='block';
       }else{pbox.style.display='none';}
@@ -3414,7 +3430,7 @@ function appendSol(fb,Q){
   if(!Q||!Q.sol)return;
   var box=h('div','fsol');
   /* 批次十四：计算题/证明题的 sol 是解题过程，不是代码 —— 标题得跟着题型走 */
-  var ttl=(Q.type==='proof')?'📖 完整证明':(Q.type==='calc'?'📐 解题过程':(Q.hand?'✅ 参考代码':'📐 详细解答'));
+  var ttl=(Q.type==='proof')?(Q.prog?'✅ 参考答案代码':'📖 完整证明'):(Q.type==='calc'?'📐 解题过程':(Q.hand?'✅ 参考代码':'📐 详细解答'));
   box.appendChild(ht('div','fsol-t',ttl));
   var pre=h('pre','fsol-code');pre.textContent=Q.sol;
   if(Q.type==='proof'||Q.type==='calc')pre.style.maxHeight='none';
@@ -3524,7 +3540,7 @@ function markUnknown(){
   if(first){
     answeredCount++;   /* 4.0.1-2：点「不会」也算作答过（自动模式结算分母） */
     if(Q&&!reviewMode&&!Q.hand){
-      addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       recorded=true;
     }
     /* C2：SRS 复习里点「不会」—— 该题间隔重置，due 改为明天，不再连续出现 */
@@ -3638,7 +3654,7 @@ function answer(correct,given,ans,btn,opt){
       }else{
         /* P1-2：回顾里答错要计数 +1（此前只提示「保留」，次数不会涨） */
         var _wk=(Q&&Q.weak)||{};
-        addWeak({type:_wk.type||typeKey,diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
+        addWeak({type:(typeKey==='b:cfinal'?'b:code':(_wk.type||typeKey)),diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
           code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src,qtype:Q.type||_wk.qtype||null,img:Q.img||_wk.img||null,solImg:Q.solImg||_wk.solImg||null});
         fbR.textContent='❌ 正确答案：'+ans+'（保留在薄弱题，错误次数 +1）';
       }
@@ -3662,7 +3678,7 @@ function answer(correct,given,ans,btn,opt){
       if(_pen){score-=5;}
       /* 首次答错也沉淀进薄弱题（结算页文案一直说「错题会进薄弱题」，之前只有「😵 不会」会记）。
          重试答错不重复记 —— 同一题只留一条。 */
-      if(Q&&!Q.hand)addWeak({type:typeKey,diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      if(Q&&!Q.hand)addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       /* P2-A1：本局错题回顾（手写题不进来：重练要再烧一次 AI 评判） */
       if(Q&&!Q.hand&&Q.q)roundWrong.push({q:Q.q,a:Q.a,given:(given==null?'（未作答）':String(given)),opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||'',type:Q.type,fillin:Q.fillin,qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
     }
@@ -3823,6 +3839,7 @@ function finish(sc){
     if(typeKey==='b:round'){if(roundWrong.length){retryRoundWrong();}else{renderShelf();}return;}
     if(typeKey==='b:weak'){startReview();return;}
     if(typeKey==='b:srs'){startSrs();return;}
+    if(typeKey==='b:cfinal'){startCFinal(lastCfinalGroup);return;}
     if(typeKey==='b:online'){startOnline();return;}
     if(lastRun){doStartType(lastRun.bk,lastRun.cn,lastRun.d);return;}
     renderShelf();
@@ -4083,6 +4100,108 @@ function srsNextDueDays(){
   if(best==null)return null;
   return Math.max(0,Math.ceil(best/86400000));
 }
+/* ==================== C 语言期末重点题库（临时入口，2027-01-15 后自动下架） ==================== */
+var lastCfinalGroup='all';
+var CFINAL_GROUPS=[
+  {k:'all',label:'全部混合',sub:'102题'},
+  {k:'choice',label:'单选题',sub:'29题'},
+  {k:'tf',label:'判断题',sub:'27题'},
+  {k:'fill',label:'填空题',sub:'18题'},
+  {k:'read',label:'程序分析',sub:'10题'},
+  {k:'prog',label:'改错与设计',sub:'18题'}
+];
+function cfinalItems(){
+  return (typeof CFINAL_REVIEW!=='undefined'&&CFINAL_REVIEW&&CFINAL_REVIEW.items)?CFINAL_REVIEW.items:[];
+}
+function cfinalCountFor(k){
+  var arr=cfinalItems();
+  if(k==='all')return arr.length;
+  if(k==='prog'){var n=0;arr.forEach(function(x){if(x.kind==='fix'||x.kind==='write')n++;});return n;}
+  var m=0;arr.forEach(function(x){if(x.kind===k)m++;});return m;
+}
+function cfinalMakeQ(it){
+  var base={q:it.q,a:it.a,exp:it.exp||'',topic:it.topic||'',src:'C语言期末重点复习卷',tag:'c'};
+  if(it.kind==='choice'){
+    base.type='choice';base.fillin=0;
+    base.alts=(it.alts||[]).slice(0,3);
+    base.opts=shuffle([it.a].concat(base.alts)).slice(0,4);
+    if(base.opts.indexOf(it.a)<0)base.opts[0]=it.a;
+    return base;
+  }
+  if(it.kind==='tf'){
+    base.type='tf';base.opts=['对','错'];base.fillin=0;return base;
+  }
+  if(it.kind==='fill'){
+    base.type='fill';base.opts=null;base.fillin=1;
+    base.alts=(it.alts||[]).slice(0,3);   /* 供「重新选择题型」一键切四选一 */
+    return base;
+  }
+  if(it.kind==='read'){
+    base.type='fill';base.opts=null;base.fillin=1;
+    base.code=it.code||'';base.alts=(it.alts||[]).slice(0,3);
+    return base;
+  }
+  /* fix / write：离线可自评的参考代码模式（prog 标记去掉离散数学口诀、换用代码标题） */
+  base.type='proof';base.prog=1;base.opts=null;base.fillin=0;
+  if(it.code)base.code=it.code;
+  base.sol=it.sol||'';
+  base.steps=it.steps||[];
+  return base;
+}
+function cfinalBuildList(group){
+  var arr=cfinalItems(),pool=[];
+  arr.forEach(function(it){
+    if(group==='all')pool.push(it);
+    else if(group==='prog'){if(it.kind==='fix'||it.kind==='write')pool.push(it);}
+    else if(it.kind===group)pool.push(it);
+  });
+  return shuffle(pool).map(cfinalMakeQ);
+}
+function startCFinal(group){
+  group=group||'all';
+  var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
+  var _act=(typeof QALogic!=='undefined'&&QALogic.cfinalActive)?QALogic.cfinalActive(Date.now()):(Date.now()<_exp);
+  if(!_act){toast('⏰ 本专题临时入口已于 1月15日 截止下架；题目已永久收入题库，可在「编程」练习或薄弱题本中继续复习');renderShelf();return;}
+  var list=cfinalBuildList(group);
+  if(!list.length){toast('题库尚未就绪，请稍后再试');return;}
+  lastCfinalGroup=group;
+  if(typeof closeAllModals==='function')closeAllModals();
+  setQAState({reviewMode:false,autoMode:false,quizOver:false,locked:false,qaSection:'choice',handMode:false});
+  curDiff=-1;curDiffLabel='';
+  reviewOne=false;typeKey='b:cfinal';typeLabel='🎯 C语言期末重点（临时）';
+  navPush('quiz');
+  qlist=list;ok=0;qidx=0;score=0;answeredCount=0;total=qlist.length;roundWrong=[];
+  promoReset();showQuestion();
+}
+function renderCfinalBanner(){
+  var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
+  var now=Date.now();
+  var _act=(typeof QALogic!=='undefined'&&QALogic.cfinalActive)?QALogic.cfinalActive(now):(now<_exp);
+  if(!_act)return null;
+  if(!cfinalItems().length)return null;
+  var days=Math.max(1,Math.ceil((_exp-now)/86400000));
+  var card=h('div','card cfinal-banner');
+  card.style.cssText='background:linear-gradient(135deg,#fff7ed 0%,#ffedd5 100%);border:2px solid #fb923c;margin:6px 0 16px;padding:14px 14px 12px;box-shadow:0 4px 14px rgba(249,115,22,.12)';
+  var top=h('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
+  var tt=ht('div',null,'🔥 C 语言期末重点题库（临时）');tt.style.cssText='font-size:17px;font-weight:800;color:#9a3412';
+  var bd=ht('div',null,'距 1月15日 截止仅剩 '+days+' 天');bd.style.cssText='font-size:11.5px;font-weight:700;color:#fff;background:#ea580c;border-radius:999px;padding:3px 10px';
+  top.appendChild(tt);top.appendChild(bd);card.appendChild(top);
+  var sub=ht('div',null,'你发的期末复习卷精练 '+cfinalItems().length+' 道独立题（已去掉 5 道重复/同题，全部附解析，大题参考代码均经 gcc 编译实测）。题目已永久收纳进总题库与考试组卷；本临时入口 1月15日 后自动下架，错题仍留在编程薄弱题本。');
+  sub.style.cssText='font-size:12px;line-height:1.65;color:#7c2d12;margin:7px 0 10px';card.appendChild(sub);
+  var grid=h('div');grid.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:7px';
+  CFINAL_GROUPS.forEach(function(g){
+    var cnt=cfinalCountFor(g.k);
+    var b=h('button',null,g.label+'\n'+cnt+' 题');
+    b.type='button';
+    b.style.cssText='white-space:pre-line;border:1px solid #fdba74;background:#fff;color:#9a3412;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:700;line-height:1.35;cursor:pointer';
+    if(g.k==='all')b.style.cssText='white-space:pre-line;border:none;background:#ea580c;color:#fff;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:800;line-height:1.35;cursor:pointer';
+    b.onclick=function(){startCFinal(g.k);};
+    grid.appendChild(b);
+  });
+  card.appendChild(grid);
+  return card;
+}
+
 function startSrs(){
   var a=loadWeak().filter(srsDue);
   if(!a.length){toast('⏰ 今天没有到期复习题：错题会按 1/2/4/7/15/30 天间隔安排复习');return;}
@@ -5398,6 +5517,27 @@ QA_TYPES.code.genSection=function(n,diff,sec){
     }
   }
   fill(poolWith(true),1500);
+  /* 本卷程序分析真题混入：仅锁定 C 单语言档案（['c','all']）的选择题板块，随机槽位替换 1~2 道带代码块真题。
+     不混概念选择题以守住编程分类「题题带代码块」规范；all 多语言档案不混入以免影响 Java/Python 分布。 */
+  if((_sec==='choice'||!_sec)&&Array.isArray(allowed)&&allowed.length===2&&allowed.indexOf('c')>=0&&allowed.indexOf('all')>=0&&typeof POOLS!=='undefined'&&POOLS&&POOLS.code){
+    var revItems=[];
+    for(var _lv=0;_lv<5;_lv++){
+      var _pa=POOLS.code[String(_lv)]||[];
+      for(var _pi=0;_pi<_pa.length;_pi++){
+        var _it=_pa[_pi],_pm=_it[4];
+        if(_pm&&_pm.rev===1&&String(_it[0]).indexOf('\n')>0&&poolTypeOf(_it)==='choice'){
+          var _pq=null;
+          try{_pq=mkFromPool(_it,_pa);}catch(e){}
+          if(_pq&&_pq.code&&_pq.opts&&_pq.opts.length===4&&_pq.exp)revItems.push(_pq);
+        }
+      }
+    }
+    revItems=shuffle(revItems);
+    var _wantRev=Math.min(2,revItems.length,out.length);
+    for(var _ri=0;_ri<_wantRev;_ri++){
+      out[Math.floor(Math.random()*out.length)]=revItems[_ri];
+    }
+  }
   /* 旧随机池兜底只留给非选择题板块：POOLS.code 的硬凑干扰项不再进选择题 */
   if(out.length<n&&_sec!=='choice'){
     var more=QA_TYPES.code.gen(n-out.length,dd);
@@ -7651,7 +7791,7 @@ function registerSW(){
 
 /* P4：学习系统 AI 导师桥接 —— 复用 callAIRaw 的纯文本返回，未配置 API 时回 null 让学习系统降级到离线脚本。 */
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge,why:aiWhy};
-window.QAUI={renderShelf:renderShelf,toast:toast,safeSet:safeSet,showView:showView,
+window.QAUI={renderShelf:renderShelf,toast:toast,startCFinal:startCFinal,cfinalMakeQ:cfinalMakeQ,safeSet:safeSet,showView:showView,
   overlayPanel:overlayPanel,closeOverlay:closeOverlay,loadAICfg:loadAICfg,callAIRaw:callAIRaw,
   snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
   writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
@@ -9430,7 +9570,7 @@ var CARDS_DATA={"dm":[{"t":"握手定理","b":"任何无向图中所有顶点度
         Object.keys(pool).forEach(function (tier) {
             (pool[tier] || []).forEach(function (it) {
                 if (!it || it.length < 3) { return; }
-                var parts = typeof it[3] === 'string' ? it[3].split('|') : [];
+                var parts = typeof it[3] === 'string' ? it[3].split('|').map(function(s){return String(s).replace(/｜｜/g,'||');}) : [];
                 var threeDistractors = parts.length === 3 && parts.every(function (x) { return x !== ''; });
                 /* 编程题库另有 22 道“四候选”题：候选串已含正确答案，不能再前置一次。 */
                 var fourCandidates = subj === 'code' && parts.length === 4 && parts.indexOf(it[1]) >= 0;
