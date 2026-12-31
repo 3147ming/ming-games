@@ -49,7 +49,7 @@ import { detectDeviceTier } from './device.js';
 import { resolveGrade, clampGrade } from './grade3d.js';
 
 import { createTouchControls } from './touch-controls.js';
-import { createAudio } from './audio.js';
+import { bindAudioViewEvents, createAudio } from './audio.js';
 import { notify, notifyVisible, notifyStats } from './notify.js';
 import { shouldShowCards, dismissCards, fireHint, hintText, hintMs } from './tutorial.js';
 import { createUI, hudLayout } from './ui.js';
@@ -660,6 +660,7 @@ function setPaused(value) {
     input.fire = false;
     input.firePressed = false;
     input.jumpPressed = false;
+    input.vaultPressed = false;
     input.up = false;
     input.down = false;
     input.left = false;
@@ -1045,6 +1046,8 @@ function startRaid(seedInput, opts) {
     onTutorialHint: (key) => triggerHint(key),
   });
   world = createWorld(map, seed, rng, player, enemies);
+  // Q2 声学：每局初始化挂接一次 onViewEvent（只订阅 swap 播切枪音；链式保留旧回调、幂等）
+  bindAudioViewEvents(world);
   // #150 出生取景：八方向采样后选开阔向；只用 rng 的独立 fork，同 seed 稳定。
   // 不写死俯仰角，也不改地图结构；玩家与输入共用同一朝向，第一帧相机即对齐。
   const spawnHeading = chooseSpawnHeading(map, rng.fork(RNG_SALT_3D.spawnHeading));
@@ -1136,6 +1139,7 @@ function startRaid(seedInput, opts) {
   input.fire = false;
   input.firePressed = false;
   input.jumpPressed = false;
+  input.vaultPressed = false;
   input.ads = false; // 进战不默认开镜（右键点击切换）
   // 姿态归零：上局趴着死的人，这局不该一睁眼就趴在地上
   resetStance(stanceState, input);
@@ -1144,6 +1148,8 @@ function startRaid(seedInput, opts) {
 
   go('battle');
   audio.ensure();
+  // Q2-real：进图即预热全部真实采样（枪声 22 + 机械 4 + 跳跃 2）；幂等，失败静默回退合成
+  if (audio.preloadSamples) audio.preloadSamples();
   if (audio.startAmbient) audio.startAmbient();
   const anchorPoint = map.extracts.find((e) => e.kind === 'standard');
   ui.toast(`已部署 · ${map.name} · 种子 ${seed} · ${map.extracts.length} 个撤离点`
@@ -2081,6 +2087,7 @@ function update(dt) {
   input.firePressed = false;
   // 跳跃是边沿事件：player.update 消费后这里再兜一次底（死亡/绳索/驾驶期间没人消费）。
   input.jumpPressed = false;
+  input.vaultPressed = false;
 
   // 撤离点按各自的 openAt 依次开启；限时点过了窗口就永久关闭（P20）。
   // 只在状态真的变化时发 toast，不进每帧的刷屏路径。
@@ -2830,6 +2837,7 @@ window.addEventListener('blur', () => {
   input.fire = false;
   input.sprint = false;
   input.jumpPressed = false;
+  input.vaultPressed = false;
   input.firePressed = false; // 边沿事件同样要清，切回来不能补开一枪
   input.lean = 0;
   // 蹲伏：按住态必须清（键松了但事件丢了）；切换态与卧倒是玩家意图，保留。
@@ -2901,7 +2909,7 @@ window.addEventListener('keydown', (ev) => {
     case 'z':
       if (!ev.repeat) toggleProne(stanceState, input);
       break;
-    // 空格：跳跃 / 翻越（正前方有掩体箱时自动变成翻越）
+    // 空格：普通跳跃 / 跳拉（Q2-real：不再自动翻越；翻越掩体改由 V 键触发）
     case ' ':
       ev.preventDefault();
       if (!ev.repeat) input.jumpPressed = true;
@@ -2930,13 +2938,18 @@ window.addEventListener('keydown', (ev) => {
     case 'r':
       if (!ev.repeat) world.player.reload(world);
       break;
-    // W2：近战。B 键（Blade）—— 与 V 绳索、F 载具、G 战术、X 终结技都不冲突，
+    // W2：近战。B 键（Blade）—— 与 V 翻越/绳索、F 载具、G 战术、X 终结技都不冲突，
     // 且离左手常用位置近，贴脸缠斗时不用低头发觉按错了键。
     case 'b':
       if (!ev.repeat) world.player.meleeAttack(world);
       break;
+    // Q2-real：V = 翻越掩体。V 同时是旧的绳索速降键，这里做上下文优先级：
+    // 站在架高平台上（startRope 可用）仍优先走绳索，其余情况置 vaultPressed 尝试贴箱翻越；
+    // 两者都不满足时 player 侧不响应（绝不变成普通跳跃）。
     case 'v':
-      if (!ev.repeat) world.player.startRope(world);
+      if (!ev.repeat) {
+        if (!world.player.startRope(world)) input.vaultPressed = true;
+      }
       break;
     case 'f':
       if (!ev.repeat) {

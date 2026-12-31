@@ -535,6 +535,7 @@ export function createTouchControls(opts) {
       // 面板前的轻点误判成双击蹲伏（原来只清了按住态）。
       input.firePressed = false;
       input.jumpPressed = false;
+      input.vaultPressed = false;
       tapStart = null;
       lastTapAt = -Infinity;
       input.ads = false;

@@ -31,6 +31,10 @@ import {
 } from './medical.js';
 // P22：玩家压制衰减（纯逻辑，数值来自 COMBAT.playerSuppression）
 import { decayPlayerSuppression } from './suppression.js';
+// Q2-real 跳拉手感纯函数（空气惯性 / 起步助推 / 落地弹簧与落地声增益）
+import {
+  airBoostVelocity, airStepVelocity, landDipFor, jumpLandGain, stepLandSpring,
+} from './jump-feel.js';
 
 /**
  * V-02：把 `world.lastDamage` 压成一个 HUD/音频共用的命中档位。
@@ -165,7 +169,13 @@ export class Player {
     this.jumpZ = 0; // 离地高度（米，与 elevation 同量纲）
     this.jumpVy = 0; // 竖直速度（米/秒）
     this.airborne = false;
-    this.landDip = 0; // 落地镜头下沉（米，纯视觉，指数回落）
+    this.airVx = 0; // 空中水平惯性速度 x（逻辑单位/秒，Q2-real 跳拉）
+    this.airVy = 0; // 空中水平惯性速度 y（逻辑单位/秒）
+    this.airBoost = false;
+    this.groundVx = 0; // 上一帧真实地面位移速度（起跳瞬间锁定惯性用）
+    this.groundVy = 0;
+    this.landDip = 0; // 落地镜头下沉（米，纯视觉，阻尼弹簧回弹）
+    this.landDipVel = 0; // 下沉弹簧速度（米/秒）
     this.vault = null; // { t, dur, x0, y0, x1, y1, apex }
     this.sprinting = false;
     this.moving = false;
@@ -581,7 +591,8 @@ export class Player {
     // 翻越全程 0.46s 由脚本接管：这段时间不接受摇杆、不开火、不改姿态。
     // 和绳索同一套 early-return 语义 —— 半自动动作要么全程接管，要么根本不做。
     if (this.vault) {
-      if (input) input.jumpPressed = false; // 吞掉这期间的空格，避免落地瞬间二段跳
+      // 吞掉这段里的跳跃/翻越边沿，避免落地瞬间二段跳或二次翻越
+      if (input) { input.jumpPressed = false; input.vaultPressed = false; }
       this.updateVault(dt, world);
       this.combatState = deriveCombatState(this);
       return;
@@ -622,8 +633,12 @@ export class Player {
     // 这样散布/噪音/视距/后坐所有"低姿态收益"自动继承，不需要逐处加分支。
     this.updateStance(dt, input);
 
-    // ---- 跳跃 / 翻越（Space）----
-    // 输入是边沿触发（jumpPressed），在 player 侧消费掉：长按空格不会连跳。
+    // ---- 跳跃 / 翻越（Q2-real：Space=普通跳跃/跳拉，V=翻越掩体）----
+    // 输入是边沿触发，在 player 侧消费掉：长按空格不连跳；V 贴箱不满足时不响应、绝不变成跳跃。
+    if (input && input.vaultPressed) {
+      input.vaultPressed = false;
+      this.tryVault(world);
+    }
     if (input && input.jumpPressed) {
       input.jumpPressed = false;
       this.tryJump(world);
@@ -749,8 +764,6 @@ export class Player {
     else if (this.sprinting) speed *= PLAYER.sprintMul;
     // 起身硬直：刚从卧倒爬起来的那 0.35s 腿是软的（冲刺另有 canSprint 拦截）。
     if (this.standLock > 0) speed *= 0.5;
-    // 滞空：保留一点空控（0.82），不做完全不可控 —— 否则跳起来就是任人宰割。
-    if (this.airborne) speed *= JUMP.airMoveMul;
     // 开镜 / 换弹 / 探头三档移速惩罚（按 adsT 插值，收镜过程不会突然变快）。
     if (this.adsT > 0.02) {
       const adsMul = COMBAT.adsMoveMul != null ? COMBAT.adsMoveMul : 1;
@@ -768,22 +781,74 @@ export class Player {
       if (this.sprinting) speed *= conditionSprintMul(this.conditions);
     }
     if (this.busy) speed = 0;
-    this.moveSpeed = this.moving ? speed : 0;
 
-    if (this.moving && speed > 0) {
-      const next = moveWithCollision(
-        world.map, this.x, this.y, mx * speed * dt, my * speed * dt, this.radius,
-      );
-      this.x = next.x;
-      this.y = next.y;
-      this.walkPhase += dt * (speed / baseSpeed) * 9;
+    if (this.airborne) {
+      // ---- 空中水平惯性（Q2-real 跳拉）----
+      // 起跳瞬间锁定上一帧地面速度；有方向输入时以受限加速度逼近
+      // 「输入方向 × 地面移速 × airMoveMul」（τ≈0.045s，约 0.10~0.15s 到位）；
+      // 无方向输入时保持惯性不衰减。撞墙/地图边界仍走 moveWithCollision。
+      const targetSpeed = speed * JUMP.airMoveMul;
+      if (this.airBoost) {
+        this.airBoost = false;
+        if (this.moving) {
+          const b = airBoostVelocity(this.airVx, this.airVy, mx, my, speed);
+          this.airVx = b.vx;
+          this.airVy = b.vy;
+        }
+      }
+      if (this.moving && targetSpeed > 0) {
+        const v = airStepVelocity(this.airVx, this.airVy, mx, my, targetSpeed, dt);
+        this.airVx = v.vx;
+        this.airVy = v.vy;
+      }
+      const stepX = this.airVx * dt;
+      const stepY = this.airVy * dt;
+      if (Math.hypot(stepX, stepY) > 1e-6) {
+        const prevX = this.x;
+        const prevY = this.y;
+        const next = moveWithCollision(world.map, this.x, this.y, stepX, stepY, this.radius);
+        this.x = next.x;
+        this.y = next.y;
+        if (dt > 0) {
+          // 以真实位移回写速度：撞墙的那一轴惯性归零，沿墙切向保留（不穿墙、不打滑）
+          this.airVx = (next.x - prevX) / dt;
+          this.airVy = (next.y - prevY) / dt;
+        }
+        this.walkPhase += dt * (Math.hypot(this.airVx, this.airVy) / baseSpeed) * 6;
+      }
+      this.moveSpeed = Math.hypot(this.airVx, this.airVy);
+      this.groundVx = 0;
+      this.groundVy = 0;
+    } else {
+      this.moveSpeed = this.moving ? speed : 0;
+      if (this.moving && speed > 0) {
+        const prevX = this.x;
+        const prevY = this.y;
+        const next = moveWithCollision(
+          world.map, this.x, this.y, mx * speed * dt, my * speed * dt, this.radius,
+        );
+        this.x = next.x;
+        this.y = next.y;
+        if (dt > 0) {
+          this.groundVx = (next.x - prevX) / dt;
+          this.groundVy = (next.y - prevY) / dt;
+        }
+        this.walkPhase += dt * (speed / baseSpeed) * 9;
+      } else {
+        this.groundVx = 0;
+        this.groundVy = 0;
+      }
     }
     // ---- 竖直运动（跳跃）----
     // jumpZ / elevation 同为"米"，相机层直接相加再乘 metersToUnits。
     // 落地统一在这里发一次响动：跳一下不是免费的，落点会暴露位置。
     if (this.airborne) {
-      this.jumpVy -= JUMP.gravity * dt;
-      this.jumpZ += this.jumpVy * dt;
+      // 竖直运动用常重力闭式积分（下式取本帧初速 v0），而非半隐式欧拉：
+      // 半隐式在大 dt（无头/低帧率 dt 上限 0.05s）下会把峰值从 0.806m 啃到 0.686m，
+      // 造成"跳高随帧率变矮"；闭式积分对任意 dt 峰值恒为 v0²/(2g)≈0.806m，手感与机器无关。
+      const vy0 = this.jumpVy;
+      this.jumpZ += vy0 * dt - 0.5 * JUMP.gravity * dt * dt;
+      this.jumpVy = vy0 - JUMP.gravity * dt;
       // 撞头：室内把视线夹在楼板下方（留 15cm 给头顶），顶到就立刻开始下落。
       // 这条不是为了"手感"，而是为了让 4.2m 层高下的跳跃不会穿出屋顶 ——
       // 尤其是站在 1.25m 架高平台上跳的时候。
@@ -800,16 +865,30 @@ export class Player {
         }
       }
       if (this.jumpZ <= 0) {
+        const landSpeed = Math.abs(this.jumpVy); // 落地竖直速度（m/s）
         this.jumpZ = 0;
         this.jumpVy = 0;
         this.airborne = false;
-        this.landDip = 0.07;
+        this.airVx = 0;
+        this.airVy = 0;
+        this.airBoost = false;
+        // 落地镜头下沉峰值按落地竖直速度缩放（满跳 0.8m→~0.16m，轻落地→0.06m），
+        // 交给阻尼弹簧平滑回弹（stepLandSpring），不再硬指数衰减
+        this.landDip = landDipFor(landSpeed, JUMP.speed);
+        this.landDipVel = 0;
         world.emitNoise(this.x, this.y, JUMP.landNoise, 'player');
-        if (world.audio && world.audio.step) world.audio.step(0.5);
+        const a = world.audio;
+        if (a && typeof a.jump === 'function') {
+          if (!a.jump('land', { gain: jumpLandGain(landSpeed, JUMP.speed) }) && typeof a.step === 'function') a.step(0.5);
+        } else if (a && typeof a.step === 'function') a.step(0.5);
       }
     }
-    // 落地镜头下沉：纯视觉，指数回落，不影响任何判定。
-    if (this.landDip > 0) this.landDip = Math.max(0, this.landDip * Math.max(0, 1 - dt * 9));
+    // 落地镜头下沉：阻尼弹簧平滑回弹（纯视觉，不影响任何判定）
+    if (this.landDip !== 0 || this.landDipVel !== 0) {
+      const s = stepLandSpring(this.landDip, this.landDipVel, dt);
+      this.landDip = s.dip;
+      this.landDipVel = s.vel;
+    }
 
     // 高程：站在架高平台上时抬高视点（供相机高度与「越过掩体」的视线判定使用）。
     // 用指数插值平滑过渡，走上 / 走下平台时不会瞬移。
@@ -923,40 +1002,63 @@ export class Player {
   }
 
   /**
-   * 起跳 / 翻越。正前方有掩体箱时优先翻越（三角洲的 Space 就是"跳+翻越"一个键）。
+   * 起跳（Q2-real：空格只做普通跳跃/跳拉，不再因正前方有掩体箱而强制翻越）。
+   * 起跳瞬间锁定上一帧地面水平速度作为空中惯性；若本帧方向输入非零但地面速度未起来，
+   * 由 update 的空中段第一帧按 0.85×地面移速做起步助推。
    * @param {object} world 战局上下文
-   * @returns {boolean} 是否真的起跳 / 开始翻越
+   * @returns {boolean} 是否真的起跳
    */
   tryJump(world) {
     if (this.dead || this.busy || this.vehicle || this.ropelling || this.vault) return false;
     if (this.airborne) return false;
     // 刚起身那一下腿软，跳不起来（和 standLock 的移速惩罚同一套语义）
     if (this.standLock > 0.12) return false;
-    const plan = this.planVault(world);
-    if (plan) {
-      this.vault = {
-        t: 0,
-        dur: JUMP.vaultDur,
-        x0: this.x,
-        y0: this.y,
-        x1: plan.x,
-        y1: plan.y,
-        apex: JUMP.vaultApex,
-      };
-      this.prone = false;
-      this.crouching = false;
-      this.stance = STANCE.STAND;
-      this.jumpZ = 0;
-      this.airborne = true;
-      if (world && world.audio && world.audio.step) world.audio.step(0.35);
-      return true;
-    }
     this.jumpVy = JUMP.speed;
     this.jumpZ = 0;
     this.airborne = true;
     this.prone = false;
     this.crouching = false;
     this.stance = STANCE.STAND;
+    this.airVx = this.groundVx || 0;
+    this.airVy = this.groundVy || 0;
+    this.airBoost = true;
+    if (world && world.audio && typeof world.audio.jump === 'function') {
+      world.audio.jump('takeoff', { gain: 0.5 });
+    }
+    return true;
+  }
+
+  /**
+   * 翻越掩体（V 键唯一入口）：满足原 vault 条件（正前方有掩体箱、距离、落点净空）才进入
+   * 0.46s 脚本翻越；条件不满足直接返回 false —— 绝不变成普通跳跃。
+   * @param {object} world 战局上下文
+   * @returns {boolean} 是否开始翻越
+   */
+  tryVault(world) {
+    if (this.dead || this.busy || this.vehicle || this.ropelling || this.vault) return false;
+    if (this.airborne) return false; // 空中按 V 不翻越
+    if (this.standLock > 0.12) return false;
+    const plan = this.planVault(world);
+    if (!plan) return false;
+    this.vault = {
+      t: 0,
+      dur: JUMP.vaultDur,
+      x0: this.x,
+      y0: this.y,
+      x1: plan.x,
+      y1: plan.y,
+      apex: JUMP.vaultApex,
+    };
+    this.prone = false;
+    this.crouching = false;
+    this.stance = STANCE.STAND;
+    this.jumpZ = 0;
+    this.jumpVy = 0;
+    this.airVx = 0;
+    this.airVy = 0;
+    this.airBoost = false;
+    this.airborne = true;
+    if (world && world.audio && world.audio.step) world.audio.step(0.35);
     return true;
   }
 
@@ -1017,12 +1119,20 @@ export class Player {
       this.x = v.x1;
       this.y = v.y1;
       this.jumpZ = 0;
+      this.jumpVy = 0;
+      this.airVx = 0;
+      this.airVy = 0;
+      this.airBoost = false;
       this.airborne = false;
       this.vault = null;
-      this.landDip = 0.07;
+      this.landDip = landDipFor(0);
+      this.landDipVel = 0;
       this.elevation = elevationAt(world.map, this.x, this.y);
       world.emitNoise(this.x, this.y, JUMP.landNoise, 'player');
-      if (world.audio && world.audio.step) world.audio.step(0.55);
+      const a = world.audio;
+      if (a && typeof a.jump === 'function') {
+        if (!a.jump('land', { gain: 0.6 }) && typeof a.step === 'function') a.step(0.55);
+      } else if (a && typeof a.step === 'function') a.step(0.55);
     }
   }
 

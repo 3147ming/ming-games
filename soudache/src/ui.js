@@ -576,7 +576,7 @@ export function createUI(root, handlers, opts) {
               <li><kbd>鼠标</kbd> 瞄准 · <kbd>左键</kbd> 射击</li>
               <li><kbd>R</kbd> 换弹 · <kbd>Q</kbd> 使用医疗物资</li>
               <li><kbd>E</kbd> 搜索 / 撤离 / 交互</li>
-              <li><kbd>空格</kbd> 跳跃 · 正对掩体箱时自动<b>翻越</b></li>
+              <li><kbd>空格</kbd> 跳跃/跳拉 · <kbd>V</kbd> 翻越掩体</li>
               <li><kbd>C</kbd> 蹲下切换 · <kbd>Ctrl</kbd> 按住蹲下 · <kbd>Z</kbd> 卧倒切换</li>
               <li class="touch-only">双击左摇杆 蹲/起 · 右侧「跳跃」「卧倒」键</li>
               <li><kbd>Alt</kbd>+<kbd>A</kbd><kbd>D</kbd> 左右探头（探头会牺牲精度）</li>

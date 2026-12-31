@@ -20,6 +20,9 @@ import { bossDamageMul, isWeakspot, checkArmorBreak } from './boss.js';
 import { canFire } from './combatstate.js';
 // P22：玩家压制（与 AI 压制分开：那套服务敌方决策，这套服务玩家感受）。
 import { addPlayerSuppression, suppressionSpreadMul } from './suppression.js';
+// Q2 声学：消音判定（枪口配件/亚音速弹噪倍率）+ 空间参数（距离米 / 左右声像 / 隔墙遮挡）
+import { classifySuppressed } from './audio-profiles.js';
+import { computeOcclusion, metersBetween, panOf } from './spatial-audio.js';
 
 /**
  * 创建一个武器运行时状态。
@@ -875,9 +878,27 @@ export function fireWeapon(world, shooter, opts = {}) {
     world.emitNoise(shooter.x, shooter.y, def.noiseRadius * ammoNoiseMul, shooter.faction);
   }
   if (world.audio) {
-    const distToPlayer = Math.hypot(shooter.x - world.player.x, shooter.y - world.player.y);
-    const vol = shooter.isPlayer ? 1 : Math.max(0, 1 - distToPlayer / 900);
-    world.audio.shot(def.id, vol);
+    // Q2 听声辨位：玩家自身枪声居中满细节；敌人枪声带距离（米）/声像/隔墙遮挡，
+    // 距离增益由 audio.shot 内部的新曲线决定（>55m 早退），这里不再传旧的 /900 线性 vol，避免双重衰减。
+    const sup = classifySuppressed(def, ammoNoiseMul);
+    if (shooter.isPlayer) {
+      world.audio.shot(def.id, 1, { isPlayer: true, wclass: def.wclass, suppressed: sup });
+    } else {
+      const pl = world.player;
+      const px = pl ? pl.x : 0;
+      const py = pl ? pl.y : 0;
+      const distMeters = metersBetween(shooter.x, shooter.y, px, py, world.map && world.map.tile);
+      const pan = panOf(px, py, shooter.x, shooter.y, pl ? pl.angle : 0);
+      const occluded = computeOcclusion(world.map, px, py, shooter.x, shooter.y);
+      world.audio.shot(def.id, 1, {
+        isPlayer: false,
+        wclass: def.wclass,
+        distMeters,
+        pan,
+        occluded,
+        suppressed: sup,
+      });
+    }
   }
   if (world.shakeCamera) {
     world.shakeCamera(shooter.isPlayer ? COMBAT.playerShake : 1.1 * Math.max(0, 1 - Math.hypot(shooter.x - world.player.x, shooter.y - world.player.y) / 900));

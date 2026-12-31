@@ -27,7 +27,9 @@ export function createInput() {
     // 蹲伏沿用它同一套语义：Ctrl 按住 / C 切换都写进 crouch，player 只读结果。
     prone: false,
     // 跳跃/翻越：边沿事件，由 player 在 update 里消费掉（长按空格不连跳）。
+    // Q2-real：jumpPressed = 空格普通跳跃/跳拉；vaultPressed = V 键翻越掩体（与跳跃解耦）。
     jumpPressed: false,
+    vaultPressed: false,
     lean: 0, // 探头方向：-1 左 / 0 不探 / +1 右（P19；键位 Alt+A / Alt+D）
     fire: false,
     firePressed: false,

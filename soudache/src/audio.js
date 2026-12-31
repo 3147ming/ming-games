@@ -1,16 +1,35 @@
 /**
- * 程序化音效（WebAudio API 合成，零外部音频文件）
+ * 音效控制（WebAudio API：真实采样为主 + 程序化合成为辅）
  *
- * 全部音色由振荡器 + 噪声缓冲 + 滤波器 + 增益包络实时合成：
- * 枪声=噪声爆音+低频冲击，换弹=两声机械咔哒，命中=短促金属声，撤离成功=上行三音。
+ * 采样层（CC0，assets/audio/**）：界面点击/面板开合/材质命中 + Q2-real 的 28 条真实录音
+ * （枪声 22 / 换弹切枪机械 4 / 起跳落地 2）。主发声路径全部走采样，经同一套空间链输出。
+ * 合成层（振荡器 + 噪声缓冲 + 滤波器 + 增益包络）：命中/撤离/UI 提示等短音，以及采样未就绪时的临时兜底。
+ *
+ * Q2：武器分型画像与单发声构建器拆到 audio-profiles.js（六桶 + 消音画像）；
+ * 空间参数（距离增益 / 空气吸收 / 隔墙遮挡 / 声像）拆到 spatial-audio.js；
+ * 采样抽变体纯规则拆到 audio-samples.js；
+ * 本文件只负责 AudioContext 生命周期、采样解码/预热、总线接线、并发/节点清理与 onViewEvent 挂接。
+ *
+ * Q2-real（真实采样）：主发声路径改为 28 条 CC0 真实录音（assets/audio/{gunshots,mech,jump}）：
+ *  - 枪声：按桶选采样数组做「随机起点 round-robin + 不重复相邻变体」+ rate 0.95~1.05 / gain ±5% 抖动，
+ *    经 createSampleVoice 走与合成完全相同的空间链；**不创建振荡器**（旧的五层合成只在采样未就绪时兜底）。
+ *  - 换弹（reloadStage 唯一入口）/切枪（onViewEvent('swap') 唯一入口）走真实机械采样；跳跃起落走 jump 采样。
+ *  - 全局同时活跃枪声 BufferSource 上限 MAX_ACTIVE_SHOT_SAMPLES=8，超出对最旧一路 12ms 淡出后 stop。
  */
+import { SWAP_PROFILE, createSampleVoice, createShotVoice, resolveShotSpec } from './audio-profiles.js';
+import { MAX_ENEMY_SHOT_VOICES, planShotSpatial, trimEnemyVoices } from './spatial-audio.js';
+import {
+  MAX_ACTIVE_SHOT_SAMPLES, SAMPLE_FAMILY_KEYS, pickSampleIndex,
+  createVariantState, sampleFamilyFor, sampleGainJitter, sampleRateJitter,
+  SUPPRESSED_SAMPLE_GAIN, SUPPRESSED_SAMPLE_LP_HZ,
+} from './audio-samples.js';
 
 /**
- * 采样音效清单（CC0，Kenney）。路径相对 assets/audio/。
+ * 采样音效清单（CC0）。路径相对 assets/audio/。
  *
- * 只补"合成做不像"的两处：界面点击的实体感、不同材质的命中声。
- * 枪声**故意不用采样**：现有的五层合成（爆音 + 近场瞬态 + 低频冲击 + 枪机往复 + 混响尾）
- * 比 CC0 包里那几条小口径（.22 手枪/马格南、黑火药）更适合本作，换了反而更差。
+ * 原 9 条 Kenney 采样：界面点击/面板开合/材质命中；
+ * Q2-real 追加 28 条真实录音：22 条枪声（六桶变体 + 消音）、4 条换弹/切枪机械声、2 条起跳/落地声。
+ * 主发声路径全部走真实采样（见 shot / swap / jump / reloadStage），旧五层合成只在采样未就绪时兜底。
  * 导出是为了让 p24 护栏能在 Node 里直接核对"每个文件都真的在磁盘上"。
  */
 export const SAMPLE_FILES = {
@@ -23,6 +42,35 @@ export const SAMPLE_FILES = {
   impactPlate: 'kenney-impact-sounds/impactPlate_heavy_000.ogg',
   impactWood: 'kenney-impact-sounds/impactGeneric_light_000.ogg',
   impactGlass: 'kenney-impact-sounds/impactGlass_heavy_000.ogg',
+  // ---- Q2-real 真实采样（CC0 录音切分，出处见 assets/audio/CREDITS.md）：22 枪声 + 4 机械 + 2 跳跃 ----
+  gun_rifle_1: 'gunshots/rifle_1.ogg',
+  gun_rifle_2: 'gunshots/rifle_2.ogg',
+  gun_rifle_3: 'gunshots/rifle_3.ogg',
+  gun_sniper_1: 'gunshots/sniper_1.ogg',
+  gun_sniper_2: 'gunshots/sniper_2.ogg',
+  gun_sniper_3: 'gunshots/sniper_3.ogg',
+  gun_shotgun_1: 'gunshots/shotgun_1.ogg',
+  gun_shotgun_2: 'gunshots/shotgun_2.ogg',
+  gun_shotgun_3: 'gunshots/shotgun_3.ogg',
+  gun_mg_1: 'gunshots/mg_1.ogg',
+  gun_mg_2: 'gunshots/mg_2.ogg',
+  gun_mg_3: 'gunshots/mg_3.ogg',
+  gun_mg_4: 'gunshots/mg_4.ogg',
+  gun_smg_1: 'gunshots/smg_1.ogg',
+  gun_smg_2: 'gunshots/smg_2.ogg',
+  gun_smg_3: 'gunshots/smg_3.ogg',
+  gun_pistol_1: 'gunshots/pistol_1.ogg',
+  gun_pistol_2: 'gunshots/pistol_2.ogg',
+  gun_pistol_3: 'gunshots/pistol_3.ogg',
+  gun_sup_1: 'gunshots/suppressed_1.ogg',
+  gun_sup_2: 'gunshots/suppressed_2.ogg',
+  gun_sup_3: 'gunshots/suppressed_3.ogg',
+  mech_mag_out: 'mech/mag_out.ogg',
+  mech_mag_in: 'mech/mag_in.ogg',
+  mech_bolt: 'mech/bolt.ogg',
+  mech_swap: 'mech/swap.ogg',
+  jump_takeoff: 'jump/jump_takeoff.ogg',
+  jump_land: 'jump/jump_land.ogg',
 };
 
 /** 采样根目录（与 SAMPLE_FILES 的相对路径拼起来就是完整 URL） */
@@ -43,6 +91,196 @@ export function createAudio() {
   let interiorMix = -1; // 上次室内比例，用于 setInterior 节流，避免每帧写参数自动化
   let ambientWind = null; // 持续风声节点组
   let tension = null; // 战斗紧张层节点组
+
+  /* ---------------- Q2：单发声枪声生命周期（活跃计数 / 并发裁剪 / 节点回收） ---------------- */
+  const shotVoices = new Set(); // 活跃单发声记录 { id, enemy, gain, endAt, voice, released, timer }
+  let shotVoiceSeq = 0;
+  let shotCreated = 0;
+
+  /** 释放一路单发声：断开全部临时节点并清计时器（幂等） */
+  function releaseShotVoice(rec) {
+    if (!rec || rec.released) return;
+    rec.released = true;
+    shotVoices.delete(rec);
+    if (rec.timer) { try { clearTimeout(rec.timer); } catch (e) { /* ignore */ } rec.timer = 0; }
+    const v = rec.voice;
+    if (!v) return;
+    for (const s of v.sources) { try { s.onended = null; } catch (e) { /* ignore */ } }
+    for (const n of v.nodes) { try { n.disconnect(); } catch (e) { /* 已断开 */ } }
+  }
+
+  /** 兜底清理：时间已过的活跃记录直接回收（即使 onended/计时器被后台节流延迟） */
+  function pruneShotVoices() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const rec of [...shotVoices]) {
+      if (now >= rec.endAt + 0.05) releaseShotVoice(rec);
+    }
+  }
+
+  /** 12ms 淡出并停止一路已登记枪声（偷声保护）：立即移出活跃集，节点延迟断开避免爆音 */
+  function fadeOutShotVoice(rec, ms = 12) {
+    if (!rec || rec.released) return;
+    rec.released = true;
+    rec.fading = true;
+    shotVoices.delete(rec);
+    if (rec.timer) { try { clearTimeout(rec.timer); } catch (e) { /* ignore */ } rec.timer = 0; }
+    const v = rec.voice;
+    if (!v || !ctx) return;
+    const now = ctx.currentTime;
+    const sec = Math.max(0.001, ms / 1000);
+    try {
+      if (v.out && v.out.gain) {
+        const g = v.out.gain;
+        const cur = Number.isFinite(g.value) ? g.value : 0;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(cur, now);
+        g.linearRampToValueAtTime(0, now + sec);
+      }
+      for (const src of v.sources || []) { try { src.stop(now + sec + 0.003); } catch (e) { /* 已停止 */ } }
+    } catch (e) { /* ignore */ }
+    try {
+      setTimeout(() => {
+        for (const src of v.sources || []) { try { src.onended = null; } catch (e) { /* ignore */ } }
+        for (const n of v.nodes || []) { try { n.disconnect(); } catch (e) { /* 已断开 */ } }
+      }, ms + 60);
+    } catch (e) {
+      for (const n of v.nodes || []) { try { n.disconnect(); } catch (e2) { /* ignore */ } }
+    }
+  }
+
+  /** 登记一路刚建好的单发声（枪声 / 切枪共用）：计数 + 收尾双保险（源 onended + 兜底计时） */
+  function registerShotVoice(voice, gain, meta = {}) {
+    shotCreated += 1;
+    const rec = {
+      id: (shotVoiceSeq += 1),
+      enemy: !!meta.enemy,
+      kind: meta.kind || 'shot',
+      key: meta.key || '',
+      gain: Number.isFinite(gain) ? gain : 0,
+      endAt: voice.endAt,
+      voice,
+      released: false,
+      fading: false,
+      timer: 0,
+    };
+    shotVoices.add(rec);
+    try {
+      if (voice.longestSource) voice.longestSource.onended = () => releaseShotVoice(rec);
+    } catch (e) { /* ignore */ }
+    try {
+      const ms = Math.max(80, (voice.endAt - ctx.currentTime) * 1000 + 140);
+      rec.timer = setTimeout(() => releaseShotVoice(rec), ms);
+    } catch (e) { rec.timer = 0; }
+    return rec;
+  }
+
+  /**
+   * 全局同时活跃的枪声上限（MAX_ACTIVE_SHOT_SAMPLES=8）：超出时对最旧一路 12ms 淡出后 stop。
+   * 只统计 kind==='shot'（切枪音不占额度）；正在淡出的已移出活跃集，不重复计数。
+   */
+  function enforceShotCap(limit = MAX_ACTIVE_SHOT_SAMPLES) {
+    const cap = Math.max(1, Math.floor(Number.isFinite(limit) ? limit : MAX_ACTIVE_SHOT_SAMPLES));
+    for (;;) {
+      const shots = [];
+      for (const rec of shotVoices) if (rec.kind === 'shot' && !rec.released) shots.push(rec);
+      if (shots.length < cap) return;
+      fadeOutShotVoice(shots[0], 12);
+    }
+  }
+
+  /* ---------------- Q2-real：真实采样选择与发声 ---------------- */
+  const shotVariantState = new Map(); // familyId -> { cursor, last }（随机起点 round-robin 状态）
+
+  /** 按家族抽一条已加载采样：round-robin + 不连续重复同一变体；该家族全未加载返回 null */
+  function pickLoadedSample(keys, familyId) {
+    const avail = [];
+    for (let i = 0; i < keys.length; i += 1) {
+      const buf = sampleBuf.get(keys[i]);
+      if (buf) avail.push({ key: keys[i], buf });
+    }
+    if (!avail.length) return null;
+    let st = shotVariantState.get(familyId);
+    if (!st) { st = createVariantState(); shotVariantState.set(familyId, st); }
+    const pick = pickSampleIndex(avail.length, st.cursor, st.last, Math.random);
+    st.cursor = pick.nextCursor;
+    st.last = pick.index;
+    return avail[pick.index];
+  }
+
+  /**
+   * 用真实采样发一声（枪声 / 切枪）：抽变体 → rate/gain 微抖动 → 走 createSampleVoice 空间链 → 登记。
+   * 采样未加载时返回 false，由调用方决定是否走合成兜底。
+   * @param {string[]} keys 候选采样 key 数组
+   * @param {string} familyId round-robin 状态键
+   * @param {object} spatial planShotSpatial 结果（或 {gain,pan,airCutoff,occCutoff,dryMul,wetMul}）
+   * @param {boolean} enemy 是否计入敌人并发上限
+   * @param {object} [opts] { kind, wetSend, rate, gain, jitterGain }
+   * @returns {boolean}
+   */
+  function spawnSampleVoice(keys, familyId, spatial, enemy, opts = {}) {
+    const picked = pickLoadedSample(keys, familyId);
+    if (!picked) return false;
+    const rate = Number.isFinite(opts.rate) ? opts.rate : sampleRateJitter(Math.random);
+    const gainBase = Number.isFinite(opts.gain) ? opts.gain : spatial.gain;
+    const gain = opts.jitterGain === false ? gainBase : gainBase * sampleGainJitter(Math.random);
+    let voice = null;
+    try {
+      voice = playBufferSample(picked.buf, {
+        spatial: true,
+        dest: master,
+        wetDest: reverbSend,
+        wetSend: Number.isFinite(opts.wetSend) ? opts.wetSend : 0,
+        gain,
+        pan: spatial.pan,
+        airCutoff: spatial.airCutoff,
+        occCutoff: spatial.occCutoff,
+        dryMul: spatial.dryMul,
+        wetMul: spatial.wetMul,
+        rate,
+        toneLowpassHz: opts.toneLowpassHz,
+      });
+    } catch (e) {
+      voice = null;
+    }
+    if (!voice) return false;
+    noteSamplePlay(picked.key, picked.buf, voice, gain);
+    registerShotVoice(voice, gain, { enemy, kind: opts.kind || 'shot', key: picked.key });
+    return true;
+  }
+
+  /**
+   * 创建并登记一路合成单发声（Q2-real 起仅作采样未就绪时的临时兜底 + 切枪兜底）。
+   * @param {object} spec resolveShotSpec 结果或画像对象
+   * @param {object} spatial planShotSpatial 结果
+   * @param {boolean} enemy 是否计入敌人并发上限
+   * @param {object} [opts] { kind: 'shot'|'swap' }
+   * @returns {boolean}
+   */
+  function spawnShotVoice(spec, spatial, enemy, opts = {}) {
+    const kind = opts.kind || 'shot';
+    if (kind === 'shot') enforceShotCap(MAX_ACTIVE_SHOT_SAMPLES);
+    let voice;
+    try {
+      voice = createShotVoice(ctx, spec, {
+        noiseBuffer,
+        dest: master,
+        wetDest: reverbSend,
+        gain: spatial.gain,
+        airCutoff: spatial.airCutoff,
+        occCutoff: spatial.occCutoff,
+        pan: spatial.pan,
+        dryMul: spatial.dryMul,
+        wetMul: spatial.wetMul,
+        wetSend: spec && spec.profile ? spec.profile.wet : (spec && spec.wet),
+        rng: Math.random, // 绝不使用 world.rng：那是玩法随机流
+      });
+    } catch (e) {
+      return false; // 节点创建失败静默返回，绝不影响游戏循环
+    }
+    registerShotVoice(voice, spatial.gain, { enemy, kind, key: '' });
+    return true;
+  }
 
   /**
    * 程序化生成一条脉冲响应（零外部音频文件）。
@@ -172,11 +410,12 @@ export function createAudio() {
 
   /**
    * 播放一段振荡器音调。
-   * @param {object} o 参数 { type, freq, freq2, dur, gain, delay, attack }
-   * @returns {void}
+   * @param {object} o 参数 { type, freq, freq2, dur, gain, delay, attack, dest? }
+   *   dest：可选目标总线（Q2 单发声枪声总线用），缺省直连 master，旧调用不受影响。
+   * @returns {AudioScheduledSourceNode|null}
    */
   function tone(o) {
-    if (!ready()) return;
+    if (!ready()) return null;
     const t0 = ctx.currentTime + (o.delay || 0);
     const dur = o.dur || 0.15;
     const osc = ctx.createOscillator();
@@ -190,9 +429,10 @@ export function createAudio() {
     g.gain.linearRampToValueAtTime(peak, t0 + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
-    g.connect(master);
+    g.connect(o.dest || master);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
+    return osc;
   }
 
   /**
@@ -228,11 +468,12 @@ export function createAudio() {
 
   /**
    * 播放一段滤波噪声。
-   * @param {object} o 参数 { dur, gain, type, freq, freq2, q, delay, send, pan }
-   * @returns {void}
+   * @param {object} o 参数 { dur, gain, type, freq, freq2, q, delay, send, pan, dest? }
+   *   dest：可选目标总线（Q2 单发声枪声总线用）；传入时不再走默认直连/混响支路。
+   * @returns {AudioBufferSourceNode|null}
    */
   function noise(o) {
-    if (!ready()) return;
+    if (!ready()) return null;
     const t0 = ctx.currentTime + (o.delay || 0);
     const dur = o.dur || 0.1;
     const src = ctx.createBufferSource();
@@ -250,25 +491,22 @@ export function createAudio() {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(filter);
     filter.connect(g);
-    connectSpatial(g, o.pan);
-    // 可选混响支路：远处枪声之类需要空间感的音源才挂上去
-    if (o.send && reverbSend) {
-      const s = ctx.createGain();
-      s.gain.value = o.send;
-      g.connect(s);
-      s.connect(reverbSend);
+    if (o.dest) {
+      g.connect(o.dest);
+    } else {
+      connectSpatial(g, o.pan);
+      // 可选混响支路：远处枪声之类需要空间感的音源才挂上去
+      if (o.send && reverbSend) {
+        const s = ctx.createGain();
+        s.gain.value = o.send;
+        g.connect(s);
+        s.connect(reverbSend);
+      }
     }
     src.start(t0);
     src.stop(t0 + dur + 0.02);
+    return src;
   }
-
-  const SHOT_PROFILE = {
-    rifle: { dur: 0.16, freq: 2400, freq2: 500, body: 120, gain: 0.5, mech: 0.11, tail: 0.19 },
-    smg: { dur: 0.11, freq: 2800, freq2: 700, body: 150, gain: 0.4, mech: 0.09, tail: 0.14 },
-    pistol: { dur: 0.13, freq: 3000, freq2: 800, body: 165, gain: 0.42, mech: 0.13, tail: 0.12 },
-    enemy_ar: { dur: 0.15, freq: 2000, freq2: 420, body: 105, gain: 0.4, mech: 0, tail: 0.2 },
-    enemy_mdr: { dur: 0.17, freq: 1800, freq2: 380, body: 95, gain: 0.42, mech: 0, tail: 0.22 },
-  };
 
   /* ---------------- 采样音效（CC0，Kenney） ----------------
    * 程序化合成已经覆盖了"功能上必须有"的声音，采样只补合成做不像的两处：
@@ -321,6 +559,65 @@ export function createAudio() {
    * @returns {boolean} 是否真的播放了采样
    */
   const sampleRetryAt = new Map();
+  const samplePlays = new Map(); // key -> 播放次数（探针/调试只读）
+  const sampleRecent = []; // 最近 64 次采样播放 { key, dur, rate, gain }
+
+  /** 记录一次真实采样播放（探针用它核对换弹/切枪每段恰响 1 次） */
+  function noteSamplePlay(key, buf, handle, gain) {
+    samplePlays.set(key, (samplePlays.get(key) || 0) + 1);
+    sampleRecent.push({
+      key,
+      dur: +((buf && buf.duration) || 0).toFixed(3),
+      rate: +((handle && handle.rate) || 1).toFixed(3),
+      gain: +(Number.isFinite(gain) ? gain : 1).toFixed(3),
+    });
+    if (sampleRecent.length > 64) sampleRecent.shift();
+  }
+
+  /**
+   * 播一条已解码采样并返回句柄（Q2-real 扩展点）。
+   * opts.spatial=true → 走 createSampleVoice 与合成枪声完全相同的空间链
+   * （距离空气吸收 / 隔墙遮挡 / 立体声 pan / 干声 master + 湿声 reverbSend），枪声专用；
+   * 否则直连 opts.out || master（UI / 换弹 / 跳跃等玩家自身无定位音）。
+   * @param {AudioBuffer} buf 已解码缓冲
+   * @param {object} [opts] { gain, rate, out, spatial, dest, wetDest, wetSend, pan, airCutoff, occCutoff, dryMul, wetMul, delay }
+   * @returns {object|null} 句柄 { src, out, wet, panner, nodes, sources, sourceEnds, endAt, longestSource, buffer, rate }
+   */
+  function playBufferSample(buf, opts = {}) {
+    if (!buf || !ctx || !master || muted) return null;
+    const rate = Math.max(0.5, Math.min(2, Number.isFinite(opts.rate) ? opts.rate : 1));
+    const gain = Math.max(0, Number.isFinite(opts.gain) ? opts.gain : 1);
+    if (opts.spatial) {
+      return createSampleVoice(ctx, buf, {
+        dest: opts.dest || master,
+        wetDest: opts.wetDest === undefined ? reverbSend : opts.wetDest,
+        wetSend: opts.wetSend,
+        gain,
+        pan: opts.pan,
+        airCutoff: opts.airCutoff,
+        occCutoff: opts.occCutoff,
+        dryMul: opts.dryMul,
+        wetMul: opts.wetMul,
+        rate,
+        delay: opts.delay,
+        toneLowpassHz: opts.toneLowpassHz,
+      });
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = Math.min(4, gain);
+    src.connect(g);
+    g.connect(opts.out || master);
+    src.start();
+    const endAt = ctx.currentTime + ((Number.isFinite(buf.duration) ? buf.duration : 0.2) / rate) + 0.02;
+    return {
+      src, out: g, wet: null, panner: null, nodes: [src, g], sources: [src],
+      sourceEnds: [endAt], endAt, longestSource: src, buffer: buf, rate,
+    };
+  }
+
   function playSample(key, opts = {}) {
     const buf = sampleBuf.get(key);
     if (!buf) {
@@ -333,14 +630,9 @@ export function createAudio() {
       }
     }
     if (!buf || !ctx || !master || muted) return false;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = Math.max(0.5, Math.min(2, opts.rate || 1));
-    const g = ctx.createGain();
-    g.gain.value = Math.max(0, Math.min(4, opts.gain == null ? 1 : opts.gain));
-    src.connect(g);
-    g.connect(master);
-    src.start();
+    const handle = playBufferSample(buf, opts);
+    if (!handle) return false;
+    noteSamplePlay(key, buf, handle, opts.gain == null ? 1 : opts.gain);
     return true;
   }
 
@@ -375,7 +667,14 @@ export function createAudio() {
 
     /** 采样加载状态（探针/调试只读） */
     sampleStatus() {
-      return { requested: sampleStat.requested, loaded: sampleStat.loaded, failed: sampleStat.failed, ready: [...sampleBuf.keys()] };
+      return {
+        requested: sampleStat.requested,
+        loaded: sampleStat.loaded,
+        failed: sampleStat.failed,
+        ready: [...sampleBuf.keys()],
+        plays: Object.fromEntries(samplePlays),
+        recent: sampleRecent.slice(),
+      };
     },
 
     /**
@@ -410,45 +709,120 @@ export function createAudio() {
     },
 
     /**
-     * 枪声。
+     * 枪声（Q2 单发声总线版 · Q2-real 真实采样主路径）。
+     *
+     * 主路径：按桶选真实录音采样（消音 → sup_1..3，其余 → 该桶 3~4 变体），随机起点 round-robin
+     * 不重复相邻变体，rate 0.95~1.05 / gain ±5% 抖动，经 createSampleVoice 走与合成完全相同的空间链
+     * （距离低通 → 遮挡低通 → 声像 → 干声 master + 湿声 reverbSend），**不创建振荡器**。
+     * 兜底：采样尚未解码完/加载失败时才回退旧的五层合成 createShotVoice。
+     * 并发：全局活跃枪声上限 8（超出对最旧一路 12ms 淡出）；敌人另受 12 路裁剪。
+     *
+     * 兼容：旧调用 shot(id, volScale) 不带 opts → 视作玩家居中干声（pan=0、不套距离/遮挡）。
+     *
      * @param {string} weaponId 武器 id
-     * @param {number} volScale 音量缩放（按距离衰减）
-     * @returns {void}
+     * @param {number} [volScale=1] 玩家路径音量缩放 0~1；敌人路径由距离模型决定
+     * @param {{isPlayer?:boolean, wclass?:string, distMeters?:number, pan?:number, occluded?:boolean, suppressed?:boolean}} [opts]
+     * @returns {boolean} 是否真的建了发声（>55m / 并发拒绝 / 未就绪 / 静音 → false）
      */
-    shot(weaponId, volScale = 1) {
-      const p = SHOT_PROFILE[weaponId] || SHOT_PROFILE.rifle;
-      const v = Math.max(0, Math.min(1, volScale));
-      // 第一层：枪口爆音主体（低通噪声，随距离衰减最明显）
-      noise({ dur: p.dur, freq: p.freq, freq2: p.freq2, gain: 0.5 * p.gain * v, type: 'lowpass' });
-      // 第二层：近场"啪"——极短高通瞬态。没有它，枪声在耳机里像远处拍手。
-      noise({ dur: 0.03, freq: 5600, gain: 0.2 * p.gain * v, type: 'highpass' });
-      noise({ dur: 0.05, freq: 5200, gain: 0.12 * p.gain * v, type: 'highpass', delay: 0.012 });
-      // 第三层：低频冲击（胸腔感）。敌人武器不给，避免远处每发都"捶胸"。
-      tone({ type: 'sine', freq: p.body, freq2: p.body * 0.45, dur: 0.13, gain: 0.4 * p.gain * v });
-      // 第四层：机件往复（仅玩家武器）——枪机后座再复位的一声闷金属，45~60ms 后到。
-      // 这是"手上这把枪在动"的唯一听觉证据，敌人枪声不需要（听不见对方枪机）。
-      if (p.mech > 0) {
-        noise({
-          dur: 0.045,
-          freq: 1500,
-          freq2: 900,
-          gain: p.mech * v,
-          type: 'bandpass',
-          q: 2.6,
-          delay: 0.05,
-        });
+    shot(weaponId, volScale = 1, opts = {}) {
+      if (!ready() || muted) return false;
+      const o = opts && typeof opts === 'object' ? opts : {};
+      const isPlayer = o.isPlayer !== false;
+      const spatial = planShotSpatial({
+        isPlayer,
+        volScale,
+        distMeters: o.distMeters,
+        pan: o.pan,
+        occluded: !!o.occluded,
+      });
+      if (!spatial) return false; // >55m：超出听觉有效半径，早退且不创建任何节点
+      pruneShotVoices();
+      if (!isPlayer) {
+        // 敌人并发上限 12 路：满了淘汰增益最低（最远）的一路；玩家不受限
+        const enemyVoices = [];
+        for (const rec of shotVoices) if (rec.enemy && rec.kind === 'shot') enemyVoices.push(rec);
+        const pick = trimEnemyVoices(enemyVoices.map((r) => r.gain), spatial.gain, MAX_ENEMY_SHOT_VOICES);
+        if (!pick.accept) return false;
+        if (pick.evictIndex >= 0 && enemyVoices[pick.evictIndex]) fadeOutShotVoice(enemyVoices[pick.evictIndex], 12);
       }
-      // 第五层：空间尾音（走混响支路）。室内/楼间连射时残响把单发粘成一片，密度感来自这里。
-      if (reverbSend) {
-        noise({
-          dur: 0.3,
-          freq: 700,
-          freq2: 220,
-          gain: p.tail * p.gain * 0.35 * v,
-          type: 'lowpass',
-          send: 0.45,
-        });
+      const spec = resolveShotSpec(weaponId, { wclass: o.wclass, suppressed: !!o.suppressed });
+      // Q2-real 主路径：真实录音采样（消音 → sup_1..3；其余按桶 → 该桶 3~4 个变体）
+      const fam = sampleFamilyFor(spec.key, spec.suppressed);
+      const keys = SAMPLE_FAMILY_KEYS[fam] || SAMPLE_FAMILY_KEYS.rifle;
+      enforceShotCap(MAX_ACTIVE_SHOT_SAMPLES);
+      // 消音：仍在 gun_sup_1..3 实录上发声，仅串一层后级低通 + 增益（无振荡器/无噪声叠层），
+      // 使总高频与 RMS 明显低于未消音同桶采样（素材本身偏亮，见 audio-samples.js 注释）
+      if (spawnSampleVoice(keys, fam, spatial, !isPlayer, {
+        kind: 'shot',
+        wetSend: spec.profile ? spec.profile.wet : 0,
+        gain: spatial.gain * (spec.suppressed ? SUPPRESSED_SAMPLE_GAIN : 1),
+        toneLowpassHz: spec.suppressed ? SUPPRESSED_SAMPLE_LP_HZ : undefined,
+      })) return true;
+      // 兜底：采样还没解码完 / 加载失败 → 旧的合成五层（preload 完成后正常路径不会走到这里）
+      return spawnShotVoice(spec, spatial, !isPlayer, { kind: 'shot' });
+    },
+
+    /**
+     * 切枪音（Q2-real）：由 bindAudioViewEvents 在 world.onViewEvent('swap') 时调用。
+     * 主路径播真实机械采样 mech_swap（gain≈0.45，rate 0.94~1.06 随机）；
+     * 采样未就绪时才回退旧的 SWAP_PROFILE 合成。与换弹（reloadStage 单通道）和枪声（shot）互不重叠。
+     * @returns {boolean}
+     */
+    swap() {
+      if (!ready() || muted) return false;
+      pruneShotVoices();
+      const spatial = { gain: 0.45, pan: 0, airCutoff: null, occCutoff: null, dryMul: 1, wetMul: 1 };
+      if (spawnSampleVoice(['mech_swap'], 'swap', spatial, false, {
+        kind: 'swap', wetSend: 0, rate: 0.94 + Math.random() * 0.12, jitterGain: false,
+      })) return true;
+      return spawnShotVoice(SWAP_PROFILE, spatial, false, { kind: 'swap' });
+    },
+
+    /**
+     * 玩家起跳 / 落地声（Q2-real 真实采样）。
+     * takeoff → jump_takeoff（gain≈0.5）；land → jump_land（gain 由落地竖直速度映射 0.55~0.85，缺省 0.7）。
+     * 采样未就绪时用极轻合成兜底，绝不静默。
+     * @param {'takeoff'|'land'} kind 种类
+     * @param {{gain?:number}} [opts]
+     * @returns {boolean}
+     */
+    jump(kind, opts = {}) {
+      if (!ready() || muted) return false;
+      const isLand = kind === 'land';
+      const key = isLand ? 'jump_land' : 'jump_takeoff';
+      const gain = Number.isFinite(opts.gain) ? opts.gain : (isLand ? 0.7 : 0.5);
+      const rate = isLand ? (0.96 + Math.random() * 0.08) : (0.97 + Math.random() * 0.06);
+      if (playSample(key, { gain, rate })) return true;
+      if (isLand) {
+        noise({ dur: 0.07, freq: 620, freq2: 170, gain: 0.16 * gain, type: 'lowpass' });
+        tone({ type: 'sine', freq: 95, freq2: 55, dur: 0.08, gain: 0.12 * gain });
+      } else {
+        noise({ dur: 0.06, freq: 900, freq2: 380, gain: 0.09, type: 'lowpass' });
       }
+      return true;
+    },
+
+    /** Q2 探针/调试只读：活跃单发声与源计数（活跃声不在收尾兜底之外累积） */
+    shotStats() {
+      pruneShotVoices();
+      let enemy = 0;
+      let sources = 0;
+      const now = ctx ? ctx.currentTime : 0;
+      for (const rec of shotVoices) {
+        if (rec.enemy) enemy += 1;
+        const v = rec.voice;
+        if (v && v.sourceEnds) for (const e of v.sourceEnds) if (e > now) sources += 1;
+      }
+      let shots = 0;
+      for (const rec of shotVoices) if (rec.kind === 'shot') shots += 1;
+      return {
+        state: ctx ? ctx.state : 'none',
+        activeVoices: shotVoices.size,
+        activeEnemy: enemy,
+        activeShots: shots,
+        activeSources: sources,
+        created: shotCreated,
+      };
     },
 
     /**
@@ -460,6 +834,8 @@ export function createAudio() {
     reloadStage(key, total = 2) {
       const span = Math.max(0.6, Math.min(4, Number(total) || 2));
       if (key === 'mag-out') {
+        // Q2-real：真实金属拔匣采样；未加载才回退旧合成
+        if (playSample('mech_mag_out', { gain: 0.6, rate: 0.96 + Math.random() * 0.08 })) return;
         // 弹匣释放钮：一声干脆的金属弹片 + 弹匣脱落的低频下坠
         noise({ dur: 0.04, freq: 2600, gain: 0.24, type: 'bandpass', q: 5 });
         tone({ type: 'triangle', freq: 180, freq2: 84, dur: 0.16, gain: 0.14, delay: 0.02 });
@@ -467,6 +843,8 @@ export function createAudio() {
         return;
       }
       if (key === 'mag-in') {
+        // Q2-real：真实金属插匣卡入采样；未加载才回退旧合成
+        if (playSample('mech_mag_in', { gain: 0.65, rate: 0.96 + Math.random() * 0.08 })) return;
         // 弹匣插入：闷实一记 + 卡榫锁死的高频"嗒"
         noise({ dur: 0.07, freq: 780, freq2: 340, gain: 0.2, type: 'lowpass' });
         tone({ type: 'square', freq: 150, freq2: 96, dur: 0.07, gain: 0.1 });
@@ -474,6 +852,8 @@ export function createAudio() {
         return;
       }
       if (key === 'charge') {
+        // Q2-real：真实拉栓上膛采样；未加载才回退旧合成
+        if (playSample('mech_bolt', { gain: 0.7, rate: 0.96 + Math.random() * 0.08 })) return;
         // 拉机柄：滑轨摩擦（噪声扫频）→ 到位撞击。滑轨时长跟换弹总长成比例，
         // 长枪（3.4s）听起来就是更沉的一把，短枪（1.7s）干脆利落。
         const slide = Math.min(0.22, span * 0.07);
@@ -999,4 +1379,28 @@ export function createAudio() {
       tone({ type: 'triangle', freq: base * 1.5, dur: 0.11, gain: 0.09, delay: 0.07 });
     },
   };
+}
+
+/**
+ * Q2：每局初始化时给 world.onViewEvent 挂接一次（幂等，链式保留旧回调）。
+ *
+ * 只订阅 'swap'（切枪音，走 world.audio.swap()）：
+ *  - 'mag_out' / 'mag_in' / 'bolt'：换弹音已由 combat.updateWeapon → audio.reloadStage/reloadDone 单通道发声，这里绝不补音（不双响）；
+ *  - 'shot'：枪声唯一入口是 combat → world.audio.shot(...)，这里绝不订阅（不双响）。
+ * 测试/调试若在挂接前已给 world.onViewEvent 赋了 mock，本函数会先调用 prev 再放切枪音，mock 照常收到每次调用。
+ * @param {object} world 战局对象
+ * @returns {boolean} 本次是否新挂接（重复调用返回 false，不叠加回调）
+ */
+export function bindAudioViewEvents(world) {
+  if (!world || typeof world !== 'object') return false;
+  if (world.__audioHookBound) return false; // 同一 world 重复挂接：幂等，不叠回调
+  world.__audioHookBound = true;
+  const prev = world.onViewEvent;
+  world.onViewEvent = (type, payload) => {
+    if (typeof prev === 'function') prev(type, payload);
+    if (type === 'swap' && world.audio && typeof world.audio.swap === 'function') {
+      world.audio.swap(payload);
+    }
+  };
+  return true;
 }

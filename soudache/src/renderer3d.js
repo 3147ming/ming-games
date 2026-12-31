@@ -27,6 +27,9 @@ import { composeEnemyPose, craneArmAngle, craneSlamTwistAt } from './enemy-motio
 import { THROWABLE_TYPES } from './throwable.js';
 import { loadGLB, glbLambert } from './assets.js';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
+import {
+  JUMP_EYE_FAST_MUL, JUMP_FOV_DECAY_TAU, JUMP_FOV_MAX, fovImpulseFor,
+} from './jump-feel.js';
 
 /**
  * 敌人 / 队友的 GLB 角色（Kenney Mini Characters）。
@@ -1237,10 +1240,17 @@ export class Renderer3D {
     const stanceEye = player.prone
       ? VIEW3D.eyeProne
       : (player.crouching ? VIEW3D.eyeCrouch : VIEW3D.eyeStand);
+    // Q2-real：reducedMotion 时落地下沉减半；起跳/滞空阶段眼高跟随加快（×JUMP_EYE_FAST_MUL），
+    // 减少 eyeLerp 滞后造成的「人跳了镜头没跳」；落地后回到常规插值。
+    const landDip = (player.landDip || 0) * (this._reducedMotion ? 0.5 : 1);
     const targetEye = player.vehicle
       ? u(VEHICLE.eyeHeight + (player.elevation || 0))
-      : u(stanceEye + (player.elevation || 0) + (player.jumpZ || 0) - (player.landDip || 0));
-    const eyek = 1 - Math.exp(-VIEW3D.eyeLerp * dt);
+      : u(stanceEye + (player.elevation || 0) + (player.jumpZ || 0) - landDip);
+    // 落地弹簧回弹期间同样保持加快的眼高跟随：否则从 0.8m 顶点回落时眼高还悬在空中，
+    // 慢速 eyeLerp 会把落地 landDip 的下沉整个吃掉（探针实测普通跳 dip 只剩 0.035m 单位）。
+    const airFollow = player.airborne || (player.jumpZ || 0) > 0.01 || Math.abs(player.landDip || 0) > 0.002;
+    const eyeRate = VIEW3D.eyeLerp * (airFollow ? JUMP_EYE_FAST_MUL : 1);
+    const eyek = 1 - Math.exp(-eyeRate * dt);
     this.eyeHeight += (targetEye - this.eyeHeight) * eyek;
 
     // 朝向：用 quaternion（yaw 绕 Y × pitch 绕局部 X）而非 Euler 分轴，
@@ -1287,8 +1297,20 @@ export class Renderer3D {
     const targetFov = (player.currentWeapon && !player.vehicle)
       ? driveFov + (VIEW3D.fovAds - driveFov) * adsBlend
       : driveFov;
+    // Q2-real：起跳瞬间 FOV 冲量（+3°，τ=0.09s 指数衰减，约 0.25s 剩 6%）；
+    // ADS 开镜时冲量减半；reducedMotion 完全关闭。与车速/ADS FOV 叠加后做上限保护。
+    if (this._fovImp == null) { this._fovImp = 0; this._wasAirborne = false; }
+    const wasAir = !!this._wasAirborne;
+    this._wasAirborne = !!player.airborne;
+    if (player.airborne && !wasAir && !player.vault) {
+      this._fovImp = Math.max(this._fovImp, fovImpulseFor(adsBlend, this._reducedMotion));
+    }
+    if (this._reducedMotion) this._fovImp = 0;
+    else if (this._fovImp > 0.001) this._fovImp *= Math.exp(-dt / JUMP_FOV_DECAY_TAU);
+    else this._fovImp = 0;
+    const fovTarget = Math.max(10, Math.min(JUMP_FOV_MAX, targetFov + this._fovImp));
     const fovk = 1 - Math.exp(-VIEW3D.fovLerp * dt);
-    this.fov += (targetFov - this.fov) * fovk;
+    this.fov += (fovTarget - this.fov) * fovk;
     if (Math.abs(cam.fov - this.fov) > 0.01) {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();
