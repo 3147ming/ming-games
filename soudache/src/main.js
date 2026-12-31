@@ -56,7 +56,7 @@ import { createUI, hudLayout } from './ui.js';
 import { preloadHudIcons } from './icon-bitmap.js';
 import { createPerfMonitor } from './perf.js';
 import { createPreview, PREVIEW3D, fitDistance } from './preview3d.js';
-import { VM_GLB, buildOperatorShowcase } from './models.js';
+import { VM_GLB, buildOperatorShowcase, preloadCraneParts } from './models.js';
 import { installPerfHud } from './perf-hud.js';
 import * as Storage from './storage.js';
 import { autoEquip, applyPreset, QUICK_PRESETS, planRestockLoadout, ownedCounts } from './quickloadout.js';
@@ -93,6 +93,8 @@ const touchMode = device.isTouch;
 // 粒子上限（P1-8）：逻辑裁剪与渲染缓冲都读 config 的同一项，两边不会再对不齐。
 const PARTICLE_CAP = Math.max(1, VIEW3D.fx.maxParticles | 0);
 const sceneHandle = isWebGLAvailable() ? createScene3D(canvas, device) : null;
+// Q1-mech：吊臂 Sculta 零件在启动时就开始预热（幂等；大厅停留期间即可加载完，deploy 里还会 await 一次兜底）
+preloadCraneParts();
 const renderer = sceneHandle ? new Renderer3D(sceneHandle, canvas, device) : new NoopRenderer3D();
 // V-05：性能采样器（只读观测，不改画质）。手机走 mobile 预算，桌面走 desktop。
 const perfMonitor = createPerfMonitor({ budget: device.quality === 'low' || device.isTouch ? 'mobile' : 'desktop' });
@@ -679,7 +681,7 @@ function refreshLoadout() {
   ui.renderLoadout(save);
 }
 
-function deploy() {
+async function deploy() {
   // 手机端：在用户手势内请求全屏 + 锁横屏（iOS 不支持锁定时会静默降级为旋转提示）
   enterMobileFullscreen();
   const problems = ui.validateLoadout(save);
@@ -722,6 +724,8 @@ function deploy() {
   consumeById(save.stash, 'surgery', lo.surgeries || 0);
   consumeById(save.stash, 'armorKit', lo.armorKits || 0);
   Storage.saveGame(save);
+  // Q1-mech：进 yard 生成 Boss 前确保 Sculta 零件已预热（幂等复用启动时的 Promise；失败静默回退程序化分支，不阻断部署）
+  await preloadCraneParts();
   // tutorial: true 只有真实部署入口才传；控制台 SOUDACHE.startRaid(1) 调试口不弹教学卡。
   startRaid(ui.getSeed(), {
     insured, mapId: ui.getMap(), riskId: save.risk, modeId: save.mode, tutorial: true,

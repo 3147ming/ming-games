@@ -3765,11 +3765,44 @@ export const CRANE_MODEL = {
   drawBudget: 10, // 整模型 draw 上限（mesh 数）
   cabin: { w: 0.36, h: 0.26, d: 0.32, antennaH: 0.12, antennaR: 0.012 },
   lamp: { w: 0.30, h: 0.055, protrude: 0.015, y: 0.02 },
-  hydraulic: { tubeR: 0.032, rodR: 0.016, tubeFrac: 0.55, rodFrac: 0.50, hingeR: 0.040 },
+  hydraulic: {
+    // Q1-mech：加粗 + 只跨主臂段（a=肩根下内侧，b=d1 62% 处下内侧，约 0.42m），不再跨肘成 0.91m 黑细针
+    tubeR: 0.036, rodR: 0.022, tubeFrac: 0.62, rodFrac: 0.50, hingeR: 0.042,
+    root: { side: 0.06, drop: 0.13, back: 0.02 }, // a = p0 + (side*side, -drop, -back)
+    tip: { at: 0.62, drop: 0.10, back: 0.04 }, // b = p1*at + (0, -drop, -back)
+    ear: [0.06, 0.05], // 两端连接耳板截面（宽×厚），沿铰点→主臂轴线焊 0.07m
+    lenRange: [0.38, 0.58], // a→b 两端距离硬门（米）
+  },
   axle: { shoulderR: 0.085, elbowR: 0.065, hipR: 0.085, extraLen: 0.04, capR: 0.052 },
   claw: { cableR: 0.022, cableLen: 0.42, seat: [0.13, 0.15, 0.11],
     upperLen: 0.12, upperDeg: 36, lowerLen: 0.085, lowerAngleDeg: 95, tube: 0.032,
     startR: 0.075, tipSpan: 0.30 },
+  // Q1-mech：Sculta 离线硬表面零件（assets-src/sculta/*.sculta 源，运行时只读 models/sculta/*.glb）。
+  // 三份 GLB 任一加载失败 → buildCraneBossModel 回退原程序化方块分支（craneModelSource='fallback'）。
+  sculta: {
+    files: ['models/sculta/arm_shell.glb', 'models/sculta/joint_housing.glb', 'models/sculta/grapple_claw.glb'],
+    mainLen: 0.68, // 主臂壳长度（p0→p1 = 0.72，前收 0.04 避免与肘部/前臂穿插）
+    foreStart: 0.06, // 前臂壳起点沿 d2 前移（从肘轴后侧起），长度 = 0.55 - foreStart
+    mainXZ: 1.08, // 主臂壳截面缩放（GLB 原生 0.212×0.232 → 约 0.229×0.251）
+    foreXZ: 0.88, // 前臂壳截面缩放
+    // 套箍着色分界（GLB 原生局部 y，米）：y≤0.033 是根部套箍环、y≥0.687 是前端套箍环，其间为箱梁身。
+    // 梁身是单段 loft 长面（中间无顶点环），逐顶点按 t 分段只会得到渐变；按「套箍环几何 vs 梁身」分色才边界分明。
+    shellCollar: { lo: 0.033, hi: 0.687 },
+    mainCollarHi: 0.44, // 主臂前端深铁套箍起点（几何前端台阶段 0.45→0.728 整段深铁；阈值须略低于 0.45 因 GLB float32 的 0.45 存成 0.44999999）；前臂不读它（根箍并入梁身、只留 0.687 以远橙环）
+    jointHalf: 0.0425, // joint_housing 法兰厚（局部 y∈[-0.0425, 0] 为法兰，+Y 为螺栓毂端）
+    jointHubH: 0.05, // 毂端面距关节座中心（局部 y=+0.05：法兰面 y=0 → 毂+螺栓凸出 0.05）
+    jointPad: 0.004, // 法兰背面压进臂壳外侧面的量（贴合不悬空）
+    jointHubY: 0.049, // 螺栓顶着色分界（GLB 实测：y=0.04 是方法兰正面大盘面须涂深铁，y=0.05 才是 8 颗六角螺栓顶涂浅钢灰；旧 0.038 把整块法兰盘面误涂浅色像木片）
+    pinR: 0.032, // 肘销轴半径（穿两侧关节座中心孔）
+    pinRecess: 0.03, // 销轴端面相对毂外端面内缩
+    shoulderSlide: 0.05, // 肩部关节座沿主臂轴内移量
+    clawScale: 1.25, // 抓爪缩放（原生 0.157m 钩总长 → 0.196m）
+    clawMountR: 0.135, // 抓爪安装半径（StartR 0.075*1.8；0.075*0.85 会让三钩在轴心互穿，见 docs）
+    clawEmbed: 0.03, // 耳座向爪盘内嵌 0.03m
+    clawPlate: { r: 0.162, h: 0.034 }, // 爪盘（圆盘）半径/厚：覆盖 3 个耳座安装点（>0.155）且收敛不外露成大浅盘、深铁色贴钩座底
+  },
+  // Q1-mech 硬门（单测 + 探针共用）
+  gate: { meshCount: 8, armMinVerts: 4500, trisMax: 22000, clawMinGap: 0.035 },
   legs: { thighW: 0.24, shinW: 0.22, knee: [0.20, 0.13, 0.06], boot: [0.28, 0.14, 0.32] },
 };
 

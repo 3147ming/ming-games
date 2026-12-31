@@ -1684,8 +1684,59 @@ export function buildEnemyModel(typeId, opts = {}) {
   return group;
 }
 
+/* ---------- Q1-mech：Sculta 离线硬表面零件（arm_shell / joint_housing / grapple_claw） ----------
+ * 三份 GLB 由 Sculta 离线生成（assets-src/sculta/*.sculta 为参数化源，运行时绝不加载）。这里只取
+ * GLB 几何、不用其材质：顶点色分区写入后并入吊臂既有 bodyMat/pistonMat，合批后每臂仍是 1 mesh。
+ * 构建保持同步：进图前 await preloadCraneParts() 预热（deploy 与探针都走它）→ 命中 GLB 分支；
+ * 任一文件缺失/弱网失败（loadGLB 返回 null）→ cranePartGeo=null → buildCraneBossModel 走程序化回退。
+ */
+let cranePartGeo = null;
+let cranePartPromise = null;
+
+/** 取 gltf 场景里第一个 mesh 的几何（三个零件都是单 mesh 单 primitive，Y-up 已烘进顶点，无需 applyMatrix4） */
+function craneFirstGeometry(gltf) {
+  let geo = null;
+  if (gltf && gltf.scene && typeof gltf.scene.traverse === 'function') {
+    gltf.scene.traverse((o) => {
+      if (!geo && o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) geo = o.geometry;
+    });
+  }
+  return geo;
+}
+
 /**
- * Q1 B2：吊臂机械 Boss 模型（全硬边几何，按「关节组 × 材质」合并，整模型 9 mesh ≤ drawBudget 10）。
+ * 并行预热 3 个 Sculta 零件并缓存原始几何模板（幂等：重复调用复用同一 Promise）。
+ * 存入模板后由 buildCraneBossModel 每次 clone 再变形/写色，绝不污染模板。
+ * @returns {Promise<boolean>} 三份几何齐全为 true；任一失败为 false（调用方回落程序化分支）
+ */
+export function preloadCraneParts() {
+  if (cranePartPromise) return cranePartPromise;
+  cranePartPromise = (async () => {
+    try {
+      const gltfs = await Promise.all(CRANE_MODEL.sculta.files.map((rel) => loadGLB(rel)));
+      const geos = gltfs.map(craneFirstGeometry);
+      if (geos.length === 3 && geos.every(Boolean)) {
+        cranePartGeo = { shell: geos[0].clone(), joint: geos[1].clone(), claw: geos[2].clone() };
+        return true;
+      }
+    } catch (e) {
+      // loadGLB 永不 reject；这里只兜非预期异常 —— 失败即回退程序化分支，不影响可玩性
+    }
+    cranePartGeo = null;
+    return false;
+  })();
+  return cranePartPromise;
+}
+
+/** Sculta 零件模板是否已就绪（单测 / 诊断用；探针以 assetStatus 与模型 userData 双重证明） */
+export function cranePartsReady() {
+  return !!cranePartGeo;
+}
+
+/**
+ * Q1 B2：吊臂机械 Boss 模型（全硬边几何，按「关节组 × 材质」合并，整模型 8 mesh ≤ drawBudget 10）。
+ * Q1-mech：双臂换用 Sculta 硬表面零件（arm_shell 箱型臂壳 / joint_housing 螺栓法兰关节座 /
+ *          grapple_claw 内勾爪），缺失时回退原程序化折臂（userData.craneModelSource 记录来源）。
  *
  * 表驱动入口：config.BOSSES.yard.modelKind = 'crane' → renderer 选择本工厂（不写 map.id / boss.id 硬编码）。
  * 造型：总高 2.25m / 肩宽 1.25m；粗液压腿柱 ×2 + 宽肩装甲块 + 前倾胸甲斜板 + 背部配重箱与卷扬机圆鼓
@@ -1869,7 +1920,120 @@ export function buildCraneBossModel() {
   lampMesh.userData.headLamp = true;
   head.add(lampMesh);
 
-  /* ---------- 肩后双吊臂：深铁折臂 + 橙色外装甲 + 液压缸 + 关节轴 + 钢缆 + 内勾三爪（每臂 1 mesh） ---------- */
+  /* ---------- 肩后双吊臂：Q1-mech 换装 Sculta 硬表面零件（箱型臂壳/螺栓法兰关节座/内勾爪）+ 液压缸 + 钢缆（每臂 1 mesh） ---------- */
+  const SC = C.sculta;
+  const glbParts = cranePartGeo; // { shell, joint, claw } | null
+  const craneModelSource = glbParts ? 'sculta' : 'fallback';
+  const U4 = new THREE.Matrix4().makeScale(u(1), u(1), u(1));
+  const colOrange = new THREE.Color(C.orange);
+  const colDark = new THREE.Color(C.dark);
+  const colGrille = new THREE.Color(C.grille);
+  const keep = (geo) => ({ geo, mat: bodyMat }); // 分区顶点色已写好，不再 tint 覆盖
+  /** 按顶点写色（回调返回 THREE.Color），不动位置 */
+  const paint = (geo, fn) => {
+    const pos = geo.attributes.position;
+    const arr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i += 1) {
+      const c = fn(pos.getX(i), pos.getY(i), pos.getZ(i));
+      arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  };
+  // GLB 只有 POSITION/NORMAL（无 uv）：补零 uv，与程序化 box/cyl/tube 的属性集合对齐，合并后 uv 不丢
+  const withUv = (g) => {
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    return g;
+  };
+  /** Sculta arm_shell 实例：套箍环/梁身按几何分色 → 归零 min.y → 缩放到长度/截面 → 旋到 dir → 平移到 start（米）→ 整体 ×u
+   *  collar 缺省用 SC.shellCollar（根部+前端两段端箍都算套箍）；传 {lo:-1,hi} 可只认前端套箍（根部并入梁身色） */
+  const shellGeo = (tmpl, dirV, start, len, xz, bodyCol, collarCol, collar = SC.shellCollar) => {
+    // 臂壳是 union+smooth 后焊死的单壳体：套箍环与梁身共用环线顶点（长侧面从 y=0.032 直连到 0.45/0.688，中间无环可插值），
+    // 逐顶点涂色只会得到整片渐变。先转成非索引逐面分色：三段顶点全落在端箍环带内 → 套箍色；其余（梁身面/跨界面）→ 梁身色。
+    const g = tmpl.index ? tmpl.toNonIndexed() : tmpl.clone();
+    g.computeBoundingBox();
+    const bb = g.boundingBox;
+    const minY = bb.min.y;
+    const L0 = Math.max(1e-6, bb.max.y - bb.min.y);
+    const CL = collar;
+    const pos = g.attributes.position;
+    const colArr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i += 3) {
+      let allLo = true; let allHi = true;
+      for (let k = 0; k < 3; k += 1) {
+        const y = pos.getY(i + k);
+        if (y > CL.lo) allLo = false;
+        if (y < CL.hi) allHi = false;
+      }
+      const c = allLo || allHi ? collarCol : bodyCol;
+      for (let k = 0; k < 3; k += 1) {
+        colArr[(i + k) * 3] = c.r; colArr[(i + k) * 3 + 1] = c.g; colArr[(i + k) * 3 + 2] = c.b;
+      }
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    // 组合矩阵：先平移到 min.y=0 → 缩放(sy, xz) → 旋转到 dir → 平移到 start（米）→ ×u
+    const M = new THREE.Matrix4().makeTranslation(0, -minY, 0);
+    M.premultiply(new THREE.Matrix4().makeScale(xz, len / L0, xz));
+    M.premultiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirV)));
+    M.premultiply(new THREE.Matrix4().makeTranslation(start[0], start[1], start[2]));
+    M.premultiply(U4);
+    g.applyMatrix4(M);
+    return withUv(g);
+  };
+  /** Sculta joint_housing 实例：局部 +Y（螺栓毂端）指向 dirV；法兰/毂侧深铁，毂顶+螺栓浅铁灰 */
+  const jointGeo = (tmpl, dirV, center) => {
+    const g = tmpl.clone();
+    paint(g, (x, y) => (y > SC.jointHubY ? colGrille : colDark));
+    const M = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirV));
+    M.premultiply(new THREE.Matrix4().makeTranslation(center[0], center[1], center[2]));
+    M.premultiply(U4);
+    g.applyMatrix4(M);
+    return withUv(g);
+  };
+  /** Sculta grapple_claw 实例：基向量矩阵——局部 +X（内勾方向）指向圆心 (-cs,0,-sn)，+Y 朝上，Z=cross(X,Y) */
+  const clawGeo = (tmpl, mount, phi, s, color) => {
+    const cs = Math.cos(phi); const sn = Math.sin(phi);
+    const xA = new THREE.Vector3(-cs, 0, -sn);
+    const yA = new THREE.Vector3(0, 1, 0);
+    const zA = new THREE.Vector3().crossVectors(xA, yA);
+    const g = tmpl.clone();
+    tint(g, color);
+    const M = new THREE.Matrix4().makeBasis(xA, yA, zA).multiply(new THREE.Matrix4().makeScale(s, s, s));
+    M.premultiply(new THREE.Matrix4().makeTranslation(mount[0], mount[1], mount[2]));
+    M.premultiply(U4);
+    g.applyMatrix4(M);
+    return withUv(g);
+  };
+  /** 两个几何的顶点-顶点最小距离（场景单位；三爪不互穿自检） */
+  const minVtxDist = (ga, gb) => {
+    const pa = ga.attributes.position; const pb = gb.attributes.position;
+    let m2 = Infinity;
+    for (let i = 0; i < pa.count; i += 1) {
+      const ax = pa.getX(i); const ay = pa.getY(i); const az = pa.getZ(i);
+      for (let j = 0; j < pb.count; j += 1) {
+        const dx = ax - pb.getX(j); const dy = ay - pb.getY(j); const dz = az - pb.getZ(j);
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < m2) m2 = d2;
+      }
+    }
+    return Math.sqrt(m2);
+  };
+  /** 实测一段臂壳几何在 pinAxis 方向上的半宽（米，只取沿 dirV fromAlong..toAlong 段的顶点）→ 法兰背面贴臂微调依据 */
+  const shellHalfAlong = (geo, startPt, dirV, pinV, fromAlong, toAlong) => {
+    const pos = geo.attributes.position;
+    const sx = u(startPt[0]); const sy = u(startPt[1]); const sz = u(startPt[2]);
+    const f0 = fromAlong * u(1); const f1 = toAlong * u(1);
+    let m = 0;
+    for (let i = 0; i < pos.count; i += 1) {
+      const vx = pos.getX(i) - sx; const vy = pos.getY(i) - sy; const vz = pos.getZ(i) - sz;
+      const along = vx * dirV.x + vy * dirV.y + vz * dirV.z;
+      if (along < f0 - 1e-6 || along > f1 + 1e-6) continue;
+      const p = Math.abs(vx * pinV.x + vy * pinV.y + vz * pinV.z);
+      if (p > m) m = p;
+    }
+    return m / u(1);
+  };
+
   const makeArm = (side) => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'crane-arm-l' : 'crane-arm-r';
@@ -1880,54 +2044,123 @@ export function buildCraneBossModel() {
     const p0 = [0, 0, 0];
     const p1 = [d1.x * 0.72, d1.y * 0.72, d1.z * 0.72];
     const p2 = [p1[0] + d2.x * 0.55, p1[1] + d2.y * 0.55, p1[2] + d2.z * 0.55];
-    const off = (p, dx) => [p[0] + side * dx, p[1], p[2]];
-    const topPlate = (w, h, a, b, dy) => { const g = beam(w, h, a, b); g.translate(0, u(dy), 0); return g; };
-    const parts = [
-      P(beam(0.24, 0.24, p0, p1), darkMat), // 主斜臂深铁骨架
-      P(beam(0.07, 0.22, off(p0, 0.13), off(p1, 0.13)), orangeMat), // 主臂外侧橙色装甲板
-      P(topPlate(0.26, 0.075, p0, p1, 0.118), orangeMat), // Q1-polish：主臂顶面橙色装甲带
-      P(beam(0.20, 0.20, p1, p2), darkMat), // 前臂深铁
-      P(beam(0.06, 0.18, off(p1, 0.11), off(p2, 0.11)), orangeMat), // 前臂外侧橙色装甲板
-      P(topPlate(0.22, 0.065, p1, p2, 0.098), orangeMat), // Q1-polish：前臂顶面橙色装甲带
-      // 肘关节轴 + 银色轴帽
-      P(cyl(C.axle.elbowR, C.axle.elbowR, 0.20, p1[0], p1[1], p1[2], 0, 0, Math.PI / 2, 8), ironMat),
-      P(cyl(0.048, 0.048, 0.02, p1[0] - 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
-      P(cyl(0.048, 0.048, 0.02, p1[0] + 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
-    ];
-    // 液压缸：肩轴附近 → 前臂段中部（黑外筒 + 银活塞杆 + 两端铰接圆头）
-    const H = C.hydraulic;
-    const a = [p0[0] + side * 0.09, p0[1] - 0.09, p0[2] + 0.04];
-    const b = [p1[0] * 0.45 + p2[0] * 0.55 + side * 0.05,
-      p1[1] * 0.45 + p2[1] * 0.55 - 0.05, p1[2] * 0.45 + p2[2] * 0.55 + 0.04];
-    const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    parts.push(P(tube(H.tubeR, a, at(H.tubeFrac)), cylMat));
-    parts.push(P(tube(H.rodR, at(H.tubeFrac - 0.10), b), C.pistonRod)); // 液压活塞银杆 #A9B2B8（pistonMat）
-    parts.push(P(ball(H.hingeR, a[0], a[1], a[2]), ironMat));
-    parts.push(P(ball(H.hingeR, b[0], b[1], b[2]), ironMat));
-    // 钢缆 + 吊钩座 + 卸扣环 + 三只内勾爪
     const K = C.claw;
+    const H = C.hydraulic;
+    const parts = [];
+    let clawGap = null;
+    if (glbParts) {
+      // 1) 两段箱型臂壳：主臂（橙梁身 + 根部箍环与前端台阶段 0.45→0.728 深铁套箍，长 mainLen 前收避开肘部）；
+      //    前臂（深铁梁身 + 仅前端 0.687 以远橙套箍，根部箍环并入深铁梁身）。
+      //    橙占比调色板：正面橙色像素占比门上限 28%；整段前端台阶段都涂橙/前臂根箍也涂橙会把占比顶过上限
+      //    （实测 27.45%→收窄后见探针日志），故主臂前箍从几何台阶 0.45 起整段深铁、前臂只留最前端橙环压回余量。
+      const mainShell = shellGeo(glbParts.shell, d1, p0, SC.mainLen, SC.mainXZ, colOrange, colDark, { lo: SC.shellCollar.lo, hi: SC.mainCollarHi });
+      const foreStart = [p1[0] + d2.x * SC.foreStart, p1[1] + d2.y * SC.foreStart, p1[2] + d2.z * SC.foreStart];
+      const foreShell = shellGeo(glbParts.shell, d2, foreStart, 0.55 - SC.foreStart, SC.foreXZ, colDark, colOrange, { lo: -1, hi: SC.shellCollar.hi });
+      parts.push(keep(mainShell), keep(foreShell));
+      // 2) 关节座：肘部两侧成对法兰（±pinAxis）+ 肩部外侧 1 个；法兰背面按实测臂壳半宽贴合（不悬空也不深埋）
+      const pinRaw = new THREE.Vector3().crossVectors(d1, d2).normalize();
+      const pinAxis = pinRaw.dot(new THREE.Vector3(side, 0.25, 0.3)) >= 0 ? pinRaw : pinRaw.clone().negate();
+      const elbowHalf = Math.max(
+        shellHalfAlong(mainShell, p0, d1, pinAxis, SC.mainLen - 0.20, SC.mainLen + 0.001),
+        shellHalfAlong(foreShell, foreStart, d2, pinAxis, 0, 0.20),
+      );
+      const elbowDist = elbowHalf + SC.jointHalf - SC.jointPad;
+      const elP = [p1[0] + pinAxis.x * elbowDist, p1[1] + pinAxis.y * elbowDist, p1[2] + pinAxis.z * elbowDist];
+      const elN = [p1[0] - pinAxis.x * elbowDist, p1[1] - pinAxis.y * elbowDist, p1[2] - pinAxis.z * elbowDist];
+      parts.push(keep(jointGeo(glbParts.joint, pinAxis, elP))); // +pinAxis 侧（外）
+      parts.push(keep(jointGeo(glbParts.joint, pinAxis.clone().negate(), elN))); // -pinAxis 侧（内）
+      // 肘销轴：沿 pinAxis 贯穿两侧中心孔（端面从毂外端面内缩 pinRecess）
+      const pinHalf = elbowDist + SC.jointHubH - SC.pinRecess;      parts.push(P(tube(SC.pinR, [p1[0] - pinAxis.x * pinHalf, p1[1] - pinAxis.y * pinHalf, p1[2] - pinAxis.z * pinHalf],
+        [p1[0] + pinAxis.x * pinHalf, p1[1] + pinAxis.y * pinHalf, p1[2] + pinAxis.z * pinHalf], 8), grilleMat));
+      const shHalf = shellHalfAlong(mainShell, p0, d1, pinAxis, 0, 0.20);
+      const shDist = shHalf + SC.jointHalf - SC.jointPad;
+      const shBase = [d1.x * SC.shoulderSlide, d1.y * SC.shoulderSlide, d1.z * SC.shoulderSlide];
+      parts.push(keep(jointGeo(glbParts.joint, pinAxis, [shBase[0] + pinAxis.x * shDist, shBase[1] + pinAxis.y * shDist, shBase[2] + pinAxis.z * shDist])));
+    } else {
+      // 回退程序化折臂（与 Q1-polish 相同的方块骨架 + 橙甲贴片 + X 向肘轴）
+      const off = (p, dx) => [p[0] + side * dx, p[1], p[2]];
+      const topPlate = (w, h, a, b, dy) => { const g = beam(w, h, a, b); g.translate(0, u(dy), 0); return g; };
+      parts.push(
+        P(beam(0.24, 0.24, p0, p1), darkMat), // 主斜臂深铁骨架
+        P(beam(0.07, 0.22, off(p0, 0.13), off(p1, 0.13)), orangeMat), // 主臂外侧橙色装甲板
+        P(topPlate(0.26, 0.075, p0, p1, 0.118), orangeMat), // 主臂顶面橙色装甲带
+        P(beam(0.20, 0.20, p1, p2), darkMat), // 前臂深铁
+        P(beam(0.06, 0.18, off(p1, 0.11), off(p2, 0.11)), orangeMat), // 前臂外侧橙色装甲板
+        P(topPlate(0.22, 0.065, p1, p2, 0.098), orangeMat), // 前臂顶面橙色装甲带
+        // 肘关节轴 + 银色轴帽
+        P(cyl(C.axle.elbowR, C.axle.elbowR, 0.20, p1[0], p1[1], p1[2], 0, 0, Math.PI / 2, 8), ironMat),
+        P(cyl(0.048, 0.048, 0.02, p1[0] - 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
+        P(cyl(0.048, 0.048, 0.02, p1[0] + 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
+      );
+    }
+    // 液压缸（两分支共用）：只贴主臂段下内侧（肩根 → d1 62% 处，约 0.42m），不再跨肘成 0.9m 黑细针；加粗 + 两端连接耳板
+    const a = [p0[0] + side * H.root.side, p0[1] - H.root.drop, p0[2] - H.root.back];
+    const b = [p1[0] * H.tip.at, p1[1] * H.tip.at - H.tip.drop, p1[2] * H.tip.at - H.tip.back];
+    const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const rTube = Math.max(H.tubeR, 0.036);
+    const rRod = Math.max(H.rodR, 0.022);
+    const rHinge = Math.max(H.hingeR, 0.042);
+    parts.push(P(tube(rTube, a, at(H.tubeFrac)), cylMat));
+    parts.push(P(tube(rRod, at(H.tubeFrac - 0.10), b), C.pistonRod)); // 液压活塞银杆 #A9B2B8（pistonMat）
+    parts.push(P(ball(rHinge, a[0], a[1], a[2]), ironMat));
+    parts.push(P(ball(rHinge, b[0], b[1], b[2]), ironMat));
+    const earTo = (pt) => {
+      const t = pt[0] * d1.x + pt[1] * d1.y + pt[2] * d1.z; // 投影到主臂轴线
+      const onAx = [d1.x * t, d1.y * t, d1.z * t];
+      const dv = new THREE.Vector3(onAx[0] - pt[0], onAx[1] - pt[1], onAx[2] - pt[2]);
+      if (dv.lengthSq() < 1e-8) return null;
+      dv.normalize().multiplyScalar(0.07);
+      return beam(H.ear[0], H.ear[1], pt, [pt[0] + dv.x, pt[1] + dv.y, pt[2] + dv.z]);
+    };
+    for (const pt of [a, b]) { const e = earTo(pt); if (e) parts.push(P(e, ironMat)); }
+    // 钢缆 + 吊钩座 + 卸扣环
     const gz = p2[1] - K.cableLen;
     parts.push(P(tube(K.cableR, p2, [p2[0], gz, p2[2]], 6), cableMat));
-    const seatY = gz - K.seat[1] / 2;
-    parts.push(P(box(K.seat[0], K.seat[1], K.seat[2], p2[0], seatY, p2[2]), ironMat));
+    parts.push(P(box(K.seat[0], K.seat[1], K.seat[2], p2[0], gz - K.seat[1] / 2, p2[2]), ironMat));
     parts.push(P(cyl(0.028, 0.028, 0.05, p2[0], gz + 0.015, p2[2], 0, 0, 0, 6), grilleMat));
-    const upRad = Math.sin(K.upperDeg * Math.PI / 180);
-    const upY = -Math.cos(K.upperDeg * Math.PI / 180);
-    const loA = (K.upperDeg - K.lowerAngleDeg) * Math.PI / 180; // 向内下回勾
-    const loRad = Math.sin(loA);
-    const loY = -Math.cos(loA);
-    for (let k = 0; k < 3; k += 1) {
-      const phi = k * (Math.PI * 2 / 3);
-      const cs = Math.cos(phi); const sn = Math.sin(phi);
-      const s0 = [p2[0] + cs * K.startR, gz - K.seat[1] / 2 + 0.01, p2[2] + sn * K.startR];
-      const s1 = [s0[0] + cs * upRad * K.upperLen, s0[1] + upY * K.upperLen, s0[2] + sn * upRad * K.upperLen];
-      const s2 = [s1[0] + cs * loRad * K.lowerLen, s1[1] + loY * K.lowerLen, s1[2] + sn * loRad * K.lowerLen];
-      parts.push(P(beam(K.tube, K.tube, s0, s1), ironMat));
-      parts.push(P(beam(K.tube, K.tube, s1, s2), ironMat));
+    if (glbParts) {
+      // 爪盘：圆盘贴钩座底，覆盖 3 个耳座安装点（Sculta 弯钩内勾段长 0.076*scale，安装半径必须大于它才不互穿）
+      const plateY = gz - K.seat[1] - SC.clawPlate.h / 2 + 0.02; // 盘顶嵌入钩座底 2cm
+      parts.push(P(cyl(SC.clawPlate.r, SC.clawPlate.r, SC.clawPlate.h, p2[0], plateY, p2[2], 0, 0, 0, 12), ironMat));
+      const mountY = plateY - SC.clawPlate.h / 2 + 0.005 - SC.clawEmbed; // 耳座原点再下嵌 clawEmbed 进爪盘
+      const clawGeos = [];
+      for (let k = 0; k < 3; k += 1) {
+        const phi = k * (Math.PI * 2 / 3);
+        const cs = Math.cos(phi); const sn = Math.sin(phi);
+        const mount = [p2[0] + cs * SC.clawMountR, mountY, p2[2] + sn * SC.clawMountR];
+        const g = clawGeo(glbParts.claw, mount, phi, SC.clawScale, C.iron);
+        clawGeos.push(g);
+        parts.push(keep(g));
+      }
+      clawGap = Math.min(
+        minVtxDist(clawGeos[0], clawGeos[1]),
+        minVtxDist(clawGeos[1], clawGeos[2]),
+        minVtxDist(clawGeos[2], clawGeos[0]),
+      ) / u(1);
+    } else {
+      // 回退程序化方块三爪
+      const upRad = Math.sin(K.upperDeg * Math.PI / 180);
+      const upY = -Math.cos(K.upperDeg * Math.PI / 180);
+      const loA = (K.upperDeg - K.lowerAngleDeg) * Math.PI / 180; // 向内下回勾
+      const loRad = Math.sin(loA);
+      const loY = -Math.cos(loA);
+      for (let k = 0; k < 3; k += 1) {
+        const phi = k * (Math.PI * 2 / 3);
+        const cs = Math.cos(phi); const sn = Math.sin(phi);
+        const s0 = [p2[0] + cs * K.startR, gz - K.seat[1] / 2 + 0.01, p2[2] + sn * K.startR];
+        const s1 = [s0[0] + cs * upRad * K.upperLen, s0[1] + upY * K.upperLen, s0[2] + sn * upRad * K.upperLen];
+        const s2 = [s1[0] + cs * loRad * K.lowerLen, s1[1] + loY * K.lowerLen, s1[2] + sn * loRad * K.lowerLen];
+        parts.push(P(beam(K.tube, K.tube, s0, s1), ironMat));
+        parts.push(P(beam(K.tube, K.tube, s1, s2), ironMat));
+      }
     }
     const armMesh = multiMesh(parts, side < 0 ? 'crane-arm-l-mesh' : 'crane-arm-r-mesh');
     arm.add(armMesh);
     torso.add(arm);
+    arm.userData.craneArmInfo = {
+      hydLen: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]),
+      clawGap,
+    };
     return arm;
   };
   const armL = makeArm(-1);
@@ -1960,6 +2193,15 @@ export function buildCraneBossModel() {
   group.userData = {
     mats, flash, gun, head, kind: 'crane',
     cabinMesh, lampMesh, lampMat,
+    // Q1-mech：'sculta' = 双臂 Sculta 零件组装；'fallback' = GLB 缺失时的程序化折臂
+    craneModelSource,
+    craneInfo: {
+      source: craneModelSource,
+      hydLen: armL.userData.craneArmInfo.hydLen,
+      hydLenR: armR.userData.craneArmInfo.hydLen,
+      clawGap: armL.userData.craneArmInfo.clawGap,
+      clawGapR: armR.userData.craneArmInfo.clawGap,
+    },
     detailMeshes: [],
     baseTint: new THREE.Color(C.orange),
     parts: {
