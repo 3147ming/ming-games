@@ -1131,6 +1131,10 @@ export class Player {
     this.recoilOffset = 0;
     // P19：切枪不是瞬移 —— 副武器更快、主武器互换最慢（数值见 COMBAT.switchTime）。
     const nextDef = this.currentWeapon ? this.currentWeapon.def : null;
+    // Q1 A4：切枪事件（渲染层据此把残余换弹姿态平滑归位；Q2 声学订阅）
+    if (world && typeof world.onViewEvent === 'function') {
+      world.onViewEvent('swap', { from: fromDef ? fromDef.id : null, to: nextDef ? nextDef.id : null });
+    }
     this.switchTotal = switchDuration(fromDef, nextDef);
     this.switchTimer = this.switchTotal;
     this.switchPhase = 'equip';

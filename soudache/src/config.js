@@ -514,6 +514,7 @@ export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
 export const WEAPONS = {
   rifle: {
     id: 'rifle',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'ar', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'M4A1 突击步枪',
     short: 'AR',
@@ -542,6 +543,7 @@ export const WEAPONS = {
   },
   smg: {
     id: 'smg',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'smg', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'MP5 冲锋枪',
     short: 'SMG',
@@ -570,6 +572,7 @@ export const WEAPONS = {
   },
   pistol: {
     id: 'pistol',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'pistol', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'G17 手枪',
     short: 'PST',
@@ -598,6 +601,7 @@ export const WEAPONS = {
   },
   carbine: {
     id: 'carbine',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'ar', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'Mk18 卡宾枪',
     short: 'CAR',
@@ -626,6 +630,7 @@ export const WEAPONS = {
   },
   pdw: {
     id: 'pdw',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'smg', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'MP7 个人防卫武器',
     short: 'PDW',
@@ -654,6 +659,7 @@ export const WEAPONS = {
   },
   lmg: {
     id: 'lmg',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'lmg', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'M249 轻机枪',
     short: 'LMG',
@@ -682,6 +688,7 @@ export const WEAPONS = {
   },
   dmr: {
     id: 'dmr',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'sniper', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'Mk14 精确射手步枪',
     short: 'DMR',
@@ -710,6 +717,7 @@ export const WEAPONS = {
   },
   battle: {
     id: 'battle',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'ar', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'AKM 战斗步枪',
     short: 'BAT',
@@ -738,6 +746,7 @@ export const WEAPONS = {
   },
   shotgun: {
     id: 'shotgun',
+    closedBolt: false, // Q1 换弹关键帧：开膛/手动，上膛用枪身沿 Z 后拉再弹回
     wclass: 'shotgun', // P19 动作状态机：冲刺抬枪延迟/枪种手感分档
     name: 'M870 霰弹枪',
     short: 'SG',
@@ -768,6 +777,7 @@ export const WEAPONS = {
   /* —— 第八轮新增：两把原创定位枪，补齐「栓动远距狙击」与「超射速近战 SMG」两个空位 —— */
   marksman: {
     id: 'marksman',
+    closedBolt: false, // Q1 换弹关键帧：开膛/手动，上膛用枪身沿 Z 后拉再弹回
     wclass: 'sniper',
     name: '哨兵 SR-7 精确步枪',
     short: 'SR',
@@ -796,6 +806,7 @@ export const WEAPONS = {
   },
   vector9: {
     id: 'vector9',
+    closedBolt: true, // Q1 换弹关键帧：闭膛，拍机上膛用弹匣底部拍击
     wclass: 'smg',
     name: '蜂群 VX-9 冲锋枪',
     short: 'VX',
@@ -1917,6 +1928,9 @@ export const BOSSES = {
     speed: 62, // 起点指定：机械体移动慢，靠 leash 守塔吊而非追人
     radius: 22, // 起点指定：塔吊体型最大，碰撞半径相应放大
     color: '#B4622B', // 起点指定：锈蚀橙，港区机械的识别色
+    modelKind: 'crane', // Q1 B2：模型工厂分支（缺省 'humanoid' → buildEnemyModel；'crane' → buildCraneBossModel）
+    hitHeight: 2.25, // Q1 B2：命中体总高（米）= 吊臂模型总高；combat.targetTotalHeightM 优先读它
+    hitWidth: 1.25, // Q1 B2：命中体宽度（米）= 肩宽；碰撞半径仍走 radius 22（不改）
     visionRange: 440, // 起点指定：中距发现，比 depot 略远但远小于 hunter
     visionAngle: (110 * Math.PI) / 180, // 起点 110°，按既有三条的弧度表示法写入（数值等价）
     hearing: 560, // 起点指定：机械传感器听觉中等，不靠听声追人
@@ -3580,6 +3594,156 @@ export const MAP_LOOK = {
   wasteland: DEFAULT_LOOK,
 };
 
+
+/**
+ * Q1-fix-2 第一人称手模配置（表驱动，几何代码禁止硬编码 hex / 尺寸）。
+ * 定位基准改为【射线实测枪体截面】（枪组局部、未缩放米；-Z 枪口 / +Z 枪托）：
+ *   foreZ = gunBox.min.z + size.z * fore.zFromFront
+ *   从 (magCx, gunBox.max.y + 0.05, foreZ) 沿 (0,-1,0) 打射线，取沿竖线最后一个命中
+ *   为 handguardBottomY（下表面），第一个命中为 handguardTopY；
+ *   在 y = handguardBottomY + 0.02 水平左右打射线得 leftSideX / rightSideX。
+ *   forePoint = ((leftSideX+rightSideX)/2 + u(xNudge), handguardBottomY - u(palmAboveBottom), foreZ)
+ *   gripZ 默认 magBox.max.z + u(zFromMagRear)，与握把 mesh Box3 中心 z 偏差 > gripCenterTol
+ *   则改用握把中心 z；在 gripZ 竖打射线得 y_gripBottom，握把 Box3 顶为 y_gripTop，
+ *   在该高度区间水平左右打射线得 gripLeftX / gripRightX。
+ *   gripPoint = (gripRightX + u(palmSideOffset), (y_gripTop+y_gripBottom)/2, gripZ)
+ * 手臂改为【肘目标偏移】斜伸：前臂 dir = normalize(elbowOffset)，上臂方向独立 upperDir。
+ */
+export const VM_HANDS = {
+  glove: '#3F453C', // 手套主体（比袖子明显亮，截图实测 L_sleeve < L_glove − 0.03）
+  knuckle: '#2A2F28', // 指节暗纹 / 指缝与掌心内侧阴影面
+  sleeve: '#191D19', // 深军绿灰战术服（flatShading 多面块，实测亮度压到手套之下）
+  band: '#1C201C', // 腕箍 / 前臂中段绑带
+  cuff: '#323932', // 上臂末端袖口折边
+  gloveRoughness: 0.88,
+  sleeveRoughness: 0.95,
+  flatShading: true,
+  grip: {
+    zFromMagRear: 0.022, gripCenterTol: 0.02, palmSideOffset: 0.012,
+    palmH: 0.058, palmD: 0.048, fingerGap: 0.018, fingerH: 0.015,
+    thumbX: 0.0105, thumbY: 0.011, // 拇指相对握把左侧面/顶的偏移（兼顾 B 接触级重叠与 C 防穿出左侧）
+    knuckle: [0.009, 0.013, 0.010],
+  },
+  fore: {
+    zFromFront: 0.40, palmAboveBottom: 0.014, xNudge: 0, // 0.40 落在护木/机匣段（0.34 会撞到前握把下沿）
+    palmH: 0.028, palmD: 0.072, fingerThick: 0.026,
+    fingerWrapH: 0.070, fingerGap: 0.016, knuckle: [0.014, 0.009, 0.012],
+  },
+  right: {
+    thumb: [0.028, 0.014, 0.020],
+    thumbTilt: 0.4363323129985824, // 25°
+    elbowOffset: [0.32, -0.24, 0.22], // 相对手腕：向右 0.32 / 下 0.24 / 向玩家 0.22
+    upperDir: [0.62, -0.48, 0.34], // 上臂独立方向（比前臂更向右横伸）
+    palmOffset: [0, 0, 0], // 取消外移，手掌贴握把右侧面
+    forearmLen: 0.26, // 手腕→肘（0.24~0.28）
+    upperLen: 0.24, // 肘→上臂末端（右臂总长 0.50 ≤ 0.50）
+    theta: [30, 55], // 屏幕方向角区间（右下斜）
+    searchBox: { x: [0.20, 0.44], y: [-0.34, -0.16], z: [0.14, 0.32] },
+    searchStep: 0.02,
+  },
+  left: {
+    thumb: [0.038, 0.020, 0.020],
+    thumbTilt: 0.4363323129985824, // 25°
+    elbowOffset: [-0.46, -0.16, 0.14], // 搜索盒内 θ∈[125,150] 下最左可达解（三枪均 θ≤150、dx≈−96px）
+    upperDir: [-0.62, -0.45, 0.40], // 比前臂更往左横伸
+    palmOffset: [0, 0, 0],
+    forearmLen: 0.26, // 手腕→肘
+    upperLen: 0.34, // 肘→上臂末端（左臂总长 0.60 ≤ 0.60）
+    theta: [125, 150], // 屏幕方向角区间（左下斜，非竖直 90°）
+    searchBox: { x: [-0.46, -0.22], y: [-0.24, -0.10], z: [0.14, 0.32] },
+    searchStep: 0.02,
+  },
+  arm: {
+    wristR: 0.026, // 腕部半径
+    midR: 0.034, // 前臂中段半径
+    elbowR: 0.046, // 肘端半径
+    upperR: 0.054, // 上臂袖管末端半径
+    jointR: 0.048, // 肘关节球半径
+    bandLen: 0.014, // 腕部魔术贴箍带
+    midBandLen: 0.010, // 前臂中段窄绑带
+    midBandOut: 0.0015, // 中段绑带外扩
+    cuffLen: 0.012, // 上臂末端袖口折边
+    cuffOut: 0.002, // 折边外扩
+    maxLen: 0.50, // 右手两段合计上限（左臂总长上限 0.60）
+    maxLenLeft: 0.60,
+    radialSeg: 8, // flatShading 八棱袖管
+  },
+  // 接触 / 分级穿模 / 方向 / 亮度硬门（探针与单测共用真值）
+  // A 外壳禁穿区（z < gripZ−0.04 的护木前段与枪管，以及机匣上表面以上的枪体）
+  // B 握把接触区（gripZ±0.03）：指节/拇指允许 ≤0.004m 接触级重叠；掌心主盒穿深 >0.006m 比例 <3%
+  // C 防穿透到另一侧：右手任何顶点 x ≥ gripLeftX−0.012；掌心主盒 y ≥ y_gripBottom−0.035
+  // D 接触距离不放宽：四指 ≤0.012m、手掌 ≤0.010m
+  gates: {
+    fingerContact: 0.012, palmContact: 0.010,
+    shellPenDepth: 0.006, shellPenRatio: 0.02,
+    gripContactOverlap: 0.004, palmPenDepth: 0.006, palmPenRatio: 0.03,
+    gripLeftOver: 0.012, palmBottomBelow: 0.035,
+    elbowDxMinLeftPx: -40, crosshairClearPx: 12, headRedPx: 900,
+    sleeveLuma: [0.06, 0.24], sleeveBelowGlove: 0.03, sleeveSideDelta: 0.02,
+    perWeaponGripMax: 0.025, perWeaponForeZDelta: 0.06,
+  },
+  // 逐武器 origin 偏移（作用于射线测量 origin，偏移后按该枪实测截面重新定位贴合，非事后平移手模）
+  // 仅 shotgun / marksman 可配；rifle 保持默认零偏移
+  perWeaponOffset: {
+    shotgun: { gripOffset: [-0.005, 0.005, 0.024], foreZDelta: 0 },
+    marksman: { gripOffset: [-0.010, -0.015, 0.0205], foreZDelta: 0.02 },
+  },
+};
+/**
+ * Q1 B1：敌人程序化动作的节点映射（代码只按映射表取节点，禁止写死节点名）。
+ * buildEnemyModel / buildCraneBossModel 建节点时写入这些 name；renderer 的动作驱动按表查找。
+ */
+export const ENEMY_RIG_MAP = {
+  root: 'enemy-root',
+  torso: 'enemy-torso',
+  head: 'enemy-head',
+  gun: 'enemy-gun',
+};
+
+/** Q1 B1：敌人三个程序化动作的参数（优先级 死亡 > 受击 > 换弹） */
+export const ENEMY_MOTION = {
+  hit: { duration: 0.18, rise: 0.05, peak: 0.28, headExtra: 0.14 }, // 受击后仰：0.05s 到位 / 0.13s 回弹，头再加 0.14rad
+  death: { duration: 0.45, angle: 1.5, sink: 0.10 }, // 死亡倒地：0.45s 绕髋转到 1.5rad，根节点下沉 0.10m
+  reload: { gunZ: 0.32, torsoZ: 0.10, hz: 4, wobble: 0.02 }, // 换弹侧倾：枪 0.32rad / 躯干 0.10rad / 4Hz ±0.02rad
+  priority: ['death', 'hit', 'reload'],
+};
+
+/** Q1 B2 / Q1-fix-2：吊臂机械 Boss 模型配置（全硬边几何，按材质合并，draw ≤ drawBudget） */
+export const CRANE_MODEL = {
+  height: 2.25, // 总高（米）— 与 BOSSES.yard.hitHeight 对齐
+  shoulderWidth: 1.25, // 肩宽（米）— 与 BOSSES.yard.hitWidth 对齐
+  legH: 1.05, // 腿高（米）
+  torsoToHead: 0.95, // 躯干原点 → 头舱组高度（米；1.05+0.95=2.00 头舱中心，天线顶 2.25 总高）
+  orange: '#C9792C', // 工业橙（只用于斜臂外侧装甲板 / 肩甲外侧 / 护膝）
+  dark: '#2B3033', // 深铁灰（躯干正面装甲 / 双腿 / 吊臂骨架）
+  iron: '#1F2326', // 头舱 / 关节轴 / 钢缆 / 吊钩座 / 液压缸外筒座
+  grille: '#6E787E', // 浅铁灰散热格栅 / 银色活塞杆 / 轴帽
+  cylinder: '#191C1E', // 液压缸黑色外筒
+  cable: '#1E2224', // 钢缆
+  boot: '#1C1F21', // 工业靴
+  bootTrim: '#3A3F43', // 靴底一圈薄边
+  light: '#FF1414', // 头舱红灯带（MeshBasicMaterial + toneMapped:false，ACES 后仍判纯红）
+  metalness: 0.45, // 金属度
+  roughness: 0.55, // 粗糙度
+  pistonMetalness: 0.7, // 银色活塞杆金属度
+  pistonRoughness: 0.35, // 银色活塞杆粗糙度
+  armBase: 0.15, // Q1-fix 右臂基准角（略前伸，绕肩 X，rad）
+  armLift: -0.55, // Q1-fix 落箱警示期右臂抬起角（与基准差 0.70rad > 0.5）
+  redIntensity: 1.6, // 兼容字段：Basic 灯带不消费 emissive，保留给受击闪红基准
+  stance: 0.50, // 左右腿中心间距（米）
+  dropBackS: 0.2, // 落箱判定瞬间抓具下砸回位时长（秒）
+  slamTwist: 0.35, // 横扫触发瞬间躯干 Y 扭转角（rad）
+  slamS: 0.3, // 横扫扭转回位时长（秒）
+  drawBudget: 10, // 整模型 draw 上限（mesh 数）
+  cabin: { w: 0.36, h: 0.26, d: 0.32, antennaH: 0.12, antennaR: 0.012 },
+  lamp: { w: 0.30, h: 0.055, protrude: 0.015, y: 0.02 },
+  hydraulic: { tubeR: 0.032, rodR: 0.016, tubeFrac: 0.55, rodFrac: 0.50, hingeR: 0.040 },
+  axle: { shoulderR: 0.085, elbowR: 0.065, hipR: 0.085, extraLen: 0.04, capR: 0.052 },
+  claw: { cableR: 0.022, cableLen: 0.42, seat: [0.13, 0.15, 0.11],
+    upperLen: 0.12, upperDeg: 36, lowerLen: 0.085, lowerAngleDeg: 95, tube: 0.032,
+    startR: 0.075, tipSpan: 0.30 },
+  legs: { thighW: 0.24, shinW: 0.22, knee: [0.20, 0.13, 0.06], boot: [0.28, 0.14, 0.32] },
+};
 
 /** 3D 层使用的 rng 子流盐值（保证装饰性随机与逻辑随机互不干扰） */
 export const RNG_SALT_3D = {

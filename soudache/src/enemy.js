@@ -150,6 +150,7 @@ export class Enemy {
 
     this.muzzleFlash = 0;
     this.hurtFlash = 0;
+    this.hitReactT = 99; // Q1 B1：距上次受击秒数（≥ENEMY_MOTION.hit.duration 表示无后仰）
     this.recoilOffset = 0;
     this.fireLocked = false;
     // 震撼弹眩晕（P5）：>0 时完全冻结 —— 不移动、不思考、不开火。
@@ -506,6 +507,7 @@ export class Enemy {
     this.stateTime += dt;
     this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    if (this.hitReactT < 10) this.hitReactT += dt; // Q1 B1：受击包络计时（applyDamage 归零）
     this.recoilOffset *= Math.max(0, 1 - dt * 6);
     // P21：压制与冷却按真实 dt 衰减（眩晕期间也衰减，否则被闪完还带着满压制投入战斗）
     this.suppression = decaySuppression(this.suppression, dt);

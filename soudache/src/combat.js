@@ -8,6 +8,7 @@
 import { COMBAT, AI, PLAYER, CELL, VIEW3D, RECOIL, ITEMS } from './config.js';
 import { recoilStep, spreadAt } from './recoil.js';
 import { reloadDuration, reloadProgress, reloadStage } from './reload.js';
+import { reloadEventsBetween } from './vm-reload.js';
 import { cellAt, crateRectIndexAt, damageCrateRect, elevationAt, wallHeightAt } from './mapgen.js';
 import {
   armorMitigation, helmetMitigation, zoneFromHeight, zoneMultiplier,
@@ -63,10 +64,19 @@ export function updateWeapon(dt, entity, world) {
   // 停火计时：弹道序号在 fireWeapon 里按「距上一发多久」决定是否归零
   w.sinceShot = Math.min(99, (w.sinceShot || 0) + dt);
   if (w.reloading) {
+    // Q1 A4：换弹关键帧事件（为 Q2 声学预留）：mag_out(p 越过 .03) / mag_in(.35) / bolt(.44)
+    // 只在边沿触发一次 —— 用推进前后进度跨越阈值判定，不依赖帧率，也不改任何数值/计时。
+    const p0 = reloadProgress(w.reloadTimer, w.reloadTotal);
     w.reloadTimer -= dt;
+    const p1 = reloadProgress(w.reloadTimer, w.reloadTotal);
+    if (entity.isPlayer && typeof world.onViewEvent === 'function') {
+      for (const name of reloadEventsBetween(p0, p1)) {
+        world.onViewEvent(name, { weaponId: w.def && w.def.id, wclass: w.def && w.def.wclass });
+      }
+    }
     // P4-C3：换弹分三段推进。每跨过一个段边界播一次对应机械音，
     // 让 2~3 秒的换弹过程在听觉上也有"弹匣落 → 弹匣入 → 拉机柄"的节奏。
-    const stage = reloadStage(reloadProgress(w.reloadTimer, w.reloadTotal));
+    const stage = reloadStage(p1);
     if (stage.key !== w.reloadStage) {
       w.reloadStage = stage.key;
       if (entity.isPlayer && world.audio && typeof world.audio.reloadStage === 'function') {
@@ -250,6 +260,9 @@ function enemyTotalHeightM(typeId) {
  */
 function targetTotalHeightM(target) {
   if (target.isPlayer) return VIEW3D.playerHitboxH;
+  // Q1 B2：Boss 模型专属命中高度（BOSSES.*.hitHeight，与模型总高一致）；
+  // 缺省仍按普通敌人 腿+躯干+头 计算，旧兵种逐位不变。
+  if (target.def && Number.isFinite(Number(target.def.hitHeight))) return Number(target.def.hitHeight);
   return enemyTotalHeightM(target.typeId);
 }
 
@@ -486,6 +499,8 @@ export function applyDamage(world, target, raw, source, hx, hy, hitHeight, hit) 
   const hpBefore = target.hp;
   target.hp -= dmg;
   target.hurtFlash = 0.25;
+  // Q1 B1：受击后仰计时归零（0.12s 内连续受击只刷新计时、角度不叠加；不改伤害数值）
+  if (target.faction === 'enemy' && !target.isPlayer) target.hitReactT = 0;
   // 命中分级/表现层读这一份结算结果：谁被部位倍率放大、谁被护甲吃掉、打的是头还是腿。
   world.lastDamage = {
     zone,
@@ -866,6 +881,11 @@ export function fireWeapon(world, shooter, opts = {}) {
   }
   if (world.shakeCamera) {
     world.shakeCamera(shooter.isPlayer ? COMBAT.playerShake : 1.1 * Math.max(0, 1 - Math.hypot(shooter.x - world.player.x, shooter.y - world.player.y) / 900));
+  }
+
+  // Q1 A4：开火事件（一次扳机只发一次；调色/声学 Q2 订阅，不改 audio.js）
+  if (shooter.isPlayer && typeof world.onViewEvent === 'function') {
+    world.onViewEvent('shot', { weaponId: def.id, wclass: def.wclass });
   }
 
   // 命中伤害与火花已在多弹丸循环内逐弹丸结算（近距多弹丸叠加高伤、远距单弹丸低伤）

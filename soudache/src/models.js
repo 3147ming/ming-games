@@ -11,7 +11,7 @@
  */
 
 import * as THREE from '../vendor/three.module.js';
-import { VIEW3D, PALETTE3D, WEAPONS, ARMORS, RARITY, SURFACE3D, PBR3D, GROUND3D } from './config.js';
+import { VIEW3D, PALETTE3D, WEAPONS, ARMORS, RARITY, SURFACE3D, PBR3D, GROUND3D, VM_HANDS, ENEMY_RIG_MAP, CRANE_MODEL } from './config.js';
 import { bakeSurface, normalFromHeight, bytesChecksum, tileNoise } from './surfaces.js';
 import { loadGLB, glbLambert, assetUrl } from './assets.js';
 // W7：地面顶点高程读同一份地形真值，避免"渲染起伏"与"逻辑高程"各算一套而漂移。
@@ -129,7 +129,7 @@ export function surfaceMat(color, map, roughness = VIEW3D.wallRoughness, detail 
  * @param {Array<THREE.BufferGeometry>} geos 几何体列表（各自已应用变换）
  * @returns {THREE.BufferGeometry} 合并后的非索引几何体
  */
-export function mergeGeometries(geos) {
+export function mergeGeometries(geos, useGroups = false) {
   const list = [];
   let total = 0;
   let withColor = true;
@@ -161,6 +161,14 @@ export function mergeGeometries(geos) {
   out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   if (color) out.setAttribute('color', new THREE.BufferAttribute(color, 3));
   if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (useGroups) {
+    let gStart = 0;
+    for (let gi = 0; gi < list.length; gi += 1) {
+      const cnt = list[gi].attributes.position.count;
+      out.addGroup(gStart, cnt, gi);
+      gStart += cnt;
+    }
+  }
   out.computeBoundingSphere();
   return out;
 }
@@ -1363,6 +1371,9 @@ export function buildEnemyModel(typeId, opts = {}) {
   // opts.tint 允许复用同一套建模逻辑给友军（改色），不改变敌人默认外观。
   const tint = (opts && opts.tint) || tints[typeId] || PALETTE3D.enemyPatrol;
   const group = new THREE.Group();
+  // Q1 B1：节点映射（ENEMY_RIG_MAP）；旋转序 YXZ 让死亡倒地沿自身朝向绕本地 X 轴倒下
+  group.name = ENEMY_RIG_MAP.root;
+  group.rotation.order = 'YXZ';
   // P0-3：远距离/低画质可隐藏的小部件（脸、眼、眉、鼻、耳罩、帽檐、弹匣袋、肩甲、背包顶）。
   // 它们对轮廓识别贡献很小，但每个都是一次 draw；GLB 接管后整组程序化部件会被隐藏。
   const detailMeshes = [];
@@ -1450,6 +1461,7 @@ export function buildEnemyModel(typeId, opts = {}) {
 
   /* ---------- 躯干（整体作为一个 Group，便于做呼吸 / 步行的上下起伏） ---------- */
   const torso = new THREE.Group();
+  torso.name = ENEMY_RIG_MAP.torso;
   torso.position.y = legH;
   group.add(torso);
 
@@ -1513,6 +1525,7 @@ export function buildEnemyModel(typeId, opts = {}) {
   torso.add(neck);
 
   const head = new THREE.Group(); // 头部独立成组，便于做扫视
+  head.name = ENEMY_RIG_MAP.head;
   head.position.y = torsoH + neckH + headR;
   torso.add(head);
 
@@ -1617,6 +1630,7 @@ export function buildEnemyModel(typeId, opts = {}) {
     new THREE.BoxGeometry(u(0.075), u(0.10), u(VIEW3D.enemy.gunLength)),
     gunMat,
   );
+  gun.name = ENEMY_RIG_MAP.gun;
   gun.position.set(u(0.09), torsoH * 0.50, -u(VIEW3D.enemy.gunLength) * 0.42);
   torso.add(gun);
   const gunMag = new THREE.Mesh(new THREE.BoxGeometry(u(0.055), u(0.14), u(0.07)), darkMat);
@@ -1670,6 +1684,281 @@ export function buildEnemyModel(typeId, opts = {}) {
   return group;
 }
 
+/**
+ * Q1 B2：吊臂机械 Boss 模型（全硬边几何，按「关节组 × 材质」合并，整模型 9 mesh ≤ drawBudget 10）。
+ *
+ * 表驱动入口：config.BOSSES.yard.modelKind = 'crane' → renderer 选择本工厂（不写 map.id / boss.id 硬编码）。
+ * 造型：总高 2.25m / 肩宽 1.25m；粗液压腿柱 ×2 + 宽肩装甲块 + 前倾胸甲斜板 + 背部配重箱与卷扬机圆鼓
+ *       + 肩后两条吊臂（短粗方臂 + 前伸斜臂 + 细钢缆 + C 形抓具）+ 横长红光灯带 + 面罩斜板 + 顶部警示灯。
+ * 材质：橙黑工业涂装（CRANE_MODEL.orange / dark，Standard metalness 0.45 / roughness 0.55）；
+ *       红灯带 emissive 用危险色 #E2574C。
+ * 节点：root / torso / head / armL / armR / legs / gun 均按 ENEMY_RIG_MAP 或固定语义命名，
+ *       动作驱动（落箱抬臂 / 横扫扭转 / 受击 / 倒地 / 换弹侧倾）只改这些节点的 rotation。
+ *
+ * @returns {THREE.Group} 吊臂模型（userData.parts 暴露可动节点，userData.mats 供受击闪红）
+ */
+export function buildCraneBossModel() {
+  const C = CRANE_MODEL;
+  // 分色走顶点色合批（bodyMat 单材质），只有银色金属件 pistonMat 与头舱灯带 lampMat 另分组
+  // —— 保证「机械结构分色 + 多材质 groups」的同时 draw 相对 HEAD 不上升。
+  const bodyMat = lowPolyMat('#ffffff', { vertexColors: true, standard: true, roughness: C.roughness, metalness: C.metalness });
+  const pistonMat = lowPolyMat(C.grille, { standard: true, roughness: C.pistonRoughness, metalness: C.pistonMetalness });
+  // 头舱红灯带唯一材质白名单：MeshBasicMaterial + toneMapped=false，ACES 后保留纯红 #FF1414
+  const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(C.light), toneMapped: false });
+  lampMat.userData.headLamp = true;
+  lampMat.userData.whiteListReason = '头舱红灯带：Basic+toneMapped:false 防 ACES 压成橙/粉色（唯一白名单）';
+  const mats = [bodyMat, pistonMat, lampMat];
+  for (const m of mats) if (m.emissive) m.userData.baseEmissive = m.emissive.clone();
+  // 颜色别名（配置单源，几何用顶点色落到 bodyMat；grilleMat 指银色金属活塞组）
+  const orangeMat = C.orange, darkMat = C.dark, ironMat = C.iron,
+    grilleMat = C.grille, cylMat = C.cylinder, cableMat = C.cable,
+    bootMat = C.boot, bootTrimMat = C.bootTrim;
+  const tint = (geo, color) => {
+    const c = new THREE.Color(color);
+    const n = geo.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i += 1) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  };
+
+  const box = (w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+    const g = new THREE.BoxGeometry(u(w), u(h), u(d));
+    if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+    g.translate(u(x), u(y), u(z));
+    return g;
+  };
+  const cyl = (r0, r1, h, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, seg = 8) => {
+    const g = new THREE.CylinderGeometry(u(r0), u(r1), u(h), seg);
+    if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+    g.translate(u(x), u(y), u(z));
+    return g;
+  };
+  /** 方管沿 p0→p1 定向（米坐标） */
+  const beam = (w, h, p0, p1) => {
+    const a = new THREE.Vector3(u(p0[0]), u(p0[1]), u(p0[2]));
+    const b = new THREE.Vector3(u(p1[0]), u(p1[1]), u(p1[2]));
+    const d = b.clone().sub(a);
+    const len = d.length();
+    const g = new THREE.BoxGeometry(u(w), u(h), len);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize()));
+    const mid = a.add(b).multiplyScalar(0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    return g;
+  };
+  /** 圆管沿 p0→p1 定向（液压缸 / 钢缆） */
+  const tube = (r, p0, p1, seg = 8) => {
+    const a = new THREE.Vector3(u(p0[0]), u(p0[1]), u(p0[2]));
+    const b = new THREE.Vector3(u(p1[0]), u(p1[1]), u(p1[2]));
+    const d = b.clone().sub(a);
+    const g = new THREE.CylinderGeometry(u(r), u(r), d.length(), seg);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+    const mid = a.add(b).multiplyScalar(0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    return g;
+  };
+  const ball = (r, x, y, z) => {
+    const g = new THREE.SphereGeometry(u(r), 6, 5);
+    g.translate(u(x), u(y), u(z));
+    return g;
+  };
+  /** 按材质分批合并成 1 个 mesh（每材质仅 1 个 geometry group，draw 不随结构件数上升） */
+  const multiMesh = (parts, name) => {
+    const matList = [];
+    for (const p of parts) if (!matList.includes(p.mat)) matList.push(p.mat);
+    const batchGeos = matList.map((mat) => {
+      const geos = parts.filter((p) => p.mat === mat).map((p) => p.geo);
+      const g = mergeGeometries(geos, false);
+      for (const x of geos) x.dispose();
+      return g;
+    });
+    const g = mergeGeometries(batchGeos, true);
+    for (const x of batchGeos) x.dispose();
+    const m = new THREE.Mesh(g, matList.length === 1 ? matList[0] : matList);
+    m.name = name;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  };
+  const P = (geo, color) => (color === grilleMat
+    ? { geo, mat: pistonMat }
+    : { geo: tint(geo, color), mat: bodyMat });
+  const merged = (geos, color, name) => multiMesh(geos.map((geo) => (color === lampMat ? { geo, mat: lampMat } : P(geo, color))), name);
+
+  const group = new THREE.Group();
+  group.name = ENEMY_RIG_MAP.root;
+  group.rotation.order = 'YXZ';
+
+  /* ---------- 双腿：大腿 0.24 / 小腿 0.22 + 橙色护膝 + 铰链轴 + 工业靴（每腿 1 mesh） ---------- */
+  const legH = C.legH;
+  const L = C.legs;
+  const legs = [];
+  for (const side of [-1, 1]) {
+    const hip = new THREE.Group();
+    hip.position.set(u(side * C.stance / 2), u(legH), 0);
+    const hipAxleLen = L.thighW + C.axle.extraLen;
+    hip.add(multiMesh([
+      P(box(L.thighW, 0.48, L.thighW, 0, -0.26, 0), darkMat), // 加粗大腿
+      P(box(L.knee[0], L.knee[1], L.knee[2], 0, -0.52, -0.145), orangeMat), // 橙色护膝
+      P(box(L.shinW, 0.40, L.shinW, 0, -0.74, 0), darkMat), // 加粗小腿
+      P(cyl(C.axle.hipR, C.axle.hipR, hipAxleLen, 0, 0, 0, 0, 0, Math.PI / 2, 8), ironMat), // 髋关节轴
+      P(cyl(C.axle.capR, C.axle.capR, 0.025, side * hipAxleLen / 2, 0, 0, 0, 0, Math.PI / 2, 8), grilleMat),
+      P(cyl(C.axle.elbowR, C.axle.elbowR, L.shinW + C.axle.extraLen, 0, -0.52, 0, 0, 0, Math.PI / 2, 8), ironMat), // 膝轴
+      P(cyl(0.022, 0.022, 0.38, side * 0.13, -0.75, -0.07, 0.06, 0, 0, 6), cylMat), // 外侧液压细杆
+      P(box(L.boot[0], L.boot[1], L.boot[2], 0, -0.98, -0.05), bootMat), // 宽工业靴
+      P(box(L.boot[0] + 0.01, 0.022, L.boot[2] + 0.01, 0, -1.039, -0.05), bootTrimMat), // 靴底薄边
+    ], 'crane-leg'));
+    group.add(hip);
+    legs.push({ hip, knee: null });
+  }
+
+  /* ---------- 躯干：深铁灰正面装甲 ≥55% + 浅铁灰散热槽 + 竖向骨架 + 橙色仅肩甲外侧 ---------- */
+  const torso = new THREE.Group();
+  torso.name = ENEMY_RIG_MAP.torso;
+  torso.position.y = u(legH);
+  group.add(torso);
+  const torsoParts = [
+    P(box(0.88, 0.62, 0.12, 0, 0.48, -0.26), darkMat), // 正面主装甲板（深铁灰）
+    P(box(0.70, 0.26, 0.36, 0, 0.16, -0.02), darkMat), // 下腹装甲
+    P(box(0.07, 0.64, 0.14, 0.46, 0.48, -0.20), ironMat), // 左竖向骨架条
+    P(box(0.07, 0.64, 0.14, -0.46, 0.48, -0.20), ironMat), // 右竖向骨架条
+    P(box(0.52, 0.18, 0.36, 0, 0.06, 0), darkMat), // 髋连接块
+    P(box(0.92, 0.05, 0.46, 0, 0.34, 0), ironMat), // 腰带
+    P(box(0.34, 0.28, 0.40, 0.46, 0.98, 0, 0, 0, -0.3142), orangeMat), // 右肩甲外侧橙（顶 2.17 > 头舱 2.13，嵌入式）
+    P(box(0.34, 0.28, 0.40, -0.46, 0.98, 0, 0, 0, 0.3142), orangeMat), // 左肩甲外侧橙
+    P(box(0.34, 0.03, 0.42, 0.46, 1.13, 0, 0, 0, -0.3142), ironMat), // 肩甲护条
+    P(box(0.34, 0.03, 0.42, -0.46, 1.13, 0, 0, 0, 0.3142), ironMat),
+    P(box(0.22, 0.22, 0.28, C.shoulderWidth * 0.40, 0.66, 0.06), ironMat), // 肩座
+    P(box(0.22, 0.22, 0.28, -C.shoulderWidth * 0.40, 0.66, 0.06), ironMat),
+    P(cyl(C.axle.shoulderR, C.axle.shoulderR, 0.32, C.shoulderWidth * 0.40, 0.66, 0.06, 0, 0, Math.PI / 2, 8), ironMat), // 肩轴
+    P(cyl(C.axle.shoulderR, C.axle.shoulderR, 0.32, -C.shoulderWidth * 0.40, 0.66, 0.06, 0, 0, Math.PI / 2, 8), ironMat),
+    P(cyl(0.058, 0.058, 0.03, C.shoulderWidth * 0.40 + 0.17, 0.66, 0.06, 0, 0, Math.PI / 2, 8), grilleMat), // 银色轴帽
+    P(cyl(0.058, 0.058, 0.03, -C.shoulderWidth * 0.40 - 0.17, 0.66, 0.06, 0, 0, Math.PI / 2, 8), grilleMat),
+    P(box(0.60, 0.44, 0.28, 0, 0.54, 0.34), darkMat), // 背部配重箱
+    P(cyl(0.16, 0.16, 0.56, 0, 0.74, 0.34, 0, 0, Math.PI / 2, 10), ironMat), // 卷扬机圆鼓
+  ];
+  for (const y of [0.30, 0.39, 0.48]) torsoParts.push(P(box(0.52, 0.025, 0.03, 0, y, -0.328), grilleMat)); // 3 条浅铁散热槽
+  torso.add(multiMesh(torsoParts, 'crane-torso-armor'));
+
+  /* ---------- 嵌入式头舱：0.36×0.26×0.32 深铁舱 + 正面 0.30×0.055 纯红灯带 + 短天线（总高严格 2.25m） ---------- */
+  const head = new THREE.Group();
+  head.name = ENEMY_RIG_MAP.head;
+  head.position.y = u(C.torsoToHead);
+  torso.add(head);
+  const cab = C.cabin;
+  const cabParts = [
+    P(box(cab.w, cab.h, cab.d, 0, 0, 0), ironMat), // 嵌入式头舱（顶 2.13 < 肩甲 2.17）
+    P(box(cab.w + 0.04, 0.028, cab.d + 0.04, 0, cab.h / 2 + 0.014, 0), darkMat), // 深铁护框
+    P(box(0.03, cab.h, cab.d + 0.02, cab.w / 2 + 0.015, 0, 0), darkMat),
+    P(box(0.03, cab.h, cab.d + 0.02, -cab.w / 2 - 0.015, 0, 0), darkMat),
+    P(box(0.05, 0.022, 0.05, 0, cab.h / 2 + 0.011, 0.02), ironMat), // 天线座
+    P(cyl(cab.antennaR, cab.antennaR, cab.antennaH, 0, cab.h / 2 + cab.antennaH / 2, 0.02, 0, 0, 0, 6), ironMat),
+  ];
+  const cabinMesh = multiMesh(cabParts, 'crane-head-cabin');
+  head.add(cabinMesh);
+  const lp = C.lamp;
+  const lampZ = -cab.d / 2 - lp.protrude + 0.02; // 前半凸出头舱正面 0.015m
+  const lampMesh = merged([
+    box(lp.w, lp.h, 0.04, 0, lp.y, lampZ),
+  ], lampMat, 'crane-head-light');
+  lampMesh.userData.headLamp = true;
+  head.add(lampMesh);
+
+  /* ---------- 肩后双吊臂：深铁折臂 + 橙色外装甲 + 液压缸 + 关节轴 + 钢缆 + 内勾三爪（每臂 1 mesh） ---------- */
+  const makeArm = (side) => {
+    const arm = new THREE.Group();
+    arm.name = side < 0 ? 'crane-arm-l' : 'crane-arm-r';
+    arm.position.set(u(side * 0.50), u(0.66), u(0.08));
+    // 向外斜展 V 字（正面投影两臂占比 ≥15%）：横向分量加大、Z 前伸收敛，不增加 mesh
+    const d1 = new THREE.Vector3(side * 0.86, 0.32, -0.52).normalize();
+    const d2 = new THREE.Vector3(side * 0.42, -0.38, -0.78).normalize();
+    const p0 = [0, 0, 0];
+    const p1 = [d1.x * 0.72, d1.y * 0.72, d1.z * 0.72];
+    const p2 = [p1[0] + d2.x * 0.55, p1[1] + d2.y * 0.55, p1[2] + d2.z * 0.55];
+    const off = (p, dx) => [p[0] + side * dx, p[1], p[2]];
+    const parts = [
+      P(beam(0.24, 0.24, p0, p1), darkMat), // 主斜臂深铁骨架
+      P(beam(0.07, 0.22, off(p0, 0.13), off(p1, 0.13)), orangeMat), // 主臂外侧橙色装甲板
+      P(beam(0.20, 0.20, p1, p2), darkMat), // 前臂深铁
+      P(beam(0.06, 0.18, off(p1, 0.11), off(p2, 0.11)), orangeMat), // 前臂外侧橙色装甲板
+      // 肘关节轴 + 银色轴帽
+      P(cyl(C.axle.elbowR, C.axle.elbowR, 0.20, p1[0], p1[1], p1[2], 0, 0, Math.PI / 2, 8), ironMat),
+      P(cyl(0.048, 0.048, 0.02, p1[0] - 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
+      P(cyl(0.048, 0.048, 0.02, p1[0] + 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
+    ];
+    // 液压缸：肩轴附近 → 前臂段中部（黑外筒 + 银活塞杆 + 两端铰接圆头）
+    const H = C.hydraulic;
+    const a = [p0[0] + side * 0.09, p0[1] - 0.09, p0[2] + 0.04];
+    const b = [p1[0] * 0.45 + p2[0] * 0.55 + side * 0.05,
+      p1[1] * 0.45 + p2[1] * 0.55 - 0.05, p1[2] * 0.45 + p2[2] * 0.55 + 0.04];
+    const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    parts.push(P(tube(H.tubeR, a, at(H.tubeFrac)), cylMat));
+    parts.push(P(tube(H.rodR, at(H.tubeFrac - 0.10), b), grilleMat));
+    parts.push(P(ball(H.hingeR, a[0], a[1], a[2]), ironMat));
+    parts.push(P(ball(H.hingeR, b[0], b[1], b[2]), ironMat));
+    // 钢缆 + 吊钩座 + 卸扣环 + 三只内勾爪
+    const K = C.claw;
+    const gz = p2[1] - K.cableLen;
+    parts.push(P(tube(K.cableR, p2, [p2[0], gz, p2[2]], 6), cableMat));
+    const seatY = gz - K.seat[1] / 2;
+    parts.push(P(box(K.seat[0], K.seat[1], K.seat[2], p2[0], seatY, p2[2]), ironMat));
+    parts.push(P(cyl(0.028, 0.028, 0.05, p2[0], gz + 0.015, p2[2], 0, 0, 0, 6), grilleMat));
+    const upRad = Math.sin(K.upperDeg * Math.PI / 180);
+    const upY = -Math.cos(K.upperDeg * Math.PI / 180);
+    const loA = (K.upperDeg - K.lowerAngleDeg) * Math.PI / 180; // 向内下回勾
+    const loRad = Math.sin(loA);
+    const loY = -Math.cos(loA);
+    for (let k = 0; k < 3; k += 1) {
+      const phi = k * (Math.PI * 2 / 3);
+      const cs = Math.cos(phi); const sn = Math.sin(phi);
+      const s0 = [p2[0] + cs * K.startR, gz - K.seat[1] / 2 + 0.01, p2[2] + sn * K.startR];
+      const s1 = [s0[0] + cs * upRad * K.upperLen, s0[1] + upY * K.upperLen, s0[2] + sn * upRad * K.upperLen];
+      const s2 = [s1[0] + cs * loRad * K.lowerLen, s1[1] + loY * K.lowerLen, s1[2] + sn * loRad * K.lowerLen];
+      parts.push(P(beam(K.tube, K.tube, s0, s1), ironMat));
+      parts.push(P(beam(K.tube, K.tube, s1, s2), ironMat));
+    }
+    const armMesh = multiMesh(parts, side < 0 ? 'crane-arm-l-mesh' : 'crane-arm-r-mesh');
+    arm.add(armMesh);
+    torso.add(arm);
+    return arm;
+  };
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+  armL.rotation.x = C.armBase;
+  armR.rotation.x = C.armBase;
+
+  /* ---------- 机载机枪（独立节点，供换弹侧倾复用 gun 节点语义） ---------- */
+  const gun = merged([
+    box(0.10, 0.12, 0.56, 0.34, 0.50, -0.46),
+    cyl(0.030, 0.030, 0.26, 0.34, 0.50, -0.80, Math.PI / 2),
+  ], darkMat, ENEMY_RIG_MAP.gun);
+  torso.add(gun);
+
+  /* 枪口焰 Sprite（沿用既有敌人枪焰贴图与尺寸） */
+  const flashSize = u(VIEW3D.fx.muzzleFlashScale);
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: getMuzzleFlashTexture(),
+    color: new THREE.Color(VIEW3D.fx.muzzleFlashColor),
+    transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  flash.scale.set(flashSize, flashSize, 1);
+  flash.position.set(u(0.34), u(0.50), u(-0.94));
+  flash.visible = false;
+  torso.add(flash);
+
+  group.userData = {
+    mats, flash, gun, head, kind: 'crane',
+    cabinMesh, lampMesh, lampMat,
+    detailMeshes: [],
+    baseTint: new THREE.Color(C.orange),
+    parts: {
+      torso, head, legs, arms: [], armL, armR, gun,
+      torsoBaseY: u(legH),
+      upperChest: torso.getObjectByName('crane-torso-armor'),
+    },
+  };
+  return group;
+}
 /**
  * 构建本地 AI 队友模型（复用敌人建模，改军服为绿色 + 绿色自发光，战场上可被一眼区分）。
  * @param {string} [color] 干员主色（来自 ally.color），缺省回落到 PALETTE3D.green
@@ -1931,10 +2220,26 @@ export function buildViewmodel(weaponId, mods = []) {
 
   const recvMesh = add(p.receiver, p.receiverAt, bodyMat);
   recvMesh.userData.role = 'body';
+  // Q1 A2：弹匣拆成独立节点 'vm-mag'（组原点=弹匣基准中心，子几何居中），其余部件不拆。
+  // 默认局部位姿与旧 add(p.mag, p.magAt) 完全一致（组 position=magAt，子块在原点）。
+  const magRest = new THREE.Vector3(u(p.magAt[0]), u(p.magAt[1]), u(p.magAt[2]));
+  const magNode = new THREE.Group();
+  magNode.name = 'vm-mag';
+  magNode.position.copy(magRest);
+  group.add(magNode);
+  const addMag = (dims, pos, mat) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(u(dims[0]), u(dims[1]), u(dims[2])), mat);
+    mesh.position.set(u(pos[0]), u(pos[1]), u(pos[2]));
+    magNode.add(mesh);
+    return mesh;
+  };
   // 弹匣 / 枪托：装了「替换型」附件就不再画基础件，否则会出现三个弹匣叠一起的怪形
-  if (!has('drum') && !has('dualmag')) add(p.mag, p.magAt, darkMat).userData.role = 'body';
+  if (!has('drum') && !has('dualmag')) addMag(p.mag, [0, 0, 0], darkMat).userData.role = 'body';
   if (!has('skeleton')) add(p.stock, p.stockAt, bodyMat).userData.role = 'body';
-  add(p.grip, p.gripAt, darkMat).userData.role = 'body';
+  const gripMesh = add(p.grip, p.gripAt, darkMat);
+  gripMesh.userData.role = 'body';
+  // Q1-fix-2：标记握把 mesh，供 buildViewmodelHands 射线实测握把截面
+  gripMesh.name = 'vm-grip';
   add(p.sight, p.sightAt, darkMat).userData.role = 'body';
 
   // ---- 枪管：长度是配件外形的第一真值 ----
@@ -2073,26 +2378,26 @@ export function buildViewmodel(weaponId, mods = []) {
       new THREE.CylinderGeometry(u(r), u(r), u(p.mag[0] * 1.5), 16), darkMat,
     );
     drum.rotation.z = Math.PI / 2; // 轴向 X：圆盘面朝侧面，玩家看得见是"鼓"
-    drum.position.set(u(p.magAt[0]), u(p.magAt[1] - p.mag[1] * 0.05), u(p.magAt[2]));
-    group.add(drum);
-    add([p.mag[0] * 0.9, 0.06, p.mag[2] * 0.9],
-      [p.magAt[0], p.magAt[1] + p.mag[1] * 0.42, p.magAt[2]], darkMat);
+    drum.position.set(0, -u(p.mag[1] * 0.05), 0);
+    drum.userData.role = 'body';
+    magNode.add(drum);
+    addMag([p.mag[0] * 0.9, 0.06, p.mag[2] * 0.9], [0, p.mag[1] * 0.42, 0], darkMat).userData.role = 'body';
   } else if (has('dualmag')) {
     // 双联弹匣：两支并排弹匣 + 中间卡箍（基础弹匣已跳过，不会叠成三支）
     for (const dx of [-1, 1]) {
-      add([p.mag[0] * 0.62, p.mag[1] * 1.02, p.mag[2] * 0.92],
-        [p.magAt[0] + dx * p.mag[0] * 0.56, p.magAt[1], p.magAt[2]], darkMat);
+      addMag([p.mag[0] * 0.62, p.mag[1] * 1.02, p.mag[2] * 0.92],
+        [dx * p.mag[0] * 0.56, 0, 0], darkMat).userData.role = 'body';
     }
-    add([p.mag[0] * 1.86, 0.024, p.mag[2] * 0.62],
-      [p.magAt[0], p.magAt[1] - p.mag[1] * 0.16, p.magAt[2]], bodyMat);
+    addMag([p.mag[0] * 1.86, 0.024, p.mag[2] * 0.62],
+      [0, -p.mag[1] * 0.16, 0], bodyMat).userData.role = 'body';
   } else if (has('extmag')) {
     // 扩容弹匣：底部延伸段（容量数值在 cmd 层，这里给可读的外形差）
-    add([p.mag[0] * 0.96, 0.10, p.mag[2] * 0.96],
-      [p.magAt[0], p.magAt[1] - p.mag[1] / 2 - 0.05, p.magAt[2]], darkMat);
+    addMag([p.mag[0] * 0.96, 0.10, p.mag[2] * 0.96],
+      [0, -p.mag[1] / 2 - 0.05, 0], darkMat).userData.role = 'body';
   } else if (has('fastmag')) {
     // 快拆弹匣：井口一圈亮色卡扣
-    add([p.mag[0] * 1.14, 0.028, p.mag[2] * 1.14],
-      [p.magAt[0], p.magAt[1] + p.mag[1] / 2 + 0.014, p.magAt[2]], bodyMat);
+    addMag([p.mag[0] * 1.14, 0.028, p.mag[2] * 1.14],
+      [0, p.mag[1] / 2 + 0.014, 0], bodyMat).userData.role = 'body';
   }
 
   if (has('bipod')) {
@@ -2134,23 +2439,9 @@ export function buildViewmodel(weaponId, mods = []) {
       [0, p.stockAt[1], p.stockAt[2] + p.stock[2] / 2 + 0.045], bodyMat);
   }
 
-  // 双手（第一人称代入感：右手握把、左手托护目前方）
-  // `role='hands'`：换成 GLB 枪模时要把这两块一并隐藏 —— 外部枪模没有配套手臂，
-  // 程序化的手会悬在枪托旁边，看起来像浮在半空的一块肉色方块（实测就是这么翻车的）。
-  const handMat = lowPolyMat(PALETTE3D.hand);
-  const handR = new THREE.Mesh(new THREE.BoxGeometry(u(0.12), u(0.12), u(0.22)), handMat);
-  handR.position.set(u(0.04), u(-0.15), u(-0.12));
-  handR.userData.role = 'hands';
-  group.add(handR);
-  const handL = new THREE.Mesh(new THREE.BoxGeometry(u(0.11), u(0.11), u(0.20)), handMat);
-  if (weaponId === 'pistol') {
-    // 手枪双手都握在把手上：沿用长枪的"托护木"位置会让左手飘到枪口前方（存量穿模）
-    handL.position.set(u(-0.040), u(-0.150), u(0.052));
-  } else {
-    handL.position.set(u(0.10), u(-0.12), u(-0.42));
-  }
-  handL.userData.role = 'hands';
-  group.add(handL);
+  // Q1 A1：双手挂在枪组下（后坐 / 摆动 / ADS / 奔跑倾斜全由枪组带动，手自动跟随）。
+  // 必须在本处调用：此时枪口焰 Sprite 尚未加入，Box3 实测到的就是纯枪体包围盒。
+  const hands = buildViewmodelHands(group, weaponId);
 
   // B 档：枪口焰改 Sprite（贴图加色混合）；原 Icosahedron 半径 u(0.34)*0.42 → 直径需再 ×2
   const flashTex = getMuzzleFlashTexture();
@@ -2189,10 +2480,375 @@ export function buildViewmodel(weaponId, mods = []) {
     }
   });
 
-  group.userData = { flash, muzzle: flash.position.clone(), mats: [bodyMat, darkMat] };
+  group.userData = {
+    flash, muzzle: flash.position.clone(), mats: [bodyMat, darkMat],
+    mag: magNode, magRest, hands,
+  };
   return group;
 }
 
+/**
+ * Q1-fix-2：第一人称双手模型（右手贴握把右侧 / 左手托护木下表面）。
+ *
+ * 铁律：左右手是 gunGroup 的子节点（parent 链包含视模根），不许挂相机或场景根 ——
+ * 这样后坐力、摆动、ADS、奔跑倾斜全由枪组驱动，手不需要另写同步。
+ * 【射线实测截面定位】：只对枪体网格（排除 vm-mag 与手模自身）打射线，
+ * 得到护木下表面 / 左右侧面与握把上下沿 / 左右侧面，禁止再用 magBox.max.y 当左手高度。
+ * 每只手把手套件与袖口件按 vertexColors 合并成 1 个 mesh（双手共 2 个 mesh，≤10 预算），
+ * 左手挂成独立 Group（vm-hand-l），换弹时按 leftHandWeight 在护木点与弹匣位置之间插值。
+ *
+ * @param {THREE.Group} gunGroup buildViewmodel 的枪组（此刻只含枪体几何）
+ * @param {string} weaponId 武器 id（per-weapon 微调从 VM_HANDS.perWeaponOffset 读取）
+ * @returns {{left: THREE.Group, right: THREE.Group, gripPoint: THREE.Vector3, forePoint: THREE.Vector3, gunBox: THREE.Box3, magBox: THREE.Box3, measure: object}}
+ */
+export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
+  const H = VM_HANDS;
+  const A = H.arm;
+  // 手套与袖口粗糙度不同 → 两个材质挂在同一 mesh 的 geometry groups 上，mesh 数不变（每手仍 1 mesh）。
+  // 基色是近景枪灯过曝补偿：顶点色仍严格保留 VM_HANDS 配色真值，只把渲染亮度压回战术手套/暗布料观感
+  // （手套掌面朝下受光弱，袖管受侧光强，故袖管基色再压一档以实测满足「袖子比手套暗」）
+  const gloveMat = lowPolyMat('#C8C8C8', {
+    vertexColors: true, standard: true, roughness: H.gloveRoughness, metalness: 0, flat: H.flatShading,
+  });
+  const sleeveMat = lowPolyMat('#A8A8A8', {
+    vertexColors: true, standard: true, roughness: H.sleeveRoughness, metalness: 0, flat: H.flatShading,
+  });
+  gunGroup.updateMatrixWorld(true);
+  // 全部包围盒与射线在【枪组局部坐标】里算：沿父链累乘局部 matrix，完全不经过相机/世界矩阵，
+  // 消除枪组挂在相机下带旋转/缩放时的浮点漂移（重合面命中翻转会让握把截面随姿态跳变）。
+  const localMatrix = (mesh, stopAt = gunGroup) => {
+    const chain = [];
+    let n = mesh;
+    while (n && n !== stopAt) { chain.push(n); n = n.parent; }
+    const m = new THREE.Matrix4();
+    for (let i = chain.length - 1; i >= 0; i -= 1) m.multiply(chain[i].matrix);
+    return m;
+  };
+  const localBox = (root, visibleOnly = false) => {
+    const box = new THREE.Box3();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (visibleOnly) {
+        let n = o;
+        while (n && n !== root) { if (!n.visible) return; n = n.parent; }
+      }
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      // 统一换算到 gunGroup 局部（即使 root 是 vm-mag / vm-grip 等子组）
+      const m = localMatrix(o);
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(m));
+    });
+    return box;
+  };
+  // 只按【可见枪体】取包围盒：GLB 换壳后程序化长枪管已隐藏，若仍计入会把 foreZ 推到 GLB 枪壳之外
+  const gunBox = localBox(gunGroup, true);
+  const size = gunBox.getSize(new THREE.Vector3());
+  const mag = gunGroup.getObjectByName('vm-mag');
+  if (!mag) throw new Error('buildViewmodelHands: vm-mag required');
+  const magBox = localBox(mag);
+  const magCx = (magBox.min.x + magBox.max.x) / 2 / U;
+  const magMaxY = magBox.max.y / U;
+  const magMaxZ = magBox.max.z / U;
+  const gunTopY = gunBox.max.y / U;
+  const gunMinZ = gunBox.min.z / U;
+
+  // 只测【可见枪体网格】：排除 vm-mag、手模与隐藏的程序化枪身（GLB 换壳后重测即测真实可见枪）
+  const bodyMeshes = [];
+  gunGroup.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    let n = o;
+    while (n && n !== gunGroup) {
+      if (n === mag || !n.visible || n.name === 'vm-hand-l' || n.name === 'vm-hand-r') return;
+      n = n.parent;
+    }
+    bodyMeshes.push(o);
+  });
+  // 局部空间代理网格：矩阵固定为枪组局部父链矩阵，射线在同一局部坐标系打，姿态无关
+  const bodyLocal = bodyMeshes.map((m) => {
+    const p = new THREE.Mesh(m.geometry, m.material);
+    p.matrixAutoUpdate = false;
+    p.matrix.copy(localMatrix(m));
+    p.matrixWorld.copy(p.matrix);
+    return p;
+  });
+  /** 沿指定方向打射线，返回按距离排序的命中点（米，枪组局部；姿态无关） */
+  const cast = (origin, dir) => {
+    const ray = new THREE.Raycaster(
+      new THREE.Vector3(u(origin[0]), u(origin[1]), u(origin[2])),
+      new THREE.Vector3(dir[0], dir[1], dir[2]).normalize(),
+    );
+    return ray.intersectObjects(bodyLocal, false).map((h) => h.point.clone().divideScalar(U));
+  };
+
+  // ---- 护木截面：向下取上表面、向上取下表面（单面剔除需双向打），水平取左右侧面。
+  // GLB 枪壳有镂空/斜面，在 foreZ ±0.08 内扫描最近一组四面齐全的截面（步长 0.01m）。
+  const perW = H.perWeaponOffset[weaponId] || {};
+  const foreZDelta = perW.foreZDelta || 0;
+  const gripOffset = perW.gripOffset || [0, 0, 0];
+  const gunBottomY = gunBox.min.y / U;
+  const foreZ0 = gunMinZ + (size.z / U) * H.fore.zFromFront + foreZDelta;
+  let foreSec = null;
+  for (let dz = 0; dz <= 0.08 && !foreSec; dz += 0.01) {
+    for (const z of (dz === 0 ? [foreZ0] : [foreZ0 - dz, foreZ0 + dz])) {
+      const dn = cast([magCx, gunTopY + 0.05, z], [0, -1, 0]);
+      const up = cast([magCx, gunBottomY - 0.10, z], [0, 1, 0]);
+      if (!dn.length || !up.length) continue;
+      const top = dn[0].y; const bot = up[0].y;
+      if (top - bot < 0.015) continue;
+      const sy = bot + Math.min(0.02, (top - bot) * 0.35);
+      const l = cast([magCx - 0.3, sy, z], [1, 0, 0]);
+      const r = cast([magCx + 0.3, sy, z], [-1, 0, 0]);
+      if (!l.length || !r.length || r[0].x - l[0].x < 0.01) continue;
+      foreSec = { foreZ: z, handguardTopY: top, handguardBottomY: bot, leftSideX: l[0].x, rightSideX: r[0].x };
+      break;
+    }
+  }
+  if (!foreSec) throw new Error(`buildViewmodelHands: foreZ=${foreZ0.toFixed(3)} 扫描无完整截面 meshes=${bodyMeshes.length}`);
+  const { foreZ, handguardTopY, handguardBottomY, leftSideX, rightSideX } = foreSec;
+  const foreAdj = [0, 0, 0]; // 所有微调只作用于射线 origin，事后不再平移手模
+
+  // ---- 握把截面：z 按弹匣后沿 +0.022，若与握把 mesh 中心 z 偏差 >0.02 则改用握把中心 ----
+  // per-weapon gripOffset 作用于射线 origin（x/y/z），随后按该枪实测截面重新定位贴合
+  const gripMesh = gunGroup.getObjectByName('vm-grip');
+  if (!gripMesh) throw new Error('buildViewmodelHands: vm-grip required');
+  const gripBox = localBox(gripMesh);
+  const gripCenterZ = (gripBox.min.z + gripBox.max.z) / 2 / U;
+  const magRearZ = magMaxZ + H.grip.zFromMagRear;
+  const gripZ0 = Math.abs(magRearZ - gripCenterZ) > H.grip.gripCenterTol ? gripCenterZ : magRearZ;
+  // 握把起点 = 护木 / 机匣下沿与弹匣顶之间的握把顶（握把 Box3 顶，与机匣下沿误差 ≤0.004m）
+  const y_gripTop = Math.min(gripBox.max.y / U, magMaxY + 0.005);
+  const [gx, gy, gz] = gripOffset;
+  let gripSec = null;
+  for (let dz = 0; dz <= 0.06 && !gripSec; dz += 0.01) {
+    for (const z0 of (dz === 0 ? [gripZ0] : [gripZ0 - dz, gripZ0 + dz])) {
+      const z = z0 + gz;
+      const up = cast([magCx + gx, gunBottomY - 0.10, z], [0, 1, 0]);
+      if (!up.length) continue;
+      const bot = up[0].y;
+      // 握把必须有真实竖直跨度（下沿低于握把起点 ≥1cm）：滤掉打在扳机护圈/枪托上的倒置截面
+      if (bot >= y_gripTop - 0.01) continue;
+      const ym = (y_gripTop + bot) / 2; const sy = ym + gy;
+      const l = cast([magCx + gx - 0.3, sy, z], [1, 0, 0]);
+      const r = cast([magCx + gx + 0.3, sy, z], [-1, 0, 0]);
+      if (!l.length || !r.length || r[0].x - l[0].x < 0.01) continue;
+      // 握把前缘：只在握把局部 z 邻域内实测（更远处会打到护木/弹匣前缘）
+      const front = cast([magCx + gx, sy, z - 0.085], [0, 0, 1])
+        .filter((p) => p.z >= z - 0.065 && p.z <= z + 0.005);
+      const gripFrontZ = front.length ? front[0].z : gripBox.min.z / U;
+      gripSec = { gripZ: z, y_gripBottom: bot, gripLeftX: l[0].x, gripRightX: r[0].x, gripFrontZ };
+      break;
+    }
+  }
+  if (!gripSec) throw new Error(`buildViewmodelHands: gripZ=${(gripZ0 + gz).toFixed(3)} 扫描无完整截面 meshes=${bodyMeshes.length}`);
+  const { gripZ, y_gripBottom, gripLeftX, gripRightX, gripFrontZ } = gripSec;
+  const yMid = (y_gripTop + y_gripBottom) / 2;
+  const topHit = cast([magCx, gunTopY + 0.05, gripZ], [0, -1, 0]);
+  const receiverTopY = topHit.length ? topHit[0].y : handguardTopY;
+  const gripAdj = [0, 0, 0];
+
+  const forePoint = new THREE.Vector3(
+    u((leftSideX + rightSideX) / 2 + H.fore.xNudge),
+    u(handguardBottomY - H.fore.palmAboveBottom),
+    u(foreZ),
+  );
+  const gripPoint = new THREE.Vector3(
+    u(gripRightX + H.grip.palmSideOffset),
+    u(yMid),
+    u(gripZ),
+  );
+  const measure = {
+    foreZ, handguardTopY, handguardBottomY, leftSideX, rightSideX,
+    gripZ, magRearZ, y_gripTop, y_gripBottom, gripLeftX, gripRightX, gripFrontZ,
+    receiverTopY, gripOffset: gripOffset.slice(), foreZDelta,
+    foreAdj, gripAdj,
+  };
+
+  /** 涂顶点色（合并后走单材质 vertexColors） */
+  const tint = (geo, color) => {
+    const c = new THREE.Color(color);
+    const n = geo.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i += 1) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  };
+  const boxGeo = (w, h, d, x, y, z, rz = 0) => {
+    const g = new THREE.BoxGeometry(u(w), u(h), u(d));
+    if (rz) g.applyMatrix4(new THREE.Matrix4().makeRotationZ(rz));
+    g.translate(u(x), u(y), u(z));
+    return g;
+  };
+  /** 沿任意方向放置渐细圆柱段（base 为起点，米坐标）；darkSide 给布料一侧压暗形成明暗面 */
+  const cone = (r0, r1, len, base, dir, q, darkSide = 0) => {
+    const g = new THREE.CylinderGeometry(u(r1), u(r0), u(len), A.radialSeg, 1);
+    if (darkSide) {
+      const pos = g.attributes.position;
+      const lit = new THREE.Color(H.sleeve);
+      const dark = lit.clone().multiplyScalar(0.65); // 布料背光侧：面向相机的一侧压暗，形成真实明暗面
+      const c = new THREE.Color();
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i += 1) {
+        c.copy(pos.getX(i) * darkSide < 0 ? dark : lit);
+        arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+    g.applyQuaternion(q);
+    g.translate(u(base.x + dir.x * len / 2), u(base.y + dir.y * len / 2), u(base.z + dir.z * len / 2));
+    return g;
+  };
+
+  const build = (isRight) => {
+    const spec = isRight ? H.right : H.left;
+    const origin = isRight ? gripPoint : forePoint;
+    const dir = new THREE.Vector3(spec.elbowOffset[0], spec.elbowOffset[1], spec.elbowOffset[2]).normalize();
+    const upperDir = new THREE.Vector3(spec.upperDir[0], spec.upperDir[1], spec.upperDir[2]).normalize();
+    const qFore = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const qUpper = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), upperDir);
+    const gloveGeos = [];
+    const sleeveGeos = [];
+    // 四指几何统一排在手套组最前，并暴露 fingerVertexCount / ranges 供分级穿模硬门精确取顶点
+    // mergeGeometries 会把 BoxGeometry 转 non-indexed（24→36 顶点），顶点区间必须按合并后计数
+    const vcount = (geo) => (geo.index ? geo.index.count : geo.attributes.position.count);
+    let fingerVerts = 0;
+    let gloveVerts = 0;
+    const ranges = {};
+    const addFinger = (geo) => {
+      const n = vcount(geo);
+      fingerVerts += n; gloveVerts += n; gloveGeos.push(geo);
+    };
+    const addGlove = (key, geo) => {
+      const n = vcount(geo);
+      ranges[key] = { start: gloveVerts, count: n };
+      gloveVerts += n; gloveGeos.push(geo);
+    };
+
+    if (isRight) {
+      // 右手：手掌贴握把右侧面（内侧面 = xr），四指绕握把前侧（-Z）扣到握把左侧，拇指在握把左侧上方
+      const G = H.grip;
+      const xr = -H.grip.palmSideOffset; // 握把右侧面相对手掌原点
+      const xl = gripLeftX - (gripRightX + H.grip.palmSideOffset);
+      const zf = gripFrontZ - gripZ; // 射线实测握把前缘
+      const yt = y_gripTop - yMid;
+      const palmW = G.palmD * 0.40; // 0.0264m
+      const distalW = (xr - xl) + 0.004;
+      for (let k = 0; k < 4; k += 1) {
+        const fy = (1.5 - k) * G.fingerGap;
+        // 近节：贴握把右侧向前（-Z）绕前缘（内侧面外让 3.2mm，贴面不深插）
+        addFinger(tint(boxGeo(0.020, G.fingerH, 0.032, xr + 0.0092, fy, zf + 0.022), H.glove));
+        // 远节：从握把前侧横跨到左侧（指尖到 gripLeftX − 0.003）
+        addFinger(tint(boxGeo(distalW, G.fingerH, 0.020, (xr + xl) / 2 - 0.0045, fy, zf + 0.012), H.glove));
+        // 指节暗纹（外侧 +X）+ 指缝阴影
+        addFinger(tint(boxGeo(G.knuckle[0], G.knuckle[1], G.knuckle[2], xr + 0.0186, fy, zf + 0.022), H.knuckle));
+      }
+      addGlove('palmMain', tint(boxGeo(palmW, G.palmH, G.palmD, xr + palmW / 2, 0, 0.004), H.glove));
+      // 掌心内侧阴影面用 knuckle 色
+      addGlove('palmShadow', tint(boxGeo(0.004, G.palmH * 0.88, G.palmD * 0.85, xr - 0.001, 0, 0.004), H.knuckle));
+      addGlove('thumb', tint(boxGeo(spec.thumb[0], spec.thumb[1], spec.thumb[2],
+        xl + G.thumbX, yt + G.thumbY, 0.006, spec.thumbTilt), H.glove));
+    } else {
+      // 左手：掌心上表面贴合 handguardBottomY（掌心中心在下 0.014m），四指内侧贴 leftSideX 向上包，
+      // 拇指斜压护木左侧上沿；指节暗纹与掌心内侧阴影用 knuckle 色
+      const L = H.fore;
+      const palmW = (rightSideX - leftSideX) + 0.002;
+      const leftRel = leftSideX - (forePoint.x / U);
+      const topRel = handguardTopY - (forePoint.y / U);
+      for (let k = 0; k < 4; k += 1) {
+        const z = (k - 1.5) * L.fingerGap;
+        const fy = L.palmH / 2 + L.fingerWrapH / 2 - 0.002;
+        addFinger(tint(boxGeo(L.fingerThick, L.fingerWrapH, L.fingerGap - 0.002,
+          leftRel - L.fingerThick / 2, fy, z), H.glove));
+        addFinger(tint(boxGeo(L.knuckle[0], L.knuckle[1], L.knuckle[2],
+          leftRel - L.fingerThick - L.knuckle[0] / 2 + 0.002,
+          L.palmH / 2 + L.fingerWrapH * 0.55, z), H.knuckle));
+      }
+      addGlove('palmMain', tint(boxGeo(palmW, L.palmH, L.palmD, 0, 0, 0), H.glove));
+      // 掌心贴合面（较窄，保证四角落在护木底面投影内，不悬空）
+      addGlove('palmShadow', tint(boxGeo(palmW * 0.60, 0.004, L.palmD * 0.60, 0, L.palmH / 2 - 0.0015, 0), H.knuckle));
+      addGlove('thumb', tint(boxGeo(spec.thumb[0], spec.thumb[1], spec.thumb[2],
+        leftRel - 0.008, topRel + 0.006, 0, -spec.thumbTilt), H.glove));
+    }
+
+    // 斜伸手臂（不再竖直下垂）：
+    // 腕箍 → 前臂袖管（两段渐细，中段窄绑带）→ 肘关节球 → 上臂袖管（独立 upperDir）→ 袖口折边
+    const zero = new THREE.Vector3(0, 0, 0);
+    // 布料明暗面：让屏幕横向一侧的八棱面压暗（band 色），形成真实立体明暗差而非均匀色块
+    const camFwd = gunGroup.parent && gunGroup.parent.isCamera
+      ? new THREE.Vector3(0, 0, -1).applyQuaternion(gunGroup.parent.getWorldQuaternion(new THREE.Quaternion()))
+      : new THREE.Vector3(0, 0, -1);
+    camFwd.applyQuaternion(gunGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
+    // 屏幕内横截袖管的左右轴（与袖管轴、视线都垂直）
+    const sideAxis = (axis) => new THREE.Vector3().crossVectors(axis, camFwd).normalize();
+    const darkSign = (q, axis) => Math.sign(new THREE.Vector3(1, 0, 0).applyQuaternion(q).dot(sideAxis(axis))) || 1;
+    // 取反：让压暗半面朝向相机可见侧（否则暗面在背面，截图左右亮度差仍是环境光梯度）
+    const dsFore = -darkSign(qFore, dir);
+    const dsUpper = -darkSign(qUpper, upperDir);
+    const foreMain = spec.forearmLen - A.bandLen;
+    const seg1 = foreMain * 0.36;
+    const seg2 = foreMain * 0.64;
+    sleeveGeos.push(tint(cone(A.wristR + 0.002, A.wristR + 0.002, A.bandLen, zero, dir, qFore), H.band));
+    sleeveGeos.push(cone(A.wristR, A.midR, seg1, dir.clone().multiplyScalar(A.bandLen), dir, qFore, dsFore));
+    sleeveGeos.push(tint(cone(A.midR + A.midBandOut, A.midR + A.midBandOut, A.midBandLen,
+      dir.clone().multiplyScalar(A.bandLen + seg1 - A.midBandLen / 2), dir, qFore), H.band));
+    sleeveGeos.push(cone(A.midR, A.elbowR, seg2,
+      dir.clone().multiplyScalar(A.bandLen + seg1), dir, qFore, dsFore));
+    const elbowPt = dir.clone().multiplyScalar(spec.forearmLen);
+    const joint = new THREE.SphereGeometry(u(A.jointR), A.radialSeg, 8);
+    joint.translate(u(elbowPt.x), u(elbowPt.y), u(elbowPt.z));
+    sleeveGeos.push(tint(joint, H.sleeve));
+    const upperLen = spec.upperLen - A.cuffLen;
+    sleeveGeos.push(cone(A.elbowR, A.upperR, upperLen, elbowPt, upperDir, qUpper, dsUpper));
+    sleeveGeos.push(tint(cone(A.upperR + A.cuffOut, A.upperR + A.cuffOut, A.cuffLen,
+      elbowPt.clone().addScaledVector(upperDir, upperLen), upperDir, qUpper), H.cuff));
+
+    const gloveGeo = mergeGeometries(gloveGeos);
+    const sleeveGeo = mergeGeometries(sleeveGeos);
+    for (const g of gloveGeos) g.dispose();
+    for (const g of sleeveGeos) g.dispose();
+    const merged = mergeGeometries([gloveGeo, sleeveGeo], true);
+    gloveGeo.dispose(); sleeveGeo.dispose();
+    const mesh = new THREE.Mesh(merged, [gloveMat, sleeveMat]);
+    mesh.name = isRight ? 'vm-hand-r-mesh' : 'vm-hand-l-mesh';
+    mesh.userData.role = 'vm-hand';
+    mesh.userData.fingerVertexCount = fingerVerts;
+    mesh.userData.gloveVertexCount = gloveVerts;
+    mesh.userData.ranges = { finger: { start: 0, count: fingerVerts }, ...ranges };
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+
+    const grp = new THREE.Group();
+    grp.name = isRight ? 'vm-hand-r' : 'vm-hand-l';
+    grp.position.copy(origin);
+    if (spec.palmOffset) grp.position.add(new THREE.Vector3(u(spec.palmOffset[0]), u(spec.palmOffset[1]), u(spec.palmOffset[2])));
+    grp.add(mesh);
+    // 供可见性探针定位手掌中心、手臂采样点与方向角（均为枪组局部米坐标）
+    const palmCenter = isRight
+      ? new THREE.Vector3(u(-H.grip.palmSideOffset / 2), 0, 0)
+      : new THREE.Vector3(0, -u(H.fore.palmH / 4), 0);
+    const sleeveSample = dir.clone().multiplyScalar(0.08); // 手腕沿 dir 0.05~0.11m 中段
+    // 手套采样点取掌心背面（朝相机可见面）中心，避免落在包围盒内部采到背景/枪身
+    const gloveSample = isRight
+      ? new THREE.Vector3(u(-H.grip.palmSideOffset + H.grip.palmD * 0.40), 0, u(0.004))
+      : new THREE.Vector3(0, -u(H.fore.palmH / 2), 0);
+    const armEnd = elbowPt.clone().addScaledVector(upperDir, spec.upperLen);
+    const sleeveSide = new THREE.Vector3(dir.y, -dir.x, 0).normalize(); // 袖管截面横向采样轴
+    // userData 中的位置用枪组场景单位（与 palmCenter / grp.position 一致）
+    grp.userData = {
+      palmCenter, dir, elbow: elbowPt.clone().multiplyScalar(U), upperDir,
+      armEnd: armEnd.clone().multiplyScalar(U),
+      armLen: spec.forearmLen + spec.upperLen, elbowOffset: spec.elbowOffset.slice(),
+      sleeveSample: sleeveSample.clone().multiplyScalar(U),
+      gloveSample: gloveSample.clone().multiplyScalar(U),
+      sleeveSide,
+    };
+    return grp;
+  };
+
+  const right = build(true);
+  const left = build(false);
+  gunGroup.add(right, left);
+  return { left, right, gripPoint, forePoint, gunBox, magBox, measure };
+}
 /** 视图模型参数表（供 renderer3d 做开火/换弹表现时读取） */
 export { VM_PARAMS };
 
@@ -2319,8 +2975,25 @@ export function upgradeViewmodel(group, weaponId) {
     // 一个都不会隐藏），切枪/换配件重建也会重新显示。装配配件（瞄具/消音器/弹鼓等，无 role）
     // 保持可见 —— 玩家花钱装的配件不能因为套了外壳就消失。
     for (const m of toHide) m.visible = false;
-    // 手也一起下线：外部枪模没有配套手臂，留着就是一只悬空的手（见 buildViewmodel 注释）
-    group.traverse((o) => { if (o.userData.role === 'hands') o.visible = false; });
+    // Q1-fix-2：GLB 枪壳接管后，按【真实可见枪体】重跑射线截面定位并重建双手
+    // （先移旧手避免其撑大 gunBox；程序化枪身已隐藏，射线只打 GLB 枪壳与可见配件；失败则回滚旧手）
+    const oldHands = {
+      left: group.getObjectByName('vm-hand-l'), right: group.getObjectByName('vm-hand-r'),
+      data: group.userData.hands,
+    };
+    if (oldHands.left) group.remove(oldHands.left);
+    if (oldHands.right) group.remove(oldHands.right);
+    try {
+      const hands = buildViewmodelHands(group, weaponId);
+      hands.left.traverse((o) => { if (o.isMesh) { o.layers.set(1); o.renderOrder = 10; o.frustumCulled = false; } });
+      hands.right.traverse((o) => { if (o.isMesh) { o.layers.set(1); o.renderOrder = 10; o.frustumCulled = false; } });
+      group.userData.hands = hands;
+    } catch (err) {
+      console.warn('[搜打撤] GLB 枪壳射线定位失败，保留程序化定位手模:', err && err.message);
+      if (oldHands.left) group.add(oldHands.left);
+      if (oldHands.right) group.add(oldHands.right);
+      group.userData.hands = oldHands.data;
+    }
     group.userData.glbShell = root;
   });
 }

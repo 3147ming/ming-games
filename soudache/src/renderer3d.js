@@ -11,17 +11,19 @@
  */
 
 import {
-  VIEW3D, PALETTE3D, POST3D, MATCH, VEHICLE, CELL,
+  VIEW3D, PALETTE3D, POST3D, MATCH, VEHICLE, CELL, ENEMY_RIG_MAP, ENEMY_MOTION, CRANE_MODEL,
 } from './config.js';
 import { buildLevel, glbEnabled } from './level3d.js';
 import { clampGrade, zoneMixAt, gradeTints } from './grade3d.js';
 import {
-  buildEnemyModel, buildAllyModel, buildViewmodel, buildItemModel, yawFromAngle, u,
+  buildEnemyModel, buildAllyModel, buildCraneBossModel, buildViewmodel, buildItemModel, yawFromAngle, u,
   buildTerminalModel, buildSwitchModel, buildAirdropBeacon, buildVehicleModel, upgradeViewmodel,
   getBloodTexture, getScorchTexture, getSmokeTexture, getFireTexture, getBulletHoleTexture,
 } from './models.js';
 import { elevationAt, cellAt } from './mapgen.js';
-import { reloadPose, reloadProgress } from './reload.js';
+import { reloadProgress } from './reload.js';
+import { reloadPoseAt } from './vm-reload.js';
+import { composeEnemyPose, craneArmAngle, craneSlamTwistAt } from './enemy-motion.js';
 import { THROWABLE_TYPES } from './throwable.js';
 import { loadGLB, glbLambert } from './assets.js';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
@@ -349,9 +351,7 @@ export class Renderer3D {
     // P4-C3 换弹三段姿态：下沉 / 侧翻 / 沿枪轴抖动。
     // 换弹中直接取曲线值（曲线本身连续），不叠加指数平滑 —— 平滑会把"弹匣落"的峰值抹平，
     // 那一下是这段动画唯一的节奏锚点。只有被打断时才用 lerp 回正。
-    this._reload = 0;
-    this._reloadRoll = 0;
-    this._reloadPump = 0;
+    this._relPose = { rx: 0, rz: 0, ox: 0, oy: 0, oz: 0, mx: 0, my: 0, mz: 0, lw: 0 };
     this._swayX = 0; // 转身惯性：yaw 角速度的低通结果（rad/s，P0-3）
     this._swayY = 0; // 转身惯性：pitch 角速度的低通结果
     this._lastYaw = null;
@@ -649,9 +649,7 @@ export class Renderer3D {
     this._vm = null;
     this._recoil = 0;
     // 换局/切枪时把枪模附加姿态归零：否则会带着上一局的下沉/甩枪偏移开局
-    this._reload = 0;
-    this._reloadRoll = 0;
-    this._reloadPump = 0;
+    this._relPose = { rx: 0, rz: 0, ox: 0, oy: 0, oz: 0, mx: 0, my: 0, mz: 0, lw: 0 };
     this._swayX = 0;
     this._swayY = 0;
     this._lastYaw = null;
@@ -671,7 +669,8 @@ export class Renderer3D {
     this.level = buildLevel(this.handle.scene, world.map, world.rng, this.handle.quality);
     this.addedContainers = new Set(world.map.containers.map((c) => c.id));
     for (const e of world.enemies) {
-      const model = buildEnemyModel(e.typeId);
+      // Q1 B2：模型工厂按表驱动 modelKind 分支（'crane' → 吊臂机械体；缺省 humanoid）
+      const model = this._createEnemyModel(e);
       this.handle.scene.add(model);
       this.enemyModels.set(e, model);
       // 真实角色模型异步接管；失败则这只敌人一直用程序化方块人。
@@ -806,12 +805,17 @@ export class Renderer3D {
     for (const e of world.enemies) {
       let model = this.enemyModels.get(e);
       if (!model) {
-        model = buildEnemyModel(e.typeId);
+        model = this._createEnemyModel(e);
         this.handle.scene.add(model);
         this.enemyModels.set(e, model);
       }
       if (e.dead) {
-        model.visible = false;
+        // Q1 B1：死亡不再立刻隐藏 —— 0.45s 倒地动画后保持（尸体保留/清理沿用现有逻辑）
+        model.visible = true;
+        model.position.set(e.x, u(elevationAt(world.map, e.x, e.y)), e.y);
+        model.rotation.y = yawFromAngle(e.angle);
+        if (model.userData.flash) model.userData.flash.visible = false;
+        this._animateEnemy(model, e, world, dt);
         continue;
       }
       model.visible = true;
@@ -832,6 +836,8 @@ export class Renderer3D {
       if (model.userData._lastFx !== fxKey) {
         model.userData._lastFx = fxKey;
         for (const m of model.userData.mats) {
+          // Q1-fix-2：头舱红灯带是 MeshBasicMaterial（toneMapped:false），无 emissive，受击闪红跳过
+          if (!m.emissive) continue;
           if (marked) m.emissive.setHex(0x7a0f12).multiplyScalar(1.8);
           else if (hf > 0) m.emissive.copy(flashColor).multiplyScalar(0.6 * hf);
           // #P0-2：空闲帧还原到敌人底亮度自发光（而非纯黑），保证暗处可见
@@ -910,6 +916,7 @@ export class Renderer3D {
       if (model.userData._lastFx !== fxKey) {
         model.userData._lastFx = fxKey;
         for (const m of model.userData.mats) {
+          if (!m.emissive) continue;
           if (hf > 0) m.emissive.copy(flashColor).multiplyScalar(0.6 * hf);
           else if (m.userData.baseEmissive) m.emissive.copy(m.userData.baseEmissive);
           else m.emissive.setRGB(0, 0, 0);
@@ -1039,6 +1046,31 @@ export class Renderer3D {
    * @param {number} dt 帧间隔秒
    * @returns {void}
    */
+  /**
+   * Q1 B2：按表驱动选择敌人模型工厂（config.BOSSES.*.modelKind）。
+   * @param {object} e 敌人实体
+   * @returns {THREE.Group} 模型
+   */
+  _createEnemyModel(e) {
+    const def = e && e.def;
+    if (def && def.modelKind === 'crane') return buildCraneBossModel();
+    return buildEnemyModel(e.typeId);
+  }
+
+  /**
+   * Q1 B1：按 ENEMY_RIG_MAP 取动作节点（禁止在动作代码里写死节点名）。
+   * @param {THREE.Group} model 敌人模型
+   * @returns {{torso:THREE.Object3D|null, head:THREE.Object3D|null, gun:THREE.Object3D|null}}
+   */
+  _rigOf(model) {
+    const p = model.userData.parts || {};
+    return {
+      torso: model.getObjectByName(ENEMY_RIG_MAP.torso) || p.torso || null,
+      head: model.getObjectByName(ENEMY_RIG_MAP.head) || p.head || null,
+      gun: model.getObjectByName(ENEMY_RIG_MAP.gun) || p.gun || null,
+    };
+  }
+
   _animateEnemy(model, e, world, dt) {
     // GLB 角色接管后走骨骼动画；两套动画绝不能同时对同一副骨架生效。
     if (model.userData.mixer) {
@@ -1047,6 +1079,12 @@ export class Renderer3D {
     }
     const p = model.userData.parts;
     if (!p) return;
+    // Q1 B2：吊臂机械 Boss 走专用步态/机械动作，普通敌人走人形步态
+    if (model.userData.kind === 'crane') {
+      this._animateCrane(model, e, world, dt);
+      this._applyEnemyMotion(model, e, world, dt);
+      return;
+    }
     const t = world.time || 0;
     const seed = (e.id || 0) * 1.7; // 让每个敌人的相位错开，避免整齐划一
     const moving = Boolean(e.wantsMove);
@@ -1090,6 +1128,104 @@ export class Renderer3D {
       } else {
         p.head.rotation.y = Math.sin(t * 0.6 + seed) * 0.4;
       }
+    }
+    // Q1 B1：受击后仰 / 死亡倒地 / 换弹侧倾（优先级 死亡 > 受击 > 换弹）
+    this._applyEnemyMotion(model, e, world, dt);
+  }
+
+  /**
+   * Q1 B2：吊臂机械 Boss 专用程序化动画（复用普通敌人的 walkPhase 语义）。
+   * 落箱抬臂：dropWarn 期间右臂抬到 armLift（-0.6rad），判定瞬间 0.2s 内下砸回位；
+   * 横扫前摆：slamCd 由 ≤0 跳升（触发横扫）时躯干水平扭转 slamTwist 再回（0.3s）。
+   * 纯视觉驱动：不读/不改 dropDamage、dropWarn、dropRadius、slam 数值与 CD。
+   * @param {THREE.Group} model 吊臂模型
+   * @param {object} e 敌人实体（只读）
+   * @param {object} world 战局
+   * @param {number} dt 帧间隔秒
+   */
+  _animateCrane(model, e, world, dt) {
+    const p = model.userData.parts;
+    const ud = model.userData;
+    const t = world.time || 0;
+    const d = Number(dt) || 0;
+    const moving = Boolean(e.wantsMove);
+    for (const leg of p.legs || []) {
+      if (!leg || !leg.hip) continue;
+      const sw = moving ? Math.sin(e.walkPhase || 0) * 0.30 : 0;
+      leg.hip.rotation.x += (sw - leg.hip.rotation.x) * Math.min(1, d * 10);
+    }
+    p.torso.position.y = p.torsoBaseY + (moving ? Math.abs(Math.sin(e.walkPhase || 0)) * u(0.02) : 0);
+    p.torso.rotation.x = moving ? 0.05 : 0.02;
+    p.torso.rotation.z = moving ? Math.sin(e.walkPhase || 0) * 0.02 : 0;
+    if (p.head) {
+      const seed = (e.id || 0) * 1.7;
+      if (e.state === 'COMBAT' || e.state === 'SUSPICIOUS') p.head.rotation.y *= Math.max(0, 1 - d * 6);
+      else p.head.rotation.y = Math.sin(t * 0.5 + seed) * 0.25;
+    }
+    // 落箱抬臂
+    const warn = !!e.dropWarn;
+    if (ud.prevWarn === undefined) ud.prevWarn = false;
+    if (ud.prevWarn && !warn) ud.craneDropSlamT = 0;
+    ud.prevWarn = warn;
+    if (warn) ud.craneDropSlamT = -1;
+    else if (ud.craneDropSlamT != null && ud.craneDropSlamT >= 0) ud.craneDropSlamT += d;
+    if (p.armR) p.armR.rotation.x = craneArmAngle(warn, ud.craneDropSlamT != null ? ud.craneDropSlamT : -1);
+    if (p.armL) p.armL.rotation.x = craneArmAngle(false, -1);
+    // 横扫前摆：slamCd 从 ≤0 被 trySlam 重置为 slamInterval → 跳升 > 0.5 视为触发
+    const cd = Number(e.slamCd);
+    if (ud.prevSlamCd != null && Number.isFinite(cd) && cd > ud.prevSlamCd + 0.5) ud.craneSlamT = 0;
+    ud.prevSlamCd = cd;
+    let twist = 0;
+    if (ud.craneSlamT != null && ud.craneSlamT < CRANE_MODEL.slamS) {
+      twist = craneSlamTwistAt(ud.craneSlamT);
+      ud.craneSlamT += d;
+    }
+    p.torso.rotation.y = twist;
+  }
+
+  /**
+   * Q1 B1：受击后仰 / 死亡倒地 / 换弹侧倾的统一应用（纯函数 composeEnemyPose 裁决优先级）。
+   * @param {THREE.Group} model 敌人模型
+   * @param {object} e 敌人实体（只读；hitReactT 由 applyDamage/Enemy.update 维护）
+   * @param {object} world 战局
+   * @param {number} dt 帧间隔秒
+   * @returns {void}
+   */
+  _applyEnemyMotion(model, e, world, dt) {
+    const ud = model.userData;
+    const d = Number(dt) || 0;
+    if (e.dead) {
+      if (ud.deathT == null) {
+        ud.deathT = 0;
+        // 倒地方向随机走 world.rng 的确定性 fork（不消耗战局主 rng，禁 Math.random）
+        const rng = world && world.rng && typeof world.rng.fork === 'function'
+          ? world.rng.fork(0x9e37 + (Number(e.id) || 0)) : null;
+        ud.deathDir = rng && rng.float(0, 1) < 0.5 ? 1 : -1;
+        if (ud.baseY == null) ud.baseY = model.position.y;
+      }
+      ud.deathT += d;
+      const pose = composeEnemyPose({ dead: true, deathT: ud.deathT });
+      model.rotation.x = (ud.deathDir || 1) * pose.death.angle;
+      model.position.y = (ud.baseY != null ? ud.baseY : model.position.y) - u(pose.death.sink);
+      return;
+    }
+    if (ud.deathT != null) {
+      ud.deathT = null; ud.deathDir = 0;
+      model.rotation.x = 0;
+    }
+    ud.baseY = model.position.y;
+    const rig = this._rigOf(model);
+    const hitAge = Number.isFinite(Number(e.hitReactT)) ? Number(e.hitReactT) : ENEMY_MOTION.hit.duration;
+    const reloading = !!(e.currentWeapon && e.currentWeapon.reloading);
+    const pose = composeEnemyPose({ dead: false, hitAge, reloading, timeS: world.time || 0 });
+    if (rig.head) rig.head.rotation.x = 0;
+    if (rig.gun) rig.gun.rotation.z = 0;
+    if (pose.mode === 'hit') {
+      if (rig.torso) rig.torso.rotation.x = pose.torsoX;
+      if (rig.head) rig.head.rotation.x = pose.headX;
+    } else if (pose.mode === 'reload') {
+      if (rig.torso) rig.torso.rotation.z = (rig.torso.rotation.z || 0) + pose.torsoZ;
+      if (rig.gun) rig.gun.rotation.z = pose.gunZ;
     }
   }
 
@@ -1212,26 +1348,26 @@ export class Renderer3D {
     const recoilY = u(vm.recoilKick * 0.5) * this._recoil;
     const recoilRot = vm.recoilRot * this._recoil;
 
-    // 换弹（P4-C3 三段节奏）：姿态由 reload.js 的纯函数曲线给出 ——
-    // 退弹匣时枪身沉到最低并侧翻最多，插弹匣回抬一点，拉机柄时沿枪轴抖一记再回正。
-    // 曲线首尾都是 0，所以"开始/结束"本身没有跳变；只有被切枪或进车打断时，
-    // 才用 reloadLerp 把残留姿态衰减回去（那时玩家注意力已不在枪上，平滑即可）。
+    // 换弹（Q1 A3 四段关键帧）：姿态由 vm-reload.js 纯函数 reloadPoseAt 给出 ——
+    // 卸弹匣前倾/右倾 + 弹匣独立节点下移，插弹匣上顶拍实，上膛后拉（或闭膛拍匣），复位。
+    // 首尾都是 0 所以开始/结束无跳变；reloading 时直接贴目标姿态（保证探头读到的 p 精确），
+    // 被切枪/死亡/开背包打断后 reloading=false，用 reloadLerp 把残留姿态衰减回 0（防卡手）。
     const rw = player.currentWeapon;
-    const reloading = !!(rw && rw.reloading);
+    const reloading = !!(rw && rw.reloading && !player.dead);
+    const rel = this._relPose;
     if (reloading) {
-      const pose = reloadPose(reloadProgress(rw.reloadTimer, rw.reloadTotal));
-      this._reload = pose.drop;
-      this._reloadRoll = pose.roll;
-      this._reloadPump = pose.pump;
+      const pose = reloadPoseAt(rw.def, reloadProgress(rw.reloadTimer, rw.reloadTotal));
+      rel.rx = pose.gunRot.x; rel.rz = pose.gunRot.z;
+      rel.ox = pose.gunOffset.x; rel.oy = pose.gunOffset.y; rel.oz = pose.gunOffset.z;
+      rel.mx = pose.magOffset.x; rel.my = pose.magOffset.y; rel.mz = pose.magOffset.z;
+      rel.lw = pose.leftHandWeight;
     } else {
       const rk = 1 - Math.exp(-vm.reloadLerp * dt);
-      this._reload += (0 - this._reload) * rk;
-      this._reloadRoll += (0 - this._reloadRoll) * rk;
-      this._reloadPump += (0 - this._reloadPump) * rk;
+      rel.rx += (0 - rel.rx) * rk; rel.rz += (0 - rel.rz) * rk;
+      rel.ox += (0 - rel.ox) * rk; rel.oy += (0 - rel.oy) * rk; rel.oz += (0 - rel.oz) * rk;
+      rel.mx += (0 - rel.mx) * rk; rel.my += (0 - rel.my) * rk; rel.mz += (0 - rel.mz) * rk;
+      rel.lw += (0 - rel.lw) * rk;
     }
-    const reloadDrop = vm.reloadDrop * this._reload;
-    const reloadRoll = vm.reloadRoll * this._reloadRoll;
-    const reloadPump = u(vm.reloadPump || 0) * this._reloadPump;
 
     // 转身惯性（P0-3）：把视角的**角速度**低通成"甩枪速度"，再乘 swayAmp 变成枪模滞后位移。
     // 只动枪模、不动相机 —— 相机滞后会直接变成晕屏，这条线不能越。
@@ -1263,11 +1399,27 @@ export class Renderer3D {
 
     const ms = this._motionScale; // 减少动态效果时 = 0（换弹下沉保留：那是信息性动作，不是晕动源）
     g.position.set(
-      this._vm.x + bobX * ms + swayX * ms,
-      this._vm.y + bobY * ms - recoilY * ms + swayY * ms - u(reloadDrop),
-      this._vm.z - recoilZ * ms + reloadPump,
+      this._vm.x + bobX * ms + swayX * ms + u(rel.ox),
+      this._vm.y + bobY * ms - recoilY * ms + swayY * ms + u(rel.oy),
+      this._vm.z - recoilZ * ms + u(rel.oz),
     );
-    g.rotation.set(this._vm.rx + recoilRot * ms, this._vm.ry, this._vm.rz + (roll * ms) + reloadRoll);
+    g.rotation.set(this._vm.rx + recoilRot * ms + rel.rx, this._vm.ry, this._vm.rz + (roll * ms) + rel.rz);
+
+    // Q1 A2/A3：弹匣独立节点 'vm-mag' 位移 + 左手跟弹匣（全部在枪组局部坐标，随枪组一起动）
+    const magNode = g.userData.mag;
+    if (magNode && g.userData.magRest) {
+      const mr = g.userData.magRest;
+      magNode.position.set(mr.x + u(rel.mx), mr.y + u(rel.my), mr.z + u(rel.mz));
+    }
+    const hs = g.userData.hands;
+    if (hs && hs.left) {
+      const fx = hs.forePoint.x; const fy = hs.forePoint.y; const fz = hs.forePoint.z;
+      const tx = (magNode ? magNode.position.x : fx) + u(0.004);
+      const ty = (magNode ? magNode.position.y : fy) + u(0.010);
+      const tz = magNode ? magNode.position.z : fz;
+      const w = rel.lw;
+      hs.left.position.set(fx + (tx - fx) * w, fy + (ty - fy) * w, fz + (tz - fz) * w);
+    }
 
     // 枪口火光
     const flash = player.muzzleFlash > 0;
