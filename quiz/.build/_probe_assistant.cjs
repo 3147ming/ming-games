@@ -93,8 +93,10 @@ const idxHtml = fs.readFileSync(path.join(ROOT, 'quiz/index.html'));
 const swJs = fs.readFileSync(path.join(ROOT, 'quiz/sw.js'), 'utf8');
 ck('6a. _deploy_gym/quiz/data/assistant.json 与 quiz/data 字节完全一致',
   localAssist.equals(rawData), md5(localAssist) + ' vs ' + md5(rawData));
-ck('6b. index.html 含 QAAssistant / qaAssistantBar 且体积 < 750KB（题库未内联）',
-  idxHtml.length < 750 * 1024 && /QAAssistant/.test(idxHtml.toString('utf8')) && /qaAssistantBar/.test(idxHtml.toString('utf8')),
+/* 阈值由 750KB 上调至 800KB：C语言期末卷二次优化把 18 道大题 gcc 实测 samples 内联进 CFINAL_REVIEW
+   并新增测试用例/进度/章节专项 UI，题库分片仍在外部未内联。 */
+ck('6b. index.html 含 QAAssistant / qaAssistantBar 且体积 < 800KB（题库未内联）',
+  idxHtml.length < 800 * 1024 && /QAAssistant/.test(idxHtml.toString('utf8')) && /qaAssistantBar/.test(idxHtml.toString('utf8')),
   idxHtml.length + ' B');
 ck('6c. sw.js 含 ./data/assistant.json 与 quiz- VERSION 前缀',
   /['"]\.\/data\/assistant\.json['"]/.test(swJs) && /var\s+VERSION\s*=\s*['"]quiz-/.test(swJs));

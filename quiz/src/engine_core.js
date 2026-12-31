@@ -302,11 +302,14 @@ function addWeak(item){
     if(!ex.qtype&&item.qtype)ex.qtype=item.qtype;
     if(!ex.img&&item.img)ex.img=item.img;
     if(!ex.solImg&&item.solImg)ex.solImg=item.solImg;
+    if(item.rev)ex.rev=item.rev;
+    if(item.srcTag)ex.srcTag=item.srcTag;
   }else{
     a.push({n:1,t:Date.now(),type:item.type,diff:item.diff,q:item.q,a:item.a,
       opts:item.opts?item.opts.slice():null,code:item.code,exp:item.exp,sol:item.sol,steps:item.steps,
       fillin:item.fillin,pick:item.pick||null,src:item.src||null,tag:item.tag||'',srs:srsInit(),
-      qtype:item.qtype||'',img:item.img||null,solImg:item.solImg||null});
+      qtype:item.qtype||'',img:item.img||null,solImg:item.solImg||null,
+      rev:item.rev||0,srcTag:item.srcTag||''});
   }
   saveWeak(a);
 }

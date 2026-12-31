@@ -426,6 +426,7 @@ function applySection(qs){
 function formName(f){return f==='code'?'⌨️ 敲代码':(f==='fill'?'✍️ 填空':(f==='calc'?'📐 计算题':(f==='proof'?'🧠 证明题':(f==='tf'?'✓ 判断题':'🎯 选择'))));}
 function formOf(q){
   if(!q)return 'choice';
+  if(q.type==='proof'&&q.hand)return 'code';
   if(q.type==='proof')return 'proof';
   if(q.type==='calc')return 'calc';
   if(q.type==='tf')return 'tf';
@@ -475,6 +476,15 @@ function toForm(q,form){
   if(form==='code'){
     if(!(nq.sol||nq.steps||nq.task))return null;
     nq.opts=null;nq.fillin=0;nq.hand=true;nq.form='code';
+    if(nq.prog){
+      nq.lang='c';nq.tag='c';
+      if(!nq.task)nq.task={t:String(nq.q||''),lang:'c',ex:'',tip:(nq.steps||[]).slice(0,3).join('；')};
+      if(nq.task&&nq.task.lang!=='c')nq.task.lang='c';
+    }
+    return nq;
+  }
+  if(form==='proof'&&nq.prog){
+    nq.type='proof';nq.prog=1;nq.opts=null;nq.fillin=0;nq.hand=false;nq.form='proof';
     return nq;
   }
   return null;
@@ -482,8 +492,15 @@ function toForm(q,form){
 /* 可切换形态清单（含当前形态）；只有 2 个及以上才会显示「重新选择题型」按钮 */
 function formOptions(q){
   /* 判断 / 计算 / 证明题不提供换形态：判断题只有两项，硬派生四选一会冒出
-     「以上都不对 / 不确定」这种废选项；计算与证明题靠解题过程，换成四选一就失去意义。 */
+     「以上都不对 / 不确定」这种废选项；计算与证明题靠解题过程，换成四选一就失去意义。
+     例外：本卷 18 道 prog 编程大题允许在「编程自评」与「💻 敲代码手写」间切换。 */
   var _t=q&&q.type;
+  if(_t==='proof'&&q&&q.prog){
+    return [
+      {k:'proof',n:'编程自评',d:'看要求自写，对照参考程序自评'},
+      {k:'code',n:'💻 敲代码手写',d:'在编辑器里写代码（C语言 C89），支持 AI 批改与离线自评'}
+    ];
+  }
   if(_t==='proof'||_t==='calc'||_t==='tf')return [{k:_t,n:formName(_t),d:'本类题型固定'}];
   var cur=formOf(q),out=[{k:cur,n:formName(cur),d:'当前形态'}];
   ['choice','fill','code'].forEach(function(f){
@@ -722,6 +739,45 @@ function clearScratch() {
 /* Esc 关闭草稿板（不影响 1-4 / Enter 答题） */
 document.addEventListener('keydown', function (e) { if (scratchOpen && e && e.key === 'Escape') { closeScratch(true); } });
 /* ---------- 答题页 ---------- */
+/* ===== C语言期末卷二次优化：测试用例展示 + 代码一键复制 ===== */
+function renderSamplesBox(parentEl,samples){
+  if(!parentEl||!Array.isArray(samples)||!samples.length)return null;
+  var box=h('div','qsamples');
+  box.appendChild(ht('div','qsamples-t','📋 测试用例参考（可用 Dev-C++ 实测）'));
+  samples.forEach(function(s){
+    s=s||{};
+    var row=h('div','qsample-row');
+    row.appendChild(ht('span','qsample-in','输入：'+(String(s.in==null?'':s.in)===''?'无需输入，直接运行':String(s.in))));
+    row.appendChild(ht('span','qsample-out','　期望输出：'+(String(s.out==null?'':s.out)===''?'（无输出）':String(s.out))));
+    if(s.note)row.appendChild(ht('span','qsample-note','　'+String(s.note)));
+    box.appendChild(row);
+  });
+  parentEl.appendChild(box);
+  return box;
+}
+function copyCodeBtn(text,label){
+  var b=ht('button','qcopybtn',label||'📄 复制代码');
+  b.type='button';
+  b.onclick=function(e){
+    if(e&&e.stopPropagation)e.stopPropagation();
+    var s=String(typeof text==='function'?text():text);
+    var done=function(){toast('✅ 已复制，可直接粘贴到 Dev-C++ 中编译运行');};
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(s).then(done).catch(function(){fallbackCopy(s,done);});
+    }else fallbackCopy(s,done);
+  };
+  return b;
+}
+function fallbackCopy(s,done){
+  try{
+    var ta=document.createElement('textarea');ta.value=s;
+    ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);ta.select();
+    document.execCommand('copy');
+    if(ta.parentNode)ta.parentNode.removeChild(ta);
+    done();
+  }catch(e){toast('⚠️ 复制失败，请手动选中代码复制');}
+}
 function showQuestion(){
   assertQAState('showQuestion');
   if(quizOver)return;
@@ -820,7 +876,7 @@ function showQuestion(){
           qlist[qidx]=nq;
           closeOverlay(ov);
           showQuestion();
-          toast('已切成「'+formName(f.k)+'」');
+          toast('已切成「'+(f.n||formName(f.k))+'」');
         };
         _dr.appendChild(b);
       });
@@ -854,7 +910,12 @@ function showQuestion(){
   if(Q.code||Q.hand){
     qbox.className='qbox fill hascode';
     qbox.appendChild(ht('div','qlead',Q.q));
-    if(Q.code){var pre=h('pre','codeblk');pre.textContent=Q.code;qbox.appendChild(pre);}
+    if(Q.code){
+      var cw=h('div','qcodewrap');
+      var pre=h('pre','codeblk');pre.textContent=Q.code;cw.appendChild(pre);
+      if(Q.prog&&Q.isFix)cw.appendChild(copyCodeBtn(Q.code,'📄 复制原代码'));
+      qbox.appendChild(cw);
+    }
     if(Q.hand&&Q.task){qbox.appendChild(ht('div','hint','样例：'+Q.task.ex+'　（'+Q.task.tip+'）'));}
     if(Q.fillin)qbox.appendChild(ht('div','hint','✍️ 把空缺处该填的代码写进下面的输入框'));
   }else{qbox.textContent=Q.q;}
@@ -864,8 +925,9 @@ function showQuestion(){
   // P0-5：AI 生成的题标注「未审核」，提醒答案未经人工核对
   if(Q&&Q.ai)card.appendChild(ht('div','hint','🤖 AI 生成题 · 未审核（答案未经人工核对，书架「🗑 清空 AI 补充题」可删）'));
   // 选项 / 手写输入 / 填空
-  if(Q&&Q.type==='proof'){
-    /* 证明题：写过程 → 对照参考答案自评（无法自动判分，也不假装判得准） */
+  if(Q&&Q.type==='proof'&&!Q.hand){
+    /* 证明题 / 编程自评：写过程 → 对照参考答案自评（无法自动判分，也不假装判得准）；
+       prog 题切到「💻 敲代码手写」时 Q.hand=true，走下面的手写编辑器分支 */
     var pw=h('div');pw.style.marginTop='6px';
     var pta=document.createElement('textarea');
     pta.className='provinp';pta.rows=7;
@@ -880,8 +942,11 @@ function showQuestion(){
         clearNode(pbox);
         var t1=h('div','hint',(Q.prog?'改法要点：':'结论：')+String(Q.a||''));
         pbox.appendChild(t1);
+        if(Q.prog)renderSamplesBox(pbox,Q.samples);
         if(Q.sol){
-          pbox.appendChild(ht('div','hint',Q.prog?'✅ 参考程序（已用 gcc 实测通过）：':'完整证明：'));
+          var solH=ht('div','hint',Q.prog?'✅ 参考程序（已用 gcc 实测通过）：':'完整证明：');
+          if(Q.prog)solH.appendChild(copyCodeBtn(Q.sol,'📄 复制参考代码'));
+          pbox.appendChild(solH);
           var sp=h('pre','fsol-code');sp.textContent=String(Q.sol);sp.style.cssText='max-height:none;white-space:pre-wrap;word-break:break-word;margin:4px 0 6px;font-size:13px';pbox.appendChild(sp);
         }
         if(Q.steps){
@@ -908,8 +973,20 @@ function showQuestion(){
     ta.className='codeinp';ta.rows=6;
     ta.placeholder='// 写你的代码（JS 可直接自测）';
     ta.setAttribute('autocapitalize','off');ta.setAttribute('autocorrect','off');ta.setAttribute('spellcheck','false');
+    var _cfC=(Q&&Q.prog&&(Q.lang==='c'||Q.tag==='c'));
+    if(_cfC){
+      ta.placeholder='// 用 C 语言 C89（Dev-C++）编写程序，写完点「🤖 提交 AI 评判」或对照参考自评';
+      if(Q._draft!=null)ta.value=String(Q._draft);
+      else if(Q.isFix)ta.value=String(Q.code||'');
+      else ta.value='#include <stdio.h>\n\nint main(void)\n{\n    \n    return 0;\n}\n';
+      ta.oninput=function(){Q._draft=ta.value;};
+    }
     var edWrap=h('div');card.appendChild(edWrap);
     codeEditor(edWrap,ta);        /* textarea 由 codeEditor 挂进高亮层，别再 card.appendChild(ta) */
+    var edTools=h('div','qedtools');
+    edTools.appendChild(copyCodeBtn(function(){return ta.value;},'📄 复制我写的代码'));
+    card.appendChild(edTools);
+    if(Q.prog)renderSamplesBox(card,Q.samples);
     var hr=h('div','row');
     var runB=h('button','btn runbtn','▶ 运行自测');runB.style.flex='1';
     runB.title='本地执行题目样例、对比期望值（Ctrl+Shift+Enter）';
@@ -1213,12 +1290,13 @@ function markUnknown(){
   /* 首次作答才结算（记薄弱题 / 记自适应窗口）；重试后再按「不会」不再重复记 */
   var first=!(Q&&Q.settled);
   if(Q)Q.settled=true;
+  if(first&&typeKey==='b:cfinal')cfinalRecordStat(Q,false);
   var recorded=false;
   var _promoTip='';   /* C7：挑战反馈文案（结算后 promoCorrect 已清零，必须先取） */
   if(first){
     answeredCount++;   /* 4.0.1-2：点「不会」也算作答过（自动模式结算分母） */
     if(Q&&!reviewMode&&!Q.hand){
-      addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:'（不会）',tag:Q.tag||'',src:Q.src,rev:(typeKey==='b:cfinal'?1:Q.rev),srcTag:(typeKey==='b:cfinal'?'cfinal':Q.srcTag),time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       recorded=true;
     }
     /* C2：SRS 复习里点「不会」—— 该题间隔重置，due 改为明天，不再连续出现 */
@@ -1281,6 +1359,7 @@ function answer(correct,given,ans,btn,opt){
   /* 首次 / 重试分层：重试只给 +5 学习奖励 —— 不扣分、不重复记薄弱题、不重复记窗口、不重复升降档 */
   var first=!(Q&&Q.settled);
   if(Q)Q.settled=true;
+  if(first&&typeKey==='b:cfinal')cfinalRecordStat(Q,!!correct);
   curAnsCorrect=!!correct;   /* C1 二批：草稿板「收起」后据此重新计时（重试答对也算） */
   if(reviewMode){
     if(btn)markChosen(btn,ans);else lockOpts();
@@ -1333,7 +1412,7 @@ function answer(correct,given,ans,btn,opt){
         /* P1-2：回顾里答错要计数 +1（此前只提示「保留」，次数不会涨） */
         var _wk=(Q&&Q.weak)||{};
         addWeak({type:(typeKey==='b:cfinal'?'b:code':(_wk.type||typeKey)),diff:_wk.diff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,
-          code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src,qtype:Q.type||_wk.qtype||null,img:Q.img||_wk.img||null,solImg:Q.solImg||_wk.solImg||null});
+          code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:given||null,tag:Q.tag||'',src:Q.src,rev:(typeKey==='b:cfinal'?1:Q.rev),srcTag:(typeKey==='b:cfinal'?'cfinal':Q.srcTag),qtype:Q.type||_wk.qtype||null,img:Q.img||_wk.img||null,solImg:Q.solImg||_wk.solImg||null});
         fbR.textContent='❌ 正确答案：'+ans+'（保留在薄弱题，错误次数 +1）';
       }
       appendSol(fbR,Q);appendSteps(fbR,Q);appendExp(fbR,Q);appendSrc(fbR,Q);if(canRewrite(Q))appendRewriteChip(fbR);appendNextChip(fbR);
@@ -1356,7 +1435,7 @@ function answer(correct,given,ans,btn,opt){
       if(_pen){score-=5;}
       /* 首次答错也沉淀进薄弱题（结算页文案一直说「错题会进薄弱题」，之前只有「😵 不会」会记）。
          重试答错不重复记 —— 同一题只留一条。 */
-      if(Q&&!Q.hand)addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
+      if(Q&&!Q.hand)addWeak({type:(typeKey==='b:cfinal'?'b:code':typeKey),diff:curDiff,q:Q.q,a:Q.a,opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,fillin:Q.fillin,pick:(given==null?null:String(given)),tag:Q.tag||'',src:Q.src,rev:(typeKey==='b:cfinal'?1:Q.rev),srcTag:(typeKey==='b:cfinal'?'cfinal':Q.srcTag),time:Date.now(),qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
       /* P2-A1：本局错题回顾（手写题不进来：重练要再烧一次 AI 评判） */
       if(Q&&!Q.hand&&Q.q)roundWrong.push({q:Q.q,a:Q.a,given:(given==null?'（未作答）':String(given)),opts:Q.opts?Q.opts.slice():null,code:Q.code,exp:Q.exp,sol:Q.sol,steps:Q.steps,src:Q.src,tag:Q.tag||'',type:Q.type,fillin:Q.fillin,qtype:Q.type||(Q.fillin?'fill':'choice'),img:Q.img||null,solImg:Q.solImg||null});
     }
@@ -1798,7 +1877,8 @@ function cfinalCountFor(k){
   var m=0;arr.forEach(function(x){if(x.kind===k)m++;});return m;
 }
 function cfinalMakeQ(it){
-  var base={q:it.q,a:it.a,exp:it.exp||'',topic:it.topic||'',src:'C语言期末重点复习卷',tag:'c'};
+  var base={q:it.q,a:it.a,exp:it.exp||'',topic:it.topic||'',src:'C语言期末重点复习卷',tag:'c',
+    cfKind:it.kind||'',srcTag:'cfinal',_cfKind:it.kind||''};
   if(it.kind==='choice'){
     base.type='choice';base.fillin=0;
     base.alts=(it.alts||[]).slice(0,3);
@@ -1824,6 +1904,14 @@ function cfinalMakeQ(it){
   if(it.code)base.code=it.code;
   base.sol=it.sol||'';
   base.steps=it.steps||[];
+  base.samples=it.samples||[];
+  base.isFix=(it.kind==='fix')?1:0;
+  base.lang='c';
+  base.task={
+    t:String(it.q||base.q),lang:'c',
+    ex:(it.samples||[]).slice(0,2).map(function(s){return '输入 ['+(String(s.in==null?'':s.in)===''?'无需输入':String(s.in))+'] → 输出 ['+(String(s.out==null?'':s.out)===''?'（无输出）':String(s.out))+']';}).join('；'),
+    tip:(it.steps||[]).slice(0,3).join('；')
+  };
   return base;
 }
 function cfinalBuildList(group){
@@ -1835,6 +1923,77 @@ function cfinalBuildList(group){
   });
   return shuffle(pool).map(cfinalMakeQ);
 }
+/* ===== C语言期末卷二次优化：本地进度追踪 + 新入口构造函数 ===== */
+var CFINAL_PROG_KEY='bt_qa_cfinal_prog_v1';
+var CFINAL_CHAPTERS=[
+  '第1章 C语言概述',
+  '第2章 数据类型、运算符与表达式',
+  '第3章 顺序结构程序设计',
+  '第4章 选择结构',
+  '第5章 循环结构',
+  '第6章 数组',
+  '第7章 函数',
+  '第8章 指针'
+];
+function cfinalLoadProg(){
+  try{var o=JSON.parse(S.getItem(CFINAL_PROG_KEY)||'{}');return (o&&o.items&&typeof o.items==='object')?o:{items:{}};}catch(e){return {items:{}};}
+}
+function cfinalSaveProg(o){try{safeSet(CFINAL_PROG_KEY,JSON.stringify(o));}catch(e){}}
+function cfinalStatKeyByQ(Q){
+  if(!Q)return '';
+  var k=Q.cfKind||Q._cfKind||'';
+  return k?(k+'|'+Q.q):String(Q.q||'');
+}
+function cfinalRecordStat(Q,isOk){
+  if(!Q||typeKey!=='b:cfinal')return;
+  var k=cfinalStatKeyByQ(Q);
+  if(!k)return;
+  var d=cfinalLoadProg(),e=d.items[k]||{r:0,w:0,streak:0,last:0};
+  if(isOk){e.r=(e.r||0)+1;e.streak=(e.streak||0)+1;}
+  else{e.w=(e.w||0)+1;e.streak=0;}
+  e.last=Date.now();d.items[k]=e;cfinalSaveProg(d);
+}
+function cfinalProgSummary(){
+  var arr=cfinalItems(),d=cfinalLoadProg(),done=0,r=0,w=0,chapterDone={};
+  arr.forEach(function(it){
+    var e=d.items[it.kind+'|'+it.q];
+    if(e){done++;r+=e.r||0;w+=e.w||0;if(it.topic)chapterDone[it.topic]=(chapterDone[it.topic]||0)+1;}
+  });
+  return {done:done,total:arr.length,acc:(r+w)?Math.round(r/(r+w)*100):0,r:r,w:w,items:d.items,chapterDone:chapterDone};
+}
+function cfinalWrongItems(){
+  var d=cfinalLoadProg();
+  return cfinalItems().filter(function(it){var e=d.items[it.kind+'|'+it.q];return e&&(e.w||0)>0&&(e.streak||0)<2;});
+}
+function cfinalUnseenItems(){
+  var d=cfinalLoadProg();
+  return cfinalItems().filter(function(it){var e=d.items[it.kind+'|'+it.q];return !e||!((e.r||0)+(e.w||0));});
+}
+function cfinalMiniQuizItems(){
+  var arr=cfinalItems(),quota={choice:7,tf:6,fill:4,read:2,prog:1},out=[];
+  Object.keys(quota).forEach(function(k){
+    var pool=arr.filter(function(it){return k==='prog'?((it.kind==='fix'||it.kind==='write')):(it.kind===k);});
+    out=out.concat(shuffle(pool).slice(0,quota[k]));
+  });
+  return shuffle(out);
+}
+function cfinalChapterItems(topic){
+  return shuffle(cfinalItems().filter(function(it){return it.topic===topic;}));
+}
+/* 通用开局：原 6 按钮与新入口共用同一套状态初始化，避免两份代码漂移 */
+function startCFinalList(list,label){
+  if(!list||!list.length){toast('题库尚未就绪，请稍后再试');return;}
+  var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
+  var _act=(typeof QALogic!=='undefined'&&QALogic.cfinalActive)?QALogic.cfinalActive(Date.now()):(Date.now()<_exp);
+  if(!_act){toast('⏰ 本专题临时入口已于 1月15日 截止下架；题目已永久收入题库，可在「编程」练习或薄弱题本中继续复习');renderShelf();return;}
+  if(typeof closeAllModals==='function')closeAllModals();
+  setQAState({reviewMode:false,autoMode:false,quizOver:false,locked:false,qaSection:'choice',handMode:false});
+  curDiff=-1;curDiffLabel='';
+  reviewOne=false;typeKey='b:cfinal';typeLabel=label||'🎯 C语言期末重点（临时）';
+  navPush('quiz');
+  qlist=list;ok=0;qidx=0;score=0;answeredCount=0;total=qlist.length;roundWrong=[];
+  promoReset();showQuestion();
+}
 function startCFinal(group){
   group=group||'all';
   var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
@@ -1843,13 +2002,7 @@ function startCFinal(group){
   var list=cfinalBuildList(group);
   if(!list.length){toast('题库尚未就绪，请稍后再试');return;}
   lastCfinalGroup=group;
-  if(typeof closeAllModals==='function')closeAllModals();
-  setQAState({reviewMode:false,autoMode:false,quizOver:false,locked:false,qaSection:'choice',handMode:false});
-  curDiff=-1;curDiffLabel='';
-  reviewOne=false;typeKey='b:cfinal';typeLabel='🎯 C语言期末重点（临时）';
-  navPush('quiz');
-  qlist=list;ok=0;qidx=0;score=0;answeredCount=0;total=qlist.length;roundWrong=[];
-  promoReset();showQuestion();
+  startCFinalList(list,'🎯 C语言期末重点（临时）');
 }
 function renderCfinalBanner(){
   var _exp=(typeof CFINAL_EXPIRE_MS!=='undefined')?CFINAL_EXPIRE_MS:Date.parse('2027-01-15T23:59:59+08:00');
@@ -1869,7 +2022,7 @@ function renderCfinalBanner(){
   var grid=h('div');grid.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:7px';
   CFINAL_GROUPS.forEach(function(g){
     var cnt=cfinalCountFor(g.k);
-    var b=h('button',null,g.label+'\n'+cnt+' 题');
+    var b=h('button','cfinal-basebtn',g.label+'\n'+cnt+' 题');
     b.type='button';
     b.style.cssText='white-space:pre-line;border:1px solid #fdba74;background:#fff;color:#9a3412;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:700;line-height:1.35;cursor:pointer';
     if(g.k==='all')b.style.cssText='white-space:pre-line;border:none;background:#ea580c;color:#fff;border-radius:10px;padding:8px 4px;font-size:12.5px;font-weight:800;line-height:1.35;cursor:pointer';
@@ -1877,6 +2030,45 @@ function renderCfinalBanner(){
     grid.appendChild(b);
   });
   card.appendChild(grid);
+  /* 二次优化：进度追踪 + 4 个新入口（原 6 按钮位置与行为完全保留） */
+  var _sum=cfinalProgSummary();
+  var pWrap=h('div','cfinal-prog');
+  pWrap.appendChild(ht('div','cfinal-prog-t',
+    _sum.done>0?('已练 '+_sum.done+' / '+_sum.total+' 题 · 累计正确率 '+_sum.acc+'%'):'尚未开刷，先从 20 题小测或章节专项开始吧'));
+  var pBar=h('div','cfinal-bar');
+  var pf=h('div','cfinal-bar-f');pf.style.width=Math.round((_sum.done/Math.max(1,_sum.total))*100)+'%';
+  pBar.appendChild(pf);pWrap.appendChild(pBar);
+  card.appendChild(pWrap);
+  var g2=h('div','cfinal-newgrid');
+  function cfNewBtn(label,fn){
+    var b=ht('button','cfinal-newbtn',label);b.type='button';b.onclick=fn;g2.appendChild(b);return b;
+  }
+  cfNewBtn('🧪 20 题考前小测',function(){
+    startCFinalList(cfinalMiniQuizItems(),'🧪 20 题考前小测');
+  });
+  cfNewBtn('🔁 只刷错题',function(){
+    var w=cfinalWrongItems();
+    if(!w.length){toast('🎉 太棒了，当前没有待攻克的错题！');return;}
+    startCFinalList(shuffle(w).map(cfinalMakeQ),'🔁 只刷错题');
+  });
+  cfNewBtn('🆕 只刷未练题',function(){
+    var u=cfinalUnseenItems();
+    if(!u.length){toast('🎉 102 题已全部练过，推荐点「只刷错题」巩固！');return;}
+    startCFinalList(shuffle(u).slice(0,40).map(cfinalMakeQ),'🆕 只刷未练题');
+  });
+  var chapPanel=h('div','cfinal-chap');chapPanel.style.display='none';
+  CFINAL_CHAPTERS.forEach(function(ch){
+    var cnt=cfinalItems().filter(function(it){return it.topic===ch;}).length;
+    var done=_sum.chapterDone[ch]||0;
+    var cb=ht('button','cfinal-chapbtn',ch+'（'+cnt+'题 · 已练 '+done+'）');
+    cb.type='button';
+    cb.onclick=function(){startCFinalList(cfinalChapterItems(ch),ch);};
+    chapPanel.appendChild(cb);
+  });
+  var chapBtn=cfNewBtn('📚 按章节专项练',function(){
+    chapPanel.style.display=(chapPanel.style.display==='none')?'block':'none';
+  });
+  card.appendChild(g2);card.appendChild(chapPanel);
   return card;
 }
 
@@ -3149,6 +3341,44 @@ function pickAlts(ans,cands){
   return out;
 }
 
+/* ===== C语言期末卷二次优化：日常「编程」刷题真正覆盖本卷 57 题 =====
+   严格语言闸：只有 ['c','all']（未设置语言档案 / 只勾 C）才混入本卷 C 题；
+   allowed===null（全语言档案）或 ['python','all'] / ['js','all'] 一律零混入。 */
+function cfinalDailyCAllowed(allowed){
+  return Array.isArray(allowed)&&allowed.length===2&&allowed.indexOf('c')>=0&&allowed.indexOf('all')>=0;
+}
+/* 按 kindFilter('choice'|'fill') 与难度 diff 构造本卷候选 Q 列表；
+   不干净（缺代码/解析/4选项/含正确答案）的条目直接丢弃，绝不硬凑废选项。 */
+function cfinalDailyPool(kindFilter,diff){
+  if(typeof POOLS==='undefined'||!POOLS||!POOLS.code)return [];
+  var lvPref=(diff<=1)?['0','1']:((diff===2)?['1','2']:['2','3','4']);
+  var buckets=['0','1','2','3','4'],all=[],prefer=[];
+  for(var _lv=0;_lv<5;_lv++){
+    var arr=POOLS.code[buckets[_lv]]||[];
+    for(var _i=0;_i<arr.length;_i++){
+      var it=arr[_i],m=(it&&it[4]&&typeof it[4]==='object')?it[4]:null;
+      if(!m||m.rev!==1||m.tag!=='c'||!m.code||!m.shortQ)continue;
+      var hasAlts=typeof it[3]==='string'&&it[3].trim().length>0;
+      var q=null;
+      if(kindFilter==='choice'){
+        if(!hasAlts)continue;
+        try{q=mkFromPool(it,arr);}catch(e){continue;}
+        if(!q||!q.code||!q.exp||!q.opts||q.opts.length!==4||q.opts.indexOf(String(q.a))<0)continue;
+        q.q=m.shortQ;q.code=m.code;q.exp=m.exp;q.tag='c';q.src='C语言期末重点复习卷';q.rev=1;
+      }else{
+        if(hasAlts&&String(m.shortQ).indexOf('___')<0)continue;
+        q={q:m.shortQ,a:String(it[1]),type:'fill',opts:null,fillin:1,alts:(typeof it[3]==='string'&&it[3].trim())?it[3].split('|').map(unPipeOpt):[],
+          code:m.code,exp:m.exp||'',tag:'c',src:'C语言期末重点复习卷',rev:1};
+        if(!q.exp)continue;
+      }
+      all.push(q);
+      if(lvPref.indexOf(buckets[_lv])>=0)prefer.push(q);
+    }
+  }
+  /* 优先档不足时用全部本卷候选补齐（仍保证优先档排在前面） */
+  if(!prefer.length)return all;
+  return prefer.concat(all.filter(function(q){return prefer.indexOf(q)<0;}));
+}
 /* 程序编写板块组题：按已掌握语言过滤，档位不够时相邻档补齐，绝不空题 */
 QA_TYPES.code.genSection=function(n,diff,sec){
   n=Math.max(1,n|0);
@@ -3195,25 +3425,27 @@ QA_TYPES.code.genSection=function(n,diff,sec){
     }
   }
   fill(poolWith(true),1500);
-  /* 本卷程序分析真题混入：仅锁定 C 单语言档案（['c','all']）的选择题板块，随机槽位替换 1~2 道带代码块真题。
-     不混概念选择题以守住编程分类「题题带代码块」规范；all 多语言档案不混入以免影响 Java/Python 分布。 */
-  if((_sec==='choice'||!_sec)&&Array.isArray(allowed)&&allowed.length===2&&allowed.indexOf('c')>=0&&allowed.indexOf('all')>=0&&typeof POOLS!=='undefined'&&POOLS&&POOLS.code){
-    var revItems=[];
-    for(var _lv=0;_lv<5;_lv++){
-      var _pa=POOLS.code[String(_lv)]||[];
-      for(var _pi=0;_pi<_pa.length;_pi++){
-        var _it=_pa[_pi],_pm=_it[4];
-        if(_pm&&_pm.rev===1&&String(_it[0]).indexOf('\n')>0&&poolTypeOf(_it)==='choice'){
-          var _pq=null;
-          try{_pq=mkFromPool(_it,_pa);}catch(e){}
-          if(_pq&&_pq.code&&_pq.opts&&_pq.opts.length===4&&_pq.exp)revItems.push(_pq);
-        }
+  /* 本卷真题混入：仅锁定 C 单语言档案（['c','all']），守住「题题带代码块 + 4 选项 + 非空解析」。
+     选择题板块约 30% 混入，填空板块按 25% 混入本卷无干扰项填空候选；全语言/非 C 档案零混入。 */
+  if(out.length&&n>0&&cfinalDailyCAllowed(allowed)){
+    if(_sec==='choice'||!_sec){
+      var revItems=shuffle(cfinalDailyPool('choice',dd));
+      var want=(n<5)?Math.min(1,n):Math.max(2,Math.min(Math.round(n*0.3),n,revItems.length));
+      want=Math.min(want,revItems.length,out.length);
+      for(var _ri=0;_ri<want;_ri++){
+        var _cand=revItems[_ri];
+        if(seen[qk(_cand)])continue;
+        out[Math.floor(Math.random()*out.length)]=_cand;
+        seen[qk(_cand)]=1;
       }
-    }
-    revItems=shuffle(revItems);
-    var _wantRev=Math.min(2,revItems.length,out.length);
-    for(var _ri=0;_ri<_wantRev;_ri++){
-      out[Math.floor(Math.random()*out.length)]=revItems[_ri];
+    }else if(_sec==='fill'){
+      var fillItems=shuffle(cfinalDailyPool('fill',dd));
+      var wantFill=Math.min(Math.round(n*0.25),out.length);
+      if(wantFill<1&&n>=4)wantFill=1;
+      wantFill=Math.min(wantFill,fillItems.length,out.length);
+      for(var _fi=0;_fi<wantFill;_fi++){
+        out[Math.floor(Math.random()*out.length)]=fillItems[_fi];
+      }
     }
   }
   /* 旧随机池兜底只留给非选择题板块：POOLS.code 的硬凑干扰项不再进选择题 */
@@ -4647,28 +4879,65 @@ function runSelfTest(Q,code,msgEl){
   finish(disp,err,logs);
 }
 
+/* AI 批改失败时的离线自评兜底：绝不跳题、绝不清空用户已写代码 */
+function showHandFallback(Q,code,reasonText,btn,msgEl){
+  clearNode(msgEl);
+  var box=h('div','qhandfb');
+  box.appendChild(ht('div','qhandfb-t','⚠️ AI 批改暂时不可用（'+String(reasonText||'网络超时')+'），已为你保留代码，请对照参考答案自评'));
+  box.appendChild(ht('div','qhandfb-l','你写的代码：'));
+  var up=h('pre','codeblk');up.textContent=String(code||'');box.appendChild(up);
+  if(Q&&Q.prog)renderSamplesBox(box,Q.samples);
+  if(Q&&Q.sol){
+    var sl=ht('div','qhandfb-l','参考程序：');
+    sl.appendChild(copyCodeBtn(Q.sol,'📄 复制参考代码'));
+    box.appendChild(sl);
+    var sp=h('pre','codeblk');sp.textContent=String(Q.sol);box.appendChild(sp);
+  }
+  if(Q&&Q.steps&&Q.steps.length){
+    box.appendChild(ht('div','qhandfb-l','评分要点：'+(Q.steps instanceof Array?Q.steps.join('；'):String(Q.steps))));
+  }else if(Q&&Q.a){
+    box.appendChild(ht('div','qhandfb-l','参考答案：'+String(Q.a)));
+  }
+  var row=h('div','qhandfb-btns');
+  var okB=ht('button','btn gold','✅ 我的代码逻辑正确（答对）');
+  var noB=ht('button','btn ghost','🔁 还有错误，记入薄弱题');
+  okB.type='button';noB.type='button';
+  var done=false;
+  function settle(isOk){
+    if(done)return;done=true;
+    okB.disabled=true;noB.disabled=true;
+    answer(isOk,code,'（离线自评）',null,{wait:1400,note:'（离线自评）'});
+  }
+  okB.onclick=function(){settle(true);};
+  noB.onclick=function(){settle(false);};
+  row.appendChild(okB);row.appendChild(noB);box.appendChild(row);
+  msgEl.appendChild(box);
+  if(msgEl.scrollIntoView){try{msgEl.scrollIntoView({block:'nearest'});}catch(e){}}
+  return box;
+}
 function submitHand(Q,code,btn,msgEl){
   if(locked)return;                 /* 已结算（答过 / 点过不会）：别让二次点击再烧一次 AI 调用 */
   if(!canJudge()){toast('✍️ 手写代码要先配置 AI（免费通道不用 Key）');return;}
   if(!String(code||'').trim()){msgEl.textContent='⚠️ 还没写代码';return;}
   var t=(Q&&Q.task)||{t:Q.q,ex:'',tip:''};
   var cfg=loadAICfg();
-  btn.disabled=true;msgEl.textContent='🤖 AI 正在评判…（最多 30 秒，超时本题不计分）';
-  var langLabel=(t.lang==='c')?'C语言':(t.lang==='js'?'JavaScript':'该语言');
-  var prompt='你在批改一道编程练习题。'+(langLabel?'（语言：'+langLabel+'）':'')+'\n题目：'+t.t+'\n样例：'+(t.ex||'')+'\n要点：'+(t.tip||'')+'\n\n学生的代码：\n```\n'+code+'\n```\n\n请判断这段代码在逻辑上是否正确完成了题目（请按该语言书写规范评判：缩进、花括号、命名、是否存在编译级错误；忽略大小写/格式/变量命名差异；明显语法错误或编译级错误判为不正确）。\n严格只返回一个 JSON 对象，不要任何解释文字：\n{"ok":true,"why":"一句中文原因"}';
+  btn.disabled=true;msgEl.textContent='🤖 AI 正在评判…（最多 30 秒，超时可对照参考答案自评）';
+  var isC=!!(Q&&(Q.prog||Q.lang==='c'||Q.tag==='c'));
+  var langLabel=isC?'C语言（Dev-C++ / C89 标准）':((t.lang==='js')?'JavaScript':'该语言');
+  var prompt='你在批改一道编程练习题。'+(langLabel?'（语言：'+langLabel+'）':'')+'\n题目：'+((Q&&Q.prog)?String(Q.q):String(t.t))+'\n样例：'+(t.ex||'')+'\n要点：'+(t.tip||'');
+  if(Q&&Q.prog){
+    var orig=Q.isFix?(Q.code||'（无原始代码，独立编写程序）'):'请学生独立编写完整 C 程序';
+    var sampleStr=(Q.samples&&Q.samples.length)?Q.samples.map(function(s){return '输入 ['+(s.in==null?'':String(s.in))+'] -> 期望输出 ['+(s.out==null?'':String(s.out))+']';}).join('\n'):(t.ex||'');
+    prompt+='\n【原始程序代码】\n'+orig+'\n【测试用例参考】\n'+sampleStr+'\n【评分要点】\n'+(Q.steps?Q.steps.join('；'):'');
+    prompt+='\n请严格按 C 语言 C89 / Dev-C++（stdio.h）标准批改，严禁套用 JavaScript 或 Python 的语法规则（例如 C 语言用 main 函数、printf 输出、末尾分号、变量先声明类型都是正常写法，不要因此判错）。';
+    prompt+='\n参考答案仅作思路参考，学生采用不同但逻辑正确的写法（如不同循环方式、额外临时变量、不同格式中合理空格）同样判正确，不要强求与参考代码逐字一致；但若有编译级语法错误或核心逻辑错误则判错。';
+  }
+  prompt+='\n\n学生的代码：\n```\n'+code+'\n```\n\n请判断这段代码在逻辑上是否正确完成了题目（请按该语言书写规范评判：缩进、花括号、命名、是否存在编译级错误；忽略大小写/格式/变量命名差异；明显语法错误或编译级错误判为不正确）。\n严格只返回一个 JSON 对象，不要任何解释文字：\n{"ok":true,"why":"一句中文原因"}';
   callAIRaw(cfg,prompt,function(txt,err){
     btn.disabled=false;
-    if(!txt){
-      msgEl.textContent='⚠️ '+(err||'AI 评判失败')+'，本题不计分，跳过';
-      later(function(){qidx++;showQuestion();},1600);
-      return;
-    }
+    if(!txt){showHandFallback(Q,code,err||'AI 评判失败',btn,msgEl);return;}
     var r=parseJudge(txt);
-    if(!r){
-      msgEl.textContent='⚠️ 没读懂 AI 的评判结果，本题不计分，跳过';
-      later(function(){qidx++;showQuestion();},1600);
-      return;
-    }
+    if(!r){showHandFallback(Q,code,'没读懂 AI 的评判结果',btn,msgEl);return;}
     msgEl.textContent='';
     answer(r.ok,code,'（AI 评判）',null,{wait:2200,note:r.why?('🤖 '+r.why):''});
   },30000,'judge');
@@ -5167,6 +5436,7 @@ var STORE_REG={
   examCards:  {k:'bt_qa_exam_cards',  t:'obj', d:{}, b:1},
   examLive:   {k:'bt_qa_exam_live',   t:'any', d:null,b:0},
   aiJob:      {k:'bt_qa_aijob',       t:'any', d:null,b:0},  /* AI 出题队列：进行中的任务态，可刷新续跑，不进备份（同 examLive） */
+  cfinalProg: {k:'bt_qa_cfinal_prog_v1', t:'obj', d:{}, b:1}, /* C语言期末专题：章节/小测/错题练习进度 */
   acct:       {k:'bt_qa_acct',        t:'any', d:null,b:0}  /* 账号登录态（token 不进备份） */
 };
 /* 带前缀的动态键（每个科目 / 自定义分类各一条），备份时整族收进去 */
@@ -5471,6 +5741,11 @@ function registerSW(){
 window.QAAI={cfg:function(){return loadAICfg();},raw:callAIRaw,fillEq:fillEqual,norm:fillNorm,isFree:isFreeAI,canJudge:canJudge,why:aiWhy};
 window.QAUI={renderShelf:renderShelf,toast:toast,startCFinal:startCFinal,cfinalMakeQ:cfinalMakeQ,safeSet:safeSet,showView:showView,
   overlayPanel:overlayPanel,closeOverlay:closeOverlay,loadAICfg:loadAICfg,callAIRaw:callAIRaw,
+  formOptions:formOptions,toForm:toForm,formOf:formOf,submitHand:submitHand,showHandFallback:showHandFallback,
+  cfinalBuildList:cfinalBuildList,cfinalMiniQuizItems:cfinalMiniQuizItems,cfinalWrongItems:cfinalWrongItems,
+  cfinalUnseenItems:cfinalUnseenItems,cfinalChapterItems:cfinalChapterItems,cfinalRecordStat:cfinalRecordStat,
+  cfinalProgSummary:cfinalProgSummary,cfinalLoadProg:cfinalLoadProg,cfinalDailyPool:cfinalDailyPool,
+  renderSamplesBox:renderSamplesBox,copyCodeBtn:copyCodeBtn,showQuestion:showQuestion,CFINAL_CHAPTERS:CFINAL_CHAPTERS,
   snapshot:function(){var b=buildBackup();delete b.exported_at;return {app:b.app,v:b.v,values:b.values};},
   writeValues:function(values){var n=0,bad=0;Object.keys(values||{}).forEach(function(k){if(k.indexOf('bt_qa_')!==0)return;var v=values[k];if(v==null)return;if(safeSet(k,String(v)))n++;else bad++;});return {n:n,bad:bad};}};
 window.QAAskAI=function(prompt,cb){

@@ -147,8 +147,8 @@ try {
   const mix = {};
   for (let i = 0; i < 200; i++) { E.resetHand(); const t = E.genHandTask(i % 5); if (t && t.task)mix[t.task.lang] = (mix[t.task.lang] || 0) + 1; }
   ck('all 档案手写题两种语言都出现', (mix.c || 0) > 0 && (mix.js || 0) > 0, JSON.stringify(mix));
-  /* 判分 prompt 带语言 */
-  ck('AI 判分 prompt 写入语言标签', ui.indexOf("var langLabel=(t.lang==='c')?'C 语言'") >= 0 || ui.indexOf("langLabel=(t.lang==='c')") >= 0);
+  /* 判分 prompt 带语言（C语言期末卷二次优化后 langLabel 改为 isC 判定并强制 C89/Dev-C++ 口径） */
+  ck('AI 判分 prompt 写入语言标签', /var langLabel=isC\?'C语言（Dev-C\+\+ \/ C89 标准）'/.test(ui) || ui.indexOf("langLabel=(t.lang==='c')") >= 0);
   ck('AI 判分 prompt 按语言书写规范评判', ui.indexOf('请按该语言书写规范评判') >= 0);
 
   /* ---------- 5. 回顾局：tag:'java' 不进场并 toast ---------- */

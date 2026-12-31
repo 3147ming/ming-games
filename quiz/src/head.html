@@ -226,7 +226,7 @@ select:focus{outline:none;border-color:#c3b0ff;box-shadow:0 0 0 3px rgba(124,92,
 .qlead{font-weight:800;font-size:15px;margin:0 0 9px;line-height:1.5}
 .codeblk{margin:0;padding:11px 12px;border-radius:11px;background:#221d33;color:#eae4ff;
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
-  font-size:12.5px;line-height:1.62;white-space:pre;overflow:auto;max-height:42vh;
+  font-size:12.5px;line-height:1.62;white-space:pre;overflow-x:auto;overflow-y:auto;max-height:42vh;
   -webkit-overflow-scrolling:touch;tab-size:2}
 .codeinp{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;
   font-size:13px;line-height:1.55;min-height:128px;resize:vertical;white-space:pre;tab-size:2}
@@ -669,6 +669,40 @@ body{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 .qas-rel-answer{font-weight:700;color:var(--green);white-space:pre-wrap}
 .qas-rel-exp{margin-top:4px;color:var(--sub);white-space:pre-wrap;line-height:1.55}
 .qas-rel-img{display:block;max-width:100%;margin-top:6px;border-radius:8px}
+/* ===== C语言期末卷二次优化：测试用例 / 复制按钮 / 离线自评 / 专题进度 ===== */
+.qcodewrap{position:relative;margin:6px 0}
+.qcodewrap .codeblk{margin:0}
+.qedtools{display:flex;justify-content:flex-end;margin:4px 0 2px}
+.qcopybtn{border:1px solid #fdba74;background:#fff7ed;color:#9a3412;border-radius:7px;
+  padding:3px 8px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.qcopybtn:active{background:#ffedd5}
+.qsamples{margin:8px 0;padding:8px 10px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;
+  font-size:12.5px;line-height:1.55;color:#7c2d12;overflow-wrap:anywhere}
+.qsamples-t{font-weight:800;margin-bottom:5px;color:#9a3412}
+.qsample-row{margin:3px 0;overflow-wrap:anywhere;word-break:break-word}
+.qsample-in{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.qsample-out{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:700;color:#166534}
+.qsample-note{color:#9a6b4a;font-size:11.5px}
+.qhandfb{margin:8px 0;padding:10px 12px;border-radius:12px;background:#fff7ed;border:1px solid #fb923c;
+  text-align:left;overflow-wrap:anywhere}
+.qhandfb-t{font-size:13px;font-weight:800;color:#9a3412;line-height:1.55;margin-bottom:7px}
+.qhandfb-l{font-size:12.5px;font-weight:700;color:#7c2d12;margin:7px 0 4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.qhandfb .codeblk{max-height:200px;font-size:12px}
+.qhandfb-btns{display:flex;gap:8px;margin-top:10px}
+.qhandfb-btns .btn{flex:1;min-width:0;font-size:12.5px;line-height:1.35;padding:9px 6px}
+.cfinal-prog{margin:10px 0 8px;padding:8px 10px;border-radius:10px;background:#fff;border:1px solid #fed7aa}
+.cfinal-prog-t{font-size:12.5px;font-weight:800;color:#9a3412;margin-bottom:6px}
+.cfinal-bar{height:7px;border-radius:99px;background:#ffedd5;overflow:hidden}
+.cfinal-bar-f{height:100%;border-radius:99px;background:linear-gradient(90deg,#fb923c,#ea580c);transition:width .25s}
+.cfinal-newgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-top:8px}
+.cfinal-newbtn{border:1px solid #fdba74;background:#fff;color:#9a3412;border-radius:10px;
+  padding:8px 6px;font-size:12px;font-weight:800;line-height:1.35;cursor:pointer;overflow-wrap:anywhere}
+.cfinal-newbtn:active{background:#ffedd5}
+.cfinal-chap{margin-top:7px;padding:6px;border-radius:10px;background:#fff;border:1px solid #fed7aa}
+.cfinal-chapbtn{display:block;width:100%;text-align:left;border:0;border-bottom:1px dashed #fed7aa;
+  background:transparent;color:#7c2d12;padding:7px 6px;font-size:12px;font-weight:700;cursor:pointer;line-height:1.45}
+.cfinal-chapbtn:last-child{border-bottom:0}
+
 @media (max-height:520px){
   #qaAssistantBar.qas-bar{padding:4px 8px;min-height:32px;margin-bottom:6px;gap:5px}
   .qas-bar-btn{padding:3px 7px;font-size:11.5px}
