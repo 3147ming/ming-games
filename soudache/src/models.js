@@ -1702,7 +1702,7 @@ export function buildCraneBossModel() {
   // 分色走顶点色合批（bodyMat 单材质），只有银色金属件 pistonMat 与头舱灯带 lampMat 另分组
   // —— 保证「机械结构分色 + 多材质 groups」的同时 draw 相对 HEAD 不上升。
   const bodyMat = lowPolyMat('#ffffff', { vertexColors: true, standard: true, roughness: C.roughness, metalness: C.metalness });
-  const pistonMat = lowPolyMat(C.grille, { standard: true, roughness: C.pistonRoughness, metalness: C.pistonMetalness });
+  const pistonMat = lowPolyMat(C.pistonRod, { standard: true, roughness: C.pistonRoughness, metalness: C.pistonMetalness });
   // 头舱红灯带唯一材质白名单：MeshBasicMaterial + toneMapped=false，ACES 后保留纯红 #FF1414
   const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(C.light), toneMapped: false });
   lampMat.userData.headLamp = true;
@@ -1780,8 +1780,10 @@ export function buildCraneBossModel() {
     m.receiveShadow = true;
     return m;
   };
-  const P = (geo, color) => (color === grilleMat
-    ? { geo, mat: pistonMat }
+  const P = (geo, color) => (color === C.pistonRod
+    // 银色活塞杆走独立 pistonMat（无 vertexColors）；仍写入顶点色 → 与 bodyMat 合批后整臂不丢 color 属性
+    // （mergeGeometries 只有「全部输入都有 color」才产出 color；缺一个就会让整臂顶点色被丢弃、橙甲变默认色）
+    ? { geo: tint(geo, color), mat: pistonMat }
     : { geo: tint(geo, color), mat: bodyMat });
   const merged = (geos, color, name) => multiMesh(geos.map((geo) => (color === lampMat ? { geo, mat: lampMat } : P(geo, color))), name);
 
@@ -1826,8 +1828,11 @@ export function buildCraneBossModel() {
     P(box(0.92, 0.05, 0.46, 0, 0.34, 0), ironMat), // 腰带
     P(box(0.34, 0.28, 0.40, 0.46, 0.98, 0, 0, 0, -0.3142), orangeMat), // 右肩甲外侧橙（顶 2.17 > 头舱 2.13，嵌入式）
     P(box(0.34, 0.28, 0.40, -0.46, 0.98, 0, 0, 0, 0.3142), orangeMat), // 左肩甲外侧橙
-    P(box(0.34, 0.03, 0.42, 0.46, 1.13, 0, 0, 0, -0.3142), ironMat), // 肩甲护条
-    P(box(0.34, 0.03, 0.42, -0.46, 1.13, 0, 0, 0, 0.3142), ironMat),
+    P(box(0.34, 0.03, 0.42, 0.46, 1.13, 0, 0, 0, -0.3142), orangeMat), // 右肩甲顶面橙（Q1-polish：顶面/外侧面均橙）
+    P(box(0.34, 0.03, 0.42, -0.46, 1.13, 0, 0, 0, 0.3142), orangeMat), // 左肩甲顶面橙
+    // Q1-polish：躯干正面左右两条竖向橙装饰条（宽 0.055m，贴在前装甲板两侧）
+    P(box(0.055, 0.56, 0.02, 0.385, 0.48, -0.33), orangeMat),
+    P(box(0.055, 0.56, 0.02, -0.385, 0.48, -0.33), orangeMat),
     P(box(0.22, 0.22, 0.28, C.shoulderWidth * 0.40, 0.66, 0.06), ironMat), // 肩座
     P(box(0.22, 0.22, 0.28, -C.shoulderWidth * 0.40, 0.66, 0.06), ironMat),
     P(cyl(C.axle.shoulderR, C.axle.shoulderR, 0.32, C.shoulderWidth * 0.40, 0.66, 0.06, 0, 0, Math.PI / 2, 8), ironMat), // 肩轴
@@ -1876,11 +1881,14 @@ export function buildCraneBossModel() {
     const p1 = [d1.x * 0.72, d1.y * 0.72, d1.z * 0.72];
     const p2 = [p1[0] + d2.x * 0.55, p1[1] + d2.y * 0.55, p1[2] + d2.z * 0.55];
     const off = (p, dx) => [p[0] + side * dx, p[1], p[2]];
+    const topPlate = (w, h, a, b, dy) => { const g = beam(w, h, a, b); g.translate(0, u(dy), 0); return g; };
     const parts = [
       P(beam(0.24, 0.24, p0, p1), darkMat), // 主斜臂深铁骨架
       P(beam(0.07, 0.22, off(p0, 0.13), off(p1, 0.13)), orangeMat), // 主臂外侧橙色装甲板
+      P(topPlate(0.26, 0.075, p0, p1, 0.118), orangeMat), // Q1-polish：主臂顶面橙色装甲带
       P(beam(0.20, 0.20, p1, p2), darkMat), // 前臂深铁
       P(beam(0.06, 0.18, off(p1, 0.11), off(p2, 0.11)), orangeMat), // 前臂外侧橙色装甲板
+      P(topPlate(0.22, 0.065, p1, p2, 0.098), orangeMat), // Q1-polish：前臂顶面橙色装甲带
       // 肘关节轴 + 银色轴帽
       P(cyl(C.axle.elbowR, C.axle.elbowR, 0.20, p1[0], p1[1], p1[2], 0, 0, Math.PI / 2, 8), ironMat),
       P(cyl(0.048, 0.048, 0.02, p1[0] - 0.11, p1[1], p1[2], 0, 0, Math.PI / 2, 8), grilleMat),
@@ -1893,7 +1901,7 @@ export function buildCraneBossModel() {
       p1[1] * 0.45 + p2[1] * 0.55 - 0.05, p1[2] * 0.45 + p2[2] * 0.55 + 0.04];
     const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
     parts.push(P(tube(H.tubeR, a, at(H.tubeFrac)), cylMat));
-    parts.push(P(tube(H.rodR, at(H.tubeFrac - 0.10), b), grilleMat));
+    parts.push(P(tube(H.rodR, at(H.tubeFrac - 0.10), b), C.pistonRod)); // 液压活塞银杆 #A9B2B8（pistonMat）
     parts.push(P(ball(H.hingeR, a[0], a[1], a[2]), ironMat));
     parts.push(P(ball(H.hingeR, b[0], b[1], b[2]), ironMat));
     // 钢缆 + 吊钩座 + 卸扣环 + 三只内勾爪
@@ -1927,14 +1935,17 @@ export function buildCraneBossModel() {
   armL.rotation.x = C.armBase;
   armR.rotation.x = C.armBase;
 
-  /* ---------- 机载机枪（独立节点，供换弹侧倾复用 gun 节点语义） ---------- */
+  /* ---------- 机载机枪：crane 确实会用枪射击（actBoss 末尾统一 updateFiring + BOSSES.yard.weapon）→
+   * 不删枪，改为深铁色 #23272A 挂在左肩外侧/身后（不横伸在胸口正前方），保留 gun 节点供换弹侧倾复用 ---------- */
+  const GM = C.gunMount;
   const gun = merged([
-    box(0.10, 0.12, 0.56, 0.34, 0.50, -0.46),
-    cyl(0.030, 0.030, 0.26, 0.34, 0.50, -0.80, Math.PI / 2),
-  ], darkMat, ENEMY_RIG_MAP.gun);
+    box(0.10, 0.12, 0.56, GM.x, GM.y, GM.z),
+    cyl(0.030, 0.030, 0.26, GM.x, GM.y, GM.z + 0.40, Math.PI / 2),
+  ], C.gun, ENEMY_RIG_MAP.gun);
+  gun.userData.tint = C.gun;
   torso.add(gun);
 
-  /* 枪口焰 Sprite（沿用既有敌人枪焰贴图与尺寸） */
+  /* 枪口焰 Sprite（沿用既有敌人枪焰贴图与尺寸；位置跟随移到左肩后外侧的机枪枪口） */
   const flashSize = u(VIEW3D.fx.muzzleFlashScale);
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({
     map: getMuzzleFlashTexture(),
@@ -1942,7 +1953,7 @@ export function buildCraneBossModel() {
     transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   flash.scale.set(flashSize, flashSize, 1);
-  flash.position.set(u(0.34), u(0.50), u(-0.94));
+  flash.position.set(u(GM.x), u(GM.y), u(GM.z + 0.55));
   flash.visible = false;
   torso.add(flash);
 
@@ -2507,7 +2518,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
   // 手套与袖口粗糙度不同 → 两个材质挂在同一 mesh 的 geometry groups 上，mesh 数不变（每手仍 1 mesh）。
   // 基色是近景枪灯过曝补偿：顶点色仍严格保留 VM_HANDS 配色真值，只把渲染亮度压回战术手套/暗布料观感
   // （手套掌面朝下受光弱，袖管受侧光强，故袖管基色再压一档以实测满足「袖子比手套暗」）
-  const gloveMat = lowPolyMat('#C8C8C8', {
+  const gloveMat = lowPolyMat('#B4B4B4', {
     vertexColors: true, standard: true, roughness: H.gloveRoughness, metalness: 0, flat: H.flatShading,
   });
   const sleeveMat = lowPolyMat('#A8A8A8', {
@@ -2583,6 +2594,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
   // GLB 枪壳有镂空/斜面，在 foreZ ±0.08 内扫描最近一组四面齐全的截面（步长 0.01m）。
   const perW = H.perWeaponOffset[weaponId] || {};
   const foreZDelta = perW.foreZDelta || 0;
+  const foreDy = perW.foreDy || 0; // Q1-polish：逐武器掌心参考点 fore 垂直偏移（|dy|≤0.02m，marksman 左 centerIn 修复）
   const gripOffset = perW.gripOffset || [0, 0, 0];
   const gunBottomY = gunBox.min.y / U;
   const foreZ0 = gunMinZ + (size.z / U) * H.fore.zFromFront + foreZDelta;
@@ -2604,7 +2616,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
   }
   if (!foreSec) throw new Error(`buildViewmodelHands: foreZ=${foreZ0.toFixed(3)} 扫描无完整截面 meshes=${bodyMeshes.length}`);
   const { foreZ, handguardTopY, handguardBottomY, leftSideX, rightSideX } = foreSec;
-  const foreAdj = [0, 0, 0]; // 所有微调只作用于射线 origin，事后不再平移手模
+  const foreAdj = [0, foreDy, 0]; // 所有微调只作用于射线 origin / 掌心参考点，事后不再平移手模
 
   // ---- 握把截面：z 按弹匣后沿 +0.022，若与握把 mesh 中心 z 偏差 >0.02 则改用握把中心 ----
   // per-weapon gripOffset 作用于射线 origin（x/y/z），随后按该枪实测截面重新定位贴合
@@ -2618,7 +2630,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
   const y_gripTop = Math.min(gripBox.max.y / U, magMaxY + 0.005);
   const [gx, gy, gz] = gripOffset;
   let gripSec = null;
-  for (let dz = 0; dz <= 0.06 && !gripSec; dz += 0.01) {
+  for (let dz = 0; dz <= H.grip.scanZ && !gripSec; dz += 0.01) {
     for (const z0 of (dz === 0 ? [gripZ0] : [gripZ0 - dz, gripZ0 + dz])) {
       const z = z0 + gz;
       const up = cast([magCx + gx, gunBottomY - 0.10, z], [0, 1, 0]);
@@ -2630,11 +2642,21 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
       const l = cast([magCx + gx - 0.3, sy, z], [1, 0, 0]);
       const r = cast([magCx + gx + 0.3, sy, z], [-1, 0, 0]);
       if (!l.length || !r.length || r[0].x - l[0].x < 0.01) continue;
+      // 截面接受判据保持原样（中位单点 l/r）；接受后再把侧向宽度按握把高度多点采样加宽到最宽
+      // （GLB 握把常为锥形/圆角，只按中位宽度贴手会让拇指/四指根段被真实外壳吞进去）
+      let lx = l[0].x; let rx = r[0].x;
+      for (const f of (H.grip.sideSampleY || [])) {
+        const yy = Math.max(bot + 0.002, Math.min(y_gripTop - 0.002, bot + (y_gripTop - bot) * f + gy));
+        const l2 = cast([magCx + gx - 0.3, yy, z], [1, 0, 0]);
+        const r2 = cast([magCx + gx + 0.3, yy, z], [-1, 0, 0]);
+        if (l2.length) lx = Math.min(lx, l2[0].x);
+        if (r2.length) rx = Math.max(rx, r2[0].x);
+      }
       // 握把前缘：只在握把局部 z 邻域内实测（更远处会打到护木/弹匣前缘）
       const front = cast([magCx + gx, sy, z - 0.085], [0, 0, 1])
         .filter((p) => p.z >= z - 0.065 && p.z <= z + 0.005);
       const gripFrontZ = front.length ? front[0].z : gripBox.min.z / U;
-      gripSec = { gripZ: z, y_gripBottom: bot, gripLeftX: l[0].x, gripRightX: r[0].x, gripFrontZ };
+      gripSec = { gripZ: z, y_gripBottom: bot, gripLeftX: lx, gripRightX: rx, gripFrontZ };
       break;
     }
   }
@@ -2647,7 +2669,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
 
   const forePoint = new THREE.Vector3(
     u((leftSideX + rightSideX) / 2 + H.fore.xNudge),
-    u(handguardBottomY - H.fore.palmAboveBottom),
+    u(handguardBottomY - H.fore.palmAboveBottom + foreDy),
     u(foreZ),
   );
   const gripPoint = new THREE.Vector3(
@@ -2658,7 +2680,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
   const measure = {
     foreZ, handguardTopY, handguardBottomY, leftSideX, rightSideX,
     gripZ, magRearZ, y_gripTop, y_gripBottom, gripLeftX, gripRightX, gripFrontZ,
-    receiverTopY, gripOffset: gripOffset.slice(), foreZDelta,
+    receiverTopY, gripOffset: gripOffset.slice(), foreZDelta, foreDy,
     foreAdj, gripAdj,
   };
 
@@ -2677,18 +2699,37 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
     g.translate(u(x), u(y), u(z));
     return g;
   };
-  /** 沿任意方向放置渐细圆柱段（base 为起点，米坐标）；darkSide 给布料一侧压暗形成明暗面 */
-  const cone = (r0, r1, len, base, dir, q, darkSide = 0) => {
+  /** 沿任意方向放置渐细圆柱段（base 为起点，米坐标）；gradient 给布料按「垂直于手臂轴且朝上」高度调光 */
+  const UP_GUN = new THREE.Vector3(0, 1, 0);
+  const cone = (r0, r1, len, base, dir, q, color = H.sleeve, gradient = false) => {
     const g = new THREE.CylinderGeometry(u(r1), u(r0), u(len), A.radialSeg, 1);
-    if (darkSide) {
+    {
+      const c = new THREE.Color(color);
       const pos = g.attributes.position;
-      const lit = new THREE.Color(H.sleeve);
-      const dark = lit.clone().multiplyScalar(0.65); // 布料背光侧：面向相机的一侧压暗，形成真实明暗面
-      const c = new THREE.Color();
       const arr = new Float32Array(pos.count * 3);
+      let uL = null;
+      if (gradient) {
+        const upPerp = UP_GUN.clone().addScaledVector(dir, -UP_GUN.dot(dir));
+        if (upPerp.lengthSq() < 1e-8) upPerp.set(0, 0, 1);
+        upPerp.normalize();
+        uL = upPerp.applyQuaternion(q.clone().invert());
+      }
+      const lo = A.lumaBottom != null ? A.lumaBottom : 0.86;
+      const hi = A.lumaTop != null ? A.lumaTop : 1.16;
       for (let i = 0; i < pos.count; i += 1) {
-        c.copy(pos.getX(i) * darkSide < 0 ? dark : lit);
-        arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
+        let f = 1;
+        if (gradient) {
+          const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
+          const rLocal = r0 + (r1 - r0) * (y / u(len) + 0.5);
+          let h = 0;
+          if (rLocal > 1e-6) {
+            h = (x * uL.x + z * uL.z) / u(rLocal);
+            h = Math.max(-1, Math.min(1, h));
+          }
+          // 朝上一面最亮 1.16×、朝下一面 0.86×：color × (0.86 + 0.30*(h+1)/2)
+          f = lo + (hi - lo) * (h + 1) / 2;
+        }
+        arr[i * 3] = c.r * f; arr[i * 3 + 1] = c.g * f; arr[i * 3 + 2] = c.b * f;
       }
       g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     }
@@ -2712,6 +2753,7 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
     let fingerVerts = 0;
     let gloveVerts = 0;
     const ranges = {};
+    const stripRanges = []; // 每根指条（含指节盖）在手套组内的连续顶点区间，供指形连续门按真实几何量包围盒
     const addFinger = (geo) => {
       const n = vcount(geo);
       fingerVerts += n; gloveVerts += n; gloveGeos.push(geo);
@@ -2723,22 +2765,35 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
     };
 
     if (isRight) {
-      // 右手：手掌贴握把右侧面（内侧面 = xr），四指绕握把前侧（-Z）扣到握把左侧，拇指在握把左侧上方
+      // Q1-polish 右手：4 根独立指条从握把右前侧绕到左侧（y 向并排，指缝 ≤1.5mm），
+      // 每根远端（靠握把左侧端）带 knuckle 指节盖；指条根部与掌心主块前端相交连成一体。
       const G = H.grip;
+      const FS = G.fingerStrip;
       const xr = -H.grip.palmSideOffset; // 握把右侧面相对手掌原点
       const xl = gripLeftX - (gripRightX + H.grip.palmSideOffset);
       const zf = gripFrontZ - gripZ; // 射线实测握把前缘
       const yt = y_gripTop - yMid;
       const palmW = G.palmD * 0.40; // 0.0264m
-      const distalW = (xr - xl) + 0.004;
+      const gripW = gripRightX - gripLeftX;
+      // 指条 x 跨度：右端起于掌心主块前端（xr+xRightPad），左端落在 C 门内（gripLeftX−0.012 内 cMargin）
+      const stripLen = gripW + G.palmSideOffset + FS.xRightPad - FS.cMargin;
+      const stripRight = xr + FS.xRightPad;
+      const stripCx = stripRight - stripLen / 2;
+      const stripLeft = stripRight - stripLen;
+      const stripCz = zf - FS.thickZ / 2; // 贴在握把前表面之外，不穿入握把本体
       for (let k = 0; k < 4; k += 1) {
-        const fy = (1.5 - k) * G.fingerGap;
-        // 近节：贴握把右侧向前（-Z）绕前缘（内侧面外让 3.2mm，贴面不深插）
-        addFinger(tint(boxGeo(0.020, G.fingerH, 0.032, xr + 0.0092, fy, zf + 0.022), H.glove));
-        // 远节：从握把前侧横跨到左侧（指尖到 gripLeftX − 0.003）
-        addFinger(tint(boxGeo(distalW, G.fingerH, 0.020, (xr + xl) / 2 - 0.0045, fy, zf + 0.012), H.glove));
-        // 指节暗纹（外侧 +X）+ 指缝阴影
-        addFinger(tint(boxGeo(G.knuckle[0], G.knuckle[1], G.knuckle[2], xr + 0.0186, fy, zf + 0.022), H.knuckle));
+        const fy = (1.5 - k) * FS.spacing;
+        const start = gloveVerts;
+        addFinger(tint(boxGeo(stripLen, FS.heightY, FS.thickZ, stripCx, fy, stripCz), H.glove));
+        // 远端指节盖（靠握把左侧端，略大 0.6/0.8mm 包住指条端面避免共面闪烁）
+        addFinger(tint(boxGeo(FS.knuckleLen, FS.heightY + 0.0006, FS.thickZ + 0.0008,
+          stripLeft + FS.knuckleLen / 2, fy, stripCz), H.knuckle));
+        // 近节根段：贴握把右侧面把指条与掌心主块前端直接相交连成一体（x 在握把右面之外，不穿握把）
+        const palmZMin = 0.004 - G.palmD / 2;
+        const rz0 = Math.min(palmZMin, zf) - 0.002;
+        const rz1 = Math.max(palmZMin + 0.004, zf + 0.003);
+        addFinger(tint(boxGeo(0.018, FS.heightY, rz1 - rz0, xr + 0.009, fy, (rz0 + rz1) / 2), H.glove));
+        stripRanges.push({ start, count: gloveVerts - start });
       }
       addGlove('palmMain', tint(boxGeo(palmW, G.palmH, G.palmD, xr + palmW / 2, 0, 0.004), H.glove));
       // 掌心内侧阴影面用 knuckle 色
@@ -2746,59 +2801,66 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
       addGlove('thumb', tint(boxGeo(spec.thumb[0], spec.thumb[1], spec.thumb[2],
         xl + G.thumbX, yt + G.thumbY, 0.006, spec.thumbTilt), H.glove));
     } else {
-      // 左手：掌心上表面贴合 handguardBottomY（掌心中心在下 0.014m），四指内侧贴 leftSideX 向上包，
-      // 拇指斜压护木左侧上沿；指节暗纹与掌心内侧阴影用 knuckle 色
+      // Q1-polish 左手：手背整板（连接四指根部，x 内侧面贴 leftSideX−0.002）+
+      // 4 根紧密并排长指条（z 向 0.0165/间距 0.0175，绕 z 微内倾 0.13rad 扣合护木侧面）+
+      // 指顶端外侧 knuckle 暗条；拇指放大为 0.042×0.022×0.020 单块斜压护木左侧上沿并与手背板相交。
       const L = H.fore;
+      const BP = L.backPlate;
+      const F = L.finger;
       const palmW = (rightSideX - leftSideX) + 0.002;
       const leftRel = leftSideX - (forePoint.x / U);
       const topRel = handguardTopY - (forePoint.y / U);
+      const bottomRel = handguardBottomY - (forePoint.y / U);
+      const plateCx = leftRel - BP.innerGap - BP.thick / 2;
+      const plateY0 = BP.yMin;
+      const plateY1 = BP.yMax; // 板顶止于 +0.026（forePoint 起算），只连接四指根部、不遮住上半段指条
+      const fingerY0 = bottomRel - F.bottomBelowHandguardBottom;
+      const fingerYc = fingerY0 + F.heightY / 2;
+      const fx = leftRel - F.gapX - F.thickX / 2;
       for (let k = 0; k < 4; k += 1) {
-        const z = (k - 1.5) * L.fingerGap;
-        const fy = L.palmH / 2 + L.fingerWrapH / 2 - 0.002;
-        addFinger(tint(boxGeo(L.fingerThick, L.fingerWrapH, L.fingerGap - 0.002,
-          leftRel - L.fingerThick / 2, fy, z), H.glove));
-        addFinger(tint(boxGeo(L.knuckle[0], L.knuckle[1], L.knuckle[2],
-          leftRel - L.fingerThick - L.knuckle[0] / 2 + 0.002,
-          L.palmH / 2 + L.fingerWrapH * 0.55, z), H.knuckle));
+        const z = (k - 1.5) * F.spacing;
+        const start = gloveVerts;
+        addFinger(tint(boxGeo(F.thickX, F.heightY, F.widthZ, fx, fingerYc, z, -F.tilt), H.glove));
+        // 指顶端外侧 knuckle 暗条（高 0.008m，随指条同倾角贴合）
+        const ox = -F.thickX / 2 - F.knuckleThick / 2 + 0.0015;
+        const oy = F.heightY / 2 - F.knuckleH / 2;
+        const cr = Math.cos(-F.tilt); const sr = Math.sin(-F.tilt);
+        const kx = fx + ox * cr - oy * sr;
+        const ky = fingerYc + ox * sr + oy * cr;
+        addFinger(tint(boxGeo(F.knuckleThick, F.knuckleH, F.widthZ + 0.0004, kx, ky, z, -F.tilt), H.knuckle));
+        stripRanges.push({ start, count: gloveVerts - start });
       }
+      addGlove('backPlate', tint(boxGeo(BP.thick, plateY1 - plateY0, BP.zLen,
+        plateCx, (plateY0 + plateY1) / 2, 0), H.glove));
       addGlove('palmMain', tint(boxGeo(palmW, L.palmH, L.palmD, 0, 0, 0), H.glove));
       // 掌心贴合面（较窄，保证四角落在护木底面投影内，不悬空）
       addGlove('palmShadow', tint(boxGeo(palmW * 0.60, 0.004, L.palmD * 0.60, 0, L.palmH / 2 - 0.0015, 0), H.knuckle));
       addGlove('thumb', tint(boxGeo(spec.thumb[0], spec.thumb[1], spec.thumb[2],
-        leftRel - 0.008, topRel + 0.006, 0, -spec.thumbTilt), H.glove));
+        leftRel - 0.016, topRel + 0.006, 0, -spec.thumbTilt), H.glove));
     }
 
     // 斜伸手臂（不再竖直下垂）：
     // 腕箍 → 前臂袖管（两段渐细，中段窄绑带）→ 肘关节球 → 上臂袖管（独立 upperDir）→ 袖口折边
-    const zero = new THREE.Vector3(0, 0, 0);
-    // 布料明暗面：让屏幕横向一侧的八棱面压暗（band 色），形成真实立体明暗差而非均匀色块
-    const camFwd = gunGroup.parent && gunGroup.parent.isCamera
-      ? new THREE.Vector3(0, 0, -1).applyQuaternion(gunGroup.parent.getWorldQuaternion(new THREE.Quaternion()))
-      : new THREE.Vector3(0, 0, -1);
-    camFwd.applyQuaternion(gunGroup.getWorldQuaternion(new THREE.Quaternion()).invert());
-    // 屏幕内横截袖管的左右轴（与袖管轴、视线都垂直）
-    const sideAxis = (axis) => new THREE.Vector3().crossVectors(axis, camFwd).normalize();
-    const darkSign = (q, axis) => Math.sign(new THREE.Vector3(1, 0, 0).applyQuaternion(q).dot(sideAxis(axis))) || 1;
-    // 取反：让压暗半面朝向相机可见侧（否则暗面在背面，截图左右亮度差仍是环境光梯度）
-    const dsFore = -darkSign(qFore, dir);
-    const dsUpper = -darkSign(qUpper, upperDir);
-    const foreMain = spec.forearmLen - A.bandLen;
+    // Q1-polish：各段 CylinderGeometry 顶点色按「垂直于手臂轴且朝上」高度 h∈[-1,1] 调制
+    // color × (0.86 + 0.30*(h+1)/2)：朝上 1.16× / 朝下 0.86×，配 flatShading 形成受光棱线。
+    const wristPt = dir.clone().multiplyScalar(A.wristInset || 0);
+    const foreMain = spec.forearmLen - (A.wristInset || 0) - A.bandLen;
     const seg1 = foreMain * 0.36;
     const seg2 = foreMain * 0.64;
-    sleeveGeos.push(tint(cone(A.wristR + 0.002, A.wristR + 0.002, A.bandLen, zero, dir, qFore), H.band));
-    sleeveGeos.push(cone(A.wristR, A.midR, seg1, dir.clone().multiplyScalar(A.bandLen), dir, qFore, dsFore));
-    sleeveGeos.push(tint(cone(A.midR + A.midBandOut, A.midR + A.midBandOut, A.midBandLen,
-      dir.clone().multiplyScalar(A.bandLen + seg1 - A.midBandLen / 2), dir, qFore), H.band));
+    sleeveGeos.push(cone(A.wristR + 0.002, A.wristR + 0.002, A.bandLen, wristPt, dir, qFore, H.band, true));
+    sleeveGeos.push(cone(A.wristR, A.midR, seg1, wristPt.clone().addScaledVector(dir, A.bandLen), dir, qFore, H.sleeve, true));
+    sleeveGeos.push(cone(A.midR + A.midBandOut, A.midR + A.midBandOut, A.midBandLen,
+      dir.clone().multiplyScalar((A.wristInset || 0) + A.bandLen + seg1 - A.midBandLen / 2), dir, qFore, H.band, true));
     sleeveGeos.push(cone(A.midR, A.elbowR, seg2,
-      dir.clone().multiplyScalar(A.bandLen + seg1), dir, qFore, dsFore));
+      dir.clone().multiplyScalar((A.wristInset || 0) + A.bandLen + seg1), dir, qFore, H.sleeve, true));
     const elbowPt = dir.clone().multiplyScalar(spec.forearmLen);
     const joint = new THREE.SphereGeometry(u(A.jointR), A.radialSeg, 8);
     joint.translate(u(elbowPt.x), u(elbowPt.y), u(elbowPt.z));
     sleeveGeos.push(tint(joint, H.sleeve));
     const upperLen = spec.upperLen - A.cuffLen;
-    sleeveGeos.push(cone(A.elbowR, A.upperR, upperLen, elbowPt, upperDir, qUpper, dsUpper));
-    sleeveGeos.push(tint(cone(A.upperR + A.cuffOut, A.upperR + A.cuffOut, A.cuffLen,
-      elbowPt.clone().addScaledVector(upperDir, upperLen), upperDir, qUpper), H.cuff));
+    sleeveGeos.push(cone(A.elbowR, A.upperR, upperLen, elbowPt, upperDir, qUpper, H.sleeve, true));
+    sleeveGeos.push(cone(A.upperR + A.cuffOut, A.upperR + A.cuffOut, A.cuffLen,
+      elbowPt.clone().addScaledVector(upperDir, upperLen), upperDir, qUpper, H.cuff, true));
 
     const gloveGeo = mergeGeometries(gloveGeos);
     const sleeveGeo = mergeGeometries(sleeveGeos);
@@ -2811,7 +2873,8 @@ export function buildViewmodelHands(gunGroup, weaponId = 'rifle') {
     mesh.userData.role = 'vm-hand';
     mesh.userData.fingerVertexCount = fingerVerts;
     mesh.userData.gloveVertexCount = gloveVerts;
-    mesh.userData.ranges = { finger: { start: 0, count: fingerVerts }, ...ranges };
+    mesh.userData.fingerStripCount = stripRanges.length;
+    mesh.userData.ranges = { finger: { start: 0, count: fingerVerts }, fingerStrips: stripRanges, ...ranges };
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.frustumCulled = false;

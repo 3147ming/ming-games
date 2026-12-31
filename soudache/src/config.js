@@ -3620,17 +3620,33 @@ export const VM_HANDS = {
   flatShading: true,
   grip: {
     zFromMagRear: 0.022, gripCenterTol: 0.02, palmSideOffset: 0.012,
+    // Q1-polish：GLB 枪壳的握把可能比程序化 vm-grip 靠后（dmr 实测 +0.09m），握把截面扫描窗 ±0.10m
+    scanZ: 0.10,
+    // Q1-polish：侧向宽度在握把高度区间多点采样取最宽（GLB 握把常为锥形/圆角，只量中位会低估宽度）
+    sideSampleY: [0.25, 0.5, 0.75],
     palmH: 0.058, palmD: 0.048, fingerGap: 0.018, fingerH: 0.015,
     thumbX: 0.0105, thumbY: 0.011, // 拇指相对握把左侧面/顶的偏移（兼顾 B 接触级重叠与 C 防穿出左侧）
     knuckle: [0.009, 0.013, 0.010],
+    // Q1-polish：右手四指=4 根独立指条，从握把右前侧绕到左侧（x 长按握把宽度自适应，rifle≈0.058m）
+    fingerStrip: {
+      heightY: 0.0165, spacing: 0.018, thickZ: 0.018, xRightPad: 0.010, cMargin: 0.0008, knuckleLen: 0.010,
+    },
   },
   fore: {
     zFromFront: 0.40, palmAboveBottom: 0.014, xNudge: 0, // 0.40 落在护木/机匣段（0.34 会撞到前握把下沿）
     palmH: 0.028, palmD: 0.072, fingerThick: 0.026,
     fingerWrapH: 0.070, fingerGap: 0.016, knuckle: [0.014, 0.009, 0.012],
+    // Q1-polish：左手手背整板（连接四指根部）+ 4 根紧密并排长指条（z 向排布，绕 z 微内倾扣合）
+    // 手背整板：y 从 palmCenter.y−0.012（= forePoint−0.019）到 palmCenter.y+0.026（= forePoint+0.019），
+    // 只盖住四指根部，上半段指条（+0.019~+0.042）从板顶露出，保证肉眼可见 4 根并排手指。
+    backPlate: { thick: 0.020, innerGap: 0.002, zLen: 0.074, yMin: -0.019, yMax: 0.019 },
+    finger: {
+      widthZ: 0.0165, spacing: 0.0175, heightY: 0.034, thickX: 0.017, gapX: 0.0025,
+      tilt: 0.13, knuckleH: 0.008, knuckleThick: 0.004, bottomBelowHandguardBottom: 0.006,
+    },
   },
   right: {
-    thumb: [0.028, 0.014, 0.020],
+    thumb: [0.040, 0.020, 0.018], // Q1-polish：长 0.040×宽 0.020×厚 0.018 单块压在握把左侧上方
     thumbTilt: 0.4363323129985824, // 25°
     elbowOffset: [0.32, -0.24, 0.22], // 相对手腕：向右 0.32 / 下 0.24 / 向玩家 0.22
     upperDir: [0.62, -0.48, 0.34], // 上臂独立方向（比前臂更向右横伸）
@@ -3642,7 +3658,7 @@ export const VM_HANDS = {
     searchStep: 0.02,
   },
   left: {
-    thumb: [0.038, 0.020, 0.020],
+    thumb: [0.042, 0.022, 0.020], // Q1-polish：长 0.042×宽 0.022×厚 0.020 单块斜压护木左侧上沿
     thumbTilt: 0.4363323129985824, // 25°
     elbowOffset: [-0.46, -0.16, 0.14], // 搜索盒内 θ∈[125,150] 下最左可达解（三枪均 θ≤150、dx≈−96px）
     upperDir: [-0.62, -0.45, 0.40], // 比前臂更往左横伸
@@ -3654,11 +3670,14 @@ export const VM_HANDS = {
     searchStep: 0.02,
   },
   arm: {
-    wristR: 0.026, // 腕部半径
-    midR: 0.034, // 前臂中段半径
-    elbowR: 0.046, // 肘端半径
+    wristInset: 0.050, // 袖管起点沿手臂轴内缩 0.05m：加粗到 wristR 0.029 后确保腕箍不顶进护木底面（A 门）
+    wristR: 0.029, // 腕部半径（Q1-polish 加粗一档）
+    midR: 0.038, // 前臂中段半径
+    elbowR: 0.048, // 肘端半径
     upperR: 0.054, // 上臂袖管末端半径
-    jointR: 0.048, // 肘关节球半径
+    jointR: 0.050, // 肘关节球半径
+    lumaBottom: 0.86, // 袖管顶点色顶暗底系数：color × (0.86 + 0.30*(h+1)/2)，朝上 1.16× / 朝下 0.86×
+    lumaTop: 1.16,
     bandLen: 0.014, // 腕部魔术贴箍带
     midBandLen: 0.010, // 前臂中段窄绑带
     midBandOut: 0.0015, // 中段绑带外扩
@@ -3679,14 +3698,19 @@ export const VM_HANDS = {
     gripContactOverlap: 0.004, palmPenDepth: 0.006, palmPenRatio: 0.03,
     gripLeftOver: 0.012, palmBottomBelow: 0.035,
     elbowDxMinLeftPx: -40, crosshairClearPx: 12, headRedPx: 900,
-    sleeveLuma: [0.06, 0.24], sleeveBelowGlove: 0.03, sleeveSideDelta: 0.02,
-    perWeaponGripMax: 0.025, perWeaponForeZDelta: 0.06,
+    sleeveLuma: [0.10, 0.22], gloveLuma: [0.32, 0.44], sleeveBelowGlove: 0.12,
+    sleeveTopBottomDelta: 0.04,
+    fingerStripCount: 4, fingerGapMax: 0.003, fingerJointMax: 0.002,
+    perWeaponGripMax: 0.025, perWeaponForeZDelta: 0.06, perWeaponForeMax: 0.02,
   },
-  // 逐武器 origin 偏移（作用于射线测量 origin，偏移后按该枪实测截面重新定位贴合，非事后平移手模）
-  // 仅 shotgun / marksman 可配；rifle 保持默认零偏移
+  // 逐武器 origin 偏移（作用于射线测量 origin / 掌心参考点，偏移后按该枪实测截面重新定位贴合，非事后平移手模）
+  // 仅 shotgun / marksman / dmr 可配；rifle 保持默认零偏移
   perWeaponOffset: {
-    shotgun: { gripOffset: [-0.005, 0.005, 0.024], foreZDelta: 0 },
-    marksman: { gripOffset: [-0.010, -0.015, 0.0205], foreZDelta: 0.02 },
+    shotgun: { gripOffset: [-0.005, 0.005, 0.024], foreZDelta: 0, foreDy: 0 },
+    marksman: { gripOffset: [-0.010, -0.015, 0.0205], foreZDelta: 0.02, foreDy: -0.003 },
+    // Q1-polish：dmr 与 marksman 共用 weapon-dmr-sniper.glb（GLB 对齐后握把在 z≈0.19），
+    // 其 GLB 枪托是镂空侧板壳体，掌心参考点在 dy=0 时落进侧板内 → 下移 3mm 到镂空外（与 marksman 同量级，|dy|≤0.02）
+    dmr: { gripOffset: [0, 0, 0], foreZDelta: 0, foreDy: -0.003 },
   },
 };
 /**
@@ -3714,10 +3738,14 @@ export const CRANE_MODEL = {
   shoulderWidth: 1.25, // 肩宽（米）— 与 BOSSES.yard.hitWidth 对齐
   legH: 1.05, // 腿高（米）
   torsoToHead: 0.95, // 躯干原点 → 头舱组高度（米；1.05+0.95=2.00 头舱中心，天线顶 2.25 总高）
-  orange: '#C9792C', // 工业橙（只用于斜臂外侧装甲板 / 肩甲外侧 / 护膝）
-  dark: '#2B3033', // 深铁灰（躯干正面装甲 / 双腿 / 吊臂骨架）
+  orange: '#C9792C', // 工业橙（斜臂顶/外侧装甲、肩甲顶/外侧、躯干正面竖装饰条、护膝）
+  dark: '#343A3E', // 深铁灰（Q1-polish 由 #2B3033 微提：躯干正甲 / 双腿 / 吊臂骨架）
   iron: '#1F2326', // 头舱 / 关节轴 / 钢缆 / 吊钩座 / 液压缸外筒座
-  grille: '#6E787E', // 浅铁灰散热格栅 / 银色活塞杆 / 轴帽
+  grille: '#6E787E', // 浅铁灰散热格栅 / 轴帽
+  pistonRod: '#A9B2B8', // 液压活塞银杆（保留银色金属件）
+  gun: '#23272A', // 机载机枪深铁色（crane 确实会用枪射击，移到左肩后外侧，不横在胸前）
+  orangeRatio: [0.12, 0.28], // 正面全身截图 Boss 身体框内橙色像素占比硬门（排除头舱灯带框与底部 15% 腿）
+  gunMount: { x: -0.58, y: 0.86, z: 0.26 }, // 机枪挂点：左肩外侧/身后（躯干局部米）
   cylinder: '#191C1E', // 液压缸黑色外筒
   cable: '#1E2224', // 钢缆
   boot: '#1C1F21', // 工业靴
