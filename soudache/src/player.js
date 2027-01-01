@@ -176,6 +176,9 @@ export class Player {
     this.groundVy = 0;
     this.landDip = 0; // 落地镜头下沉（米，纯视觉，阻尼弹簧回弹）
     this.landDipVel = 0; // 下沉弹簧速度（米/秒）
+    // Q3-feel 防嵌箱：最近一次「脚底所在格不是 CELL.CRATE」的合法位置（起跳/滞空/落地回退用）
+    this._lastClearX = this.x;
+    this._lastClearY = this.y;
     this.vault = null; // { t, dur, x0, y0, x1, y1, apex }
     this.sprinting = false;
     this.moving = false;
@@ -783,10 +786,12 @@ export class Player {
     if (this.busy) speed = 0;
 
     if (this.airborne) {
-      // ---- 空中水平惯性（Q2-real 跳拉）----
-      // 起跳瞬间锁定上一帧地面速度；有方向输入时以受限加速度逼近
-      // 「输入方向 × 地面移速 × airMoveMul」（τ≈0.045s，约 0.10~0.15s 到位）；
+      // ---- 空中水平惯性（Q2-real 跳拉 + Q3-feel 保速 / 跳越矮箱）----
+      // 起跳瞬间锁定上一帧地面速度；有方向输入时以受限加速度逼近输入方向目标速度
+      // （τ≈0.045s；同向输入不低于当前空中速率 —— 冲刺起跳绝不因 airMoveMul 被压慢）；
       // 无方向输入时保持惯性不衰减。撞墙/地图边界仍走 moveWithCollision。
+      // Q3-feel：!vault && jumpZ ≥ jumpClearZ 时 ignore CELL.CRATE（只放箱子，墙/边界照旧阻挡）；
+      // 低于 jumpClearZ 仍按原碰撞规则移动，不会从箱子侧面「走进去」。
       const targetSpeed = speed * JUMP.airMoveMul;
       if (this.airBoost) {
         this.airBoost = false;
@@ -806,7 +811,11 @@ export class Player {
       if (Math.hypot(stepX, stepY) > 1e-6) {
         const prevX = this.x;
         const prevY = this.y;
-        const next = moveWithCollision(world.map, this.x, this.y, stepX, stepY, this.radius);
+        const clearZ = !this.vault && this.jumpZ >= JUMP.jumpClearZ;
+        const next = moveWithCollision(
+          world.map, this.x, this.y, stepX, stepY, this.radius,
+          clearZ ? { skipCrates: true } : undefined,
+        );
         this.x = next.x;
         this.y = next.y;
         if (dt > 0) {
@@ -839,6 +848,9 @@ export class Player {
         this.groundVy = 0;
       }
     }
+    // Q3-feel 防嵌箱：刷新 _lastClear；若身处 CELL.CRATE 且不在「高位跳越」窗口（地面 / 低于 jumpClearZ / 已落地），
+    // 立即回退到最近合法净空点（净空不允许时微推向箱外最近可站立点），保证绝不卡在箱体实心格里。
+    if (!this.vault) this._trackCrateClear(world);
     // ---- 竖直运动（跳跃）----
     // jumpZ / elevation 同为"米"，相机层直接相加再乘 metersToUnits。
     // 落地统一在这里发一次响动：跳一下不是免费的，落点会暴露位置。
@@ -872,7 +884,10 @@ export class Player {
         this.airVx = 0;
         this.airVy = 0;
         this.airBoost = false;
-        // 落地镜头下沉峰值按落地竖直速度缩放（满跳 0.8m→~0.16m，轻落地→0.06m），
+        // Q3-feel 防嵌箱硬兜底：原地垂直跳起/慢速越箱落在箱格上方时，落地瞬间回退到最近合法净空点
+        // （若净空点被占则微推到箱外最近可站立点），保证落地后绝不处于 CELL.CRATE 实心格内。
+        if (!this.vault) this._guardCrateEmbed(world);
+        // 落地镜头下沉峰值按落地竖直速度缩放（Q3-feel 减半：满跳 6m/s → ~0.08m，轻落地 → 0.04m），
         // 交给阻尼弹簧平滑回弹（stepLandSpring），不再硬指数衰减
         this.landDip = landDipFor(landSpeed, JUMP.speed);
         this.landDipVel = 0;
@@ -1002,7 +1017,7 @@ export class Player {
   }
 
   /**
-   * 起跳（Q2-real：空格只做普通跳跃/跳拉，不再因正前方有掩体箱而强制翻越）。
+   * 起跳（Q2-real：空格只做普通跳跃/跳拉，不再因正前方有掩体箱而强制翻越；Q3-feel 6m/s 战术跳拉）。
    * 起跳瞬间锁定上一帧地面水平速度作为空中惯性；若本帧方向输入非零但地面速度未起来，
    * 由 update 的空中段第一帧按 0.85×地面移速做起步助推。
    * @param {object} world 战局上下文
@@ -1022,10 +1037,97 @@ export class Player {
     this.airVx = this.groundVx || 0;
     this.airVy = this.groundVy || 0;
     this.airBoost = true;
+    // 防嵌箱基准：起跳瞬间记录当前均为合法地面位置（落地若在箱格上方会回退到这里）
+    this._lastClearX = this.x;
+    this._lastClearY = this.y;
     if (world && world.audio && typeof world.audio.jump === 'function') {
       world.audio.jump('takeoff', { gain: 0.5 });
     }
     return true;
+  }
+
+  /**
+   * Q3-feel 防嵌箱状态跟踪（每帧水平位移后调用）：
+   * - 脚底所在格不是 CELL.CRATE → 刷新 _lastClearX/_lastClearY；
+   * - 身处 CELL.CRATE 且不在「高位跳越」窗口（滞空且 jumpZ ≥ jumpClearZ）→ 视为异常嵌箱，立即回退。
+   * @param {object} world 战局上下文
+   * @returns {void}
+   */
+  _trackCrateClear(world) {
+    const map = world && world.map;
+    if (!map || !map.tile) return;
+    if (cellAt(map, this.x, this.y) !== CELL.CRATE) {
+      this._lastClearX = this.x;
+      this._lastClearY = this.y;
+      return;
+    }
+    const overCrate = this.airborne && !this.vault && this.jumpZ >= JUMP.jumpClearZ;
+    if (!overCrate) this._guardCrateEmbed(world);
+  }
+
+  /**
+   * Q3-feel 防嵌箱硬兜底：当前位置在 CELL.CRATE 格内时，回退到 _lastClear（合法净空点）；
+   * 净空不允许时向箱子四周最近可站立点微推（按半径离箱），保证最终绝不处于箱格内。
+   * @param {object} world 战局上下文
+   * @returns {boolean} 是否发生了回退/调整
+   */
+  _guardCrateEmbed(world) {
+    const map = world && world.map;
+    if (!map || !map.tile) return false;
+    if (cellAt(map, this.x, this.y) !== CELL.CRATE) {
+      this._lastClearX = this.x;
+      this._lastClearY = this.y;
+      return false;
+    }
+    const r = this.radius;
+    const inCrateCell = (x, y) => cellAt(map, x, y) === CELL.CRATE;
+    const lx = Number.isFinite(this._lastClearX) ? this._lastClearX : null;
+    const ly = Number.isFinite(this._lastClearY) ? this._lastClearY : null;
+    const clearOk = lx != null && ly != null && !inCrateCell(lx, ly);
+    // 1) 最近合法净空点且半径无碰撞（最理想）
+    if (clearOk && !circleHitsSolid(map, lx, ly, r)) {
+      this.x = lx; this.y = ly;
+      return true;
+    }
+    // 2) 向箱外最近可站立点微推（左/右/上/下四个方向，取最近且净空允许者）
+    const t = map.tile;
+    const tx = Math.floor(this.x / t);
+    const ty = Math.floor(this.y / t);
+    const pad = r + 0.5;
+    const cands = [
+      { x: tx * t - pad, y: this.y },
+      { x: (tx + 1) * t + pad, y: this.y },
+      { x: this.x, y: ty * t - pad },
+      { x: this.x, y: (ty + 1) * t + pad },
+    ];
+    let best = null;
+    let bestD = Infinity;
+    for (const c of cands) {
+      if (inCrateCell(c.x, c.y) || circleHitsSolid(map, c.x, c.y, r)) continue;
+      const d = Math.hypot(c.x - this.x, c.y - this.y);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    if (best) {
+      this.x = best.x; this.y = best.y;
+      this._lastClearX = best.x;
+      this._lastClearY = best.y;
+      return true;
+    }
+    // 3) 兜底：回到最近合法净空点（即使贴边半径略触箱，也绝不停留在 CELL.CRATE 格内）
+    if (clearOk) {
+      this.x = lx; this.y = ly;
+      return true;
+    }
+    // 4) 最后兜底：四个方向里只要能离开箱格就取最近
+    for (const c of cands) {
+      if (!inCrateCell(c.x, c.y)) {
+        this.x = c.x; this.y = c.y;
+        this._lastClearX = c.x;
+        this._lastClearY = c.y;
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -1127,6 +1229,8 @@ export class Player {
       this.vault = null;
       this.landDip = landDipFor(0);
       this.landDipVel = 0;
+      this._lastClearX = this.x;
+      this._lastClearY = this.y;
       this.elevation = elevationAt(world.map, this.x, this.y);
       world.emitNoise(this.x, this.y, JUMP.landNoise, 'player');
       const a = world.audio;

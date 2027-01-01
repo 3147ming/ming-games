@@ -1246,12 +1246,19 @@ export class Renderer3D {
     const targetEye = player.vehicle
       ? u(VEHICLE.eyeHeight + (player.elevation || 0))
       : u(stanceEye + (player.elevation || 0) + (player.jumpZ || 0) - landDip);
-    // 落地弹簧回弹期间同样保持加快的眼高跟随：否则从 0.8m 顶点回落时眼高还悬在空中，
+    // 落地弹簧回弹期间同样保持加快的眼高跟随：否则从顶点回落时眼高还悬在空中，
     // 慢速 eyeLerp 会把落地 landDip 的下沉整个吃掉（探针实测普通跳 dip 只剩 0.035m 单位）。
-    const airFollow = player.airborne || (player.jumpZ || 0) > 0.01 || Math.abs(player.landDip || 0) > 0.002;
-    const eyeRate = VIEW3D.eyeLerp * (airFollow ? JUMP_EYE_FAST_MUL : 1);
-    const eyek = 1 - Math.exp(-eyeRate * dt);
-    this.eyeHeight += (targetEye - this.eyeHeight) * eyek;
+    // Q3-feel：普通跳跃滞空期（非翻越脚本/非载具）眼高直接对齐 targetEye，零滤波滞后 ——
+    // 跳 1.16m 镜头就实打实升 1.16m，不再被 eyeLerp 平滑吃掉一截；落地弹簧期仍走快跟随。
+    const airDirect = player.airborne && !player.vault && !player.vehicle;
+    if (airDirect) {
+      this.eyeHeight = targetEye;
+    } else {
+      const airFollow = player.airborne || (player.jumpZ || 0) > 0.01 || Math.abs(player.landDip || 0) > 0.002;
+      const eyeRate = VIEW3D.eyeLerp * (airFollow ? JUMP_EYE_FAST_MUL : 1);
+      const eyek = 1 - Math.exp(-eyeRate * dt);
+      this.eyeHeight += (targetEye - this.eyeHeight) * eyek;
+    }
 
     // 朝向：用 quaternion（yaw 绕 Y × pitch 绕局部 X）而非 Euler 分轴，
     // 避免 yaw≈±90° 时 pitch 被万向锁吞掉（否则某些朝向无法上下看，且曳光弹不随准星俯仰）。

@@ -11,6 +11,74 @@
 
 import { VIEW3D } from './config.js';
 
+/** Q3-feel 自动重锁：重试间隔与最长窗口（覆盖浏览器 ESC 退出指针锁后的约 1.25s 冷却期） */
+export const AUTO_RELOCK_INTERVAL_MS = 150;
+export const AUTO_RELOCK_WINDOW_MS = 2500;
+
+/**
+ * Q3-feel 受门控的自动重锁控制器（纯逻辑，可注入定时器单测）。
+ * - schedule()：幂等；立即尝试一次 requestLock，此后每 intervalMs 重试一次，最长 windowMs；
+ * - 每次重试前检查 isWanted()（是否仍该锁定）与 isLocked()：一旦不再需要或已锁定立即停止；
+ * - 窗口耗尽后停止并置 gaveUp=true（保留原有 lock-hint 轻提示，不刷 toast、不抛 unhandled rejection）。
+ * @param {object} opts 依赖注入
+ * @returns {{schedule:Function, stop:Function, state:Function, readonly running:boolean}}
+ */
+export function createAutoRelock({
+  requestLock,
+  isWanted,
+  isLocked,
+  intervalMs = AUTO_RELOCK_INTERVAL_MS,
+  windowMs = AUTO_RELOCK_WINDOW_MS,
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = (id) => clearTimeout(id),
+  now = () => Date.now(),
+}) {
+  let timer = null;
+  let startedAt = 0;
+  const state = { attempts: 0, running: false, gaveUp: false, startedAt: 0, lastAttemptAt: 0 };
+  const lockedNow = () => !!(isLocked && isLocked());
+  const safeRequest = () => {
+    state.attempts += 1;
+    state.lastAttemptAt = now();
+    try {
+      const r = requestLock();
+      // requestLock 内部已吞掉 reject；这里再挂一层防御，注入桩返回 rejected promise 也不产生 unhandled rejection
+      if (r && typeof r.then === 'function') r.then(() => {}, () => {});
+    } catch { /* 忽略：重试由定时器兜底 */ }
+  };
+  const stop = () => {
+    if (timer != null) { clearTimer(timer); timer = null; }
+    state.running = false;
+  };
+  // 自排程单次定时器（等价于固定间隔轮询，但 stop() 后绝无残留回调）
+  const tick = () => {
+    timer = null;
+    if (lockedNow() || !isWanted()) { stop(); return; }
+    if (now() - startedAt >= windowMs) { stop(); state.gaveUp = true; return; }
+    safeRequest();
+    if (lockedNow()) { stop(); return; }
+    if (state.running) timer = setTimer(tick, intervalMs);
+  };
+  return {
+    schedule() {
+      if (timer != null) return false; // 幂等：已有重试定时器
+      if (lockedNow() || !isWanted()) return false;
+      state.gaveUp = false;
+      state.attempts = 0;
+      startedAt = now();
+      state.startedAt = startedAt;
+      state.running = true;
+      safeRequest(); // 立即尝试一次（利用按键自带的 transient user activation）
+      if (lockedNow()) { stop(); return true; }
+      timer = setTimer(tick, intervalMs);
+      return true;
+    },
+    stop,
+    state: () => ({ ...state }),
+    get running() { return timer != null; },
+  };
+}
+
 /**
  * 创建一份空的输入状态。
  * @returns {object} input 状态对象
@@ -62,8 +130,9 @@ export function setupMouseLook(canvas, input, opts = {}) {
 
   // 右键 = 瞄准（ADS），点击切换开镜/关镜（非按住）。仅在指针已锁定时生效，
   // 避免未锁定时的误触（例如进场首帧）。preventDefault 阻止右键长按触发浏览器前进/后退等系统手势。
+  // Q3-feel：opts.isAdsBlocked() 为真（背包 / 搜刮 / 暂停 / 引导卡 / 任意右键菜单或确认框打开）时禁止偷切 ADS。
   canvas.addEventListener('mousedown', (ev) => {
-    if (ev.button === 2 && input.locked) {
+    if (ev.button === 2 && input.locked && !(opts.isAdsBlocked && opts.isAdsBlocked())) {
       input.ads = !input.ads;
       ev.preventDefault?.();
     }
@@ -77,6 +146,8 @@ export function setupMouseLook(canvas, input, opts = {}) {
   // 指针锁定状态变化
   document.addEventListener('pointerlockchange', () => {
     input.locked = document.pointerLockElement === canvas;
+    // Q3-feel：锁定成功即通知上层停止自动重锁重试（不抢后续用户操作）
+    if (input.locked && opts.onPointerLock) opts.onPointerLock(true);
   });
 
   // 锁定状态下累加视角（视角灵敏度在 VIEW3D.sensitivity）
@@ -92,17 +163,43 @@ export function setupMouseLook(canvas, input, opts = {}) {
     clampPitch();
   });
 
+  // 锁定请求的可观测计数（探针/调试读口；不吞状态，也不改变原有静默降级）
+  const lockStats = { attempts: 0, ok: 0, rejected: 0, unsupported: 0, lastError: '', lastAt: 0 };
+
   return {
-    /** 请求指针锁定（须在用户手势内调用） */
+    /**
+     * 请求指针锁定（须在用户手势内调用）。
+     * Q3-feel：改为返回 Promise<boolean> 并记录 lockStats（attempts/ok/rejected/lastError），
+     * 无头/移动端不支持时安全降级为 false；reject 全部在内部接住，绝不产生 unhandled rejection。
+     */
     requestLock() {
-      if (!canvas.requestPointerLock) return;
+      lockStats.attempts += 1;
+      lockStats.lastAt = Date.now();
+      if (!canvas.requestPointerLock) {
+        lockStats.unsupported += 1;
+        return Promise.resolve(false);
+      }
       try {
-        // 现代浏览器返回 Promise：锁定被拒（无头环境、移动端、用户刚按过 Esc 的限流）
-        // 会走 reject，不接住就是一个 uncaught 异常，污染 console。
         const p = canvas.requestPointerLock();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch {
-        /* 部分环境不支持，忽略 */
+        if (p && typeof p.then === 'function') {
+          return p.then(() => {
+            lockStats.ok += 1;
+            lockStats.lastError = '';
+            return true;
+          }, (err) => {
+            lockStats.rejected += 1;
+            lockStats.lastError = String((err && (err.name || err.message)) || err || 'rejected');
+            return false;
+          });
+        }
+        // 旧浏览器同步无返回值：以 pointerlockchange 为准，这里按已提交请求计
+        lockStats.ok += 1;
+        lockStats.lastError = '';
+        return Promise.resolve(true);
+      } catch (err) {
+        lockStats.rejected += 1;
+        lockStats.lastError = String((err && (err.name || err.message)) || err || 'threw');
+        return Promise.resolve(false);
       }
     },
     /** 退出指针锁定 */
@@ -115,5 +212,7 @@ export function setupMouseLook(canvas, input, opts = {}) {
         }
       }
     },
+    /** 只读计数（探针用） */
+    lockStats,
   };
 }

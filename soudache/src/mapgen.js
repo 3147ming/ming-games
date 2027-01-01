@@ -159,6 +159,20 @@ export function tileIndex(map, wx, wy) {
  * @returns {boolean} 是否碰撞
  */
 export function circleHitsSolid(map, cx, cy, r) {
+  return circleHitsSolidEx(map, cx, cy, r, false);
+}
+
+/**
+ * circleHitsSolid 的内部实现（多一个 skipCrates 开关，不改变导出签名）。
+ * skipCrates=true 时忽略 CELL.CRATE 格，但 CELL.WALL 与越界格仍严格视为实心。
+ * @param {object} map 地图
+ * @param {number} cx 圆心 x
+ * @param {number} cy 圆心 y
+ * @param {number} r 半径
+ * @param {boolean} skipCrates 是否忽略掩体箱格
+ * @returns {boolean} 是否碰撞
+ */
+function circleHitsSolidEx(map, cx, cy, r, skipCrates) {
   const t = map.tile;
   const minTx = Math.floor((cx - r) / t);
   const maxTx = Math.floor((cx + r) / t);
@@ -167,6 +181,9 @@ export function circleHitsSolid(map, cx, cy, r) {
   for (let ty = minTy; ty <= maxTy; ty += 1) {
     for (let tx = minTx; tx <= maxTx; tx += 1) {
       if (!isTileSolid(map, tx, ty)) continue;
+      // 跳越矮箱（Q3-feel）：只放行掩体箱；墙与越界在 isTileSolid 里已是实心，绝不跳过
+      if (skipCrates && tx >= 0 && ty >= 0 && tx < map.cols && ty < map.rows
+        && map.grid[ty * map.cols + tx] === CELL.CRATE) continue;
       const rx = tx * t;
       const ry = ty * t;
       const px = Math.max(rx, Math.min(cx, rx + t));
@@ -187,13 +204,18 @@ export function circleHitsSolid(map, cx, cy, r) {
  * @param {number} dx x 位移
  * @param {number} dy y 位移
  * @param {number} r 半径
+ * @param {object} [opts] 可选：{ skipCrates:true } 忽略 CELL.CRATE 格（仅玩家跳越矮箱时用；墙/边界仍阻挡）。缺省行为与旧版逐位一致。
  * @returns {{x: number, y: number}} 新坐标
  */
-export function moveWithCollision(map, x, y, dx, dy, r) {
+export function moveWithCollision(map, x, y, dx, dy, r, opts = {}) {
+  const skipCrates = !!(opts && opts.skipCrates);
+  const hit = skipCrates
+    ? (cx, cy) => circleHitsSolidEx(map, cx, cy, r, true)
+    : (cx, cy) => circleHitsSolid(map, cx, cy, r);
   let nx = x + dx;
-  if (circleHitsSolid(map, nx, y, r)) nx = x;
+  if (hit(nx, y)) nx = x;
   let ny = y + dy;
-  if (circleHitsSolid(map, nx, ny, r)) ny = y;
+  if (hit(nx, ny)) ny = y;
   return { x: nx, y: ny };
 }
 

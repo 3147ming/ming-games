@@ -1049,6 +1049,9 @@ export function createLootUI(host, hooks = {}) {
     open: openUI,
     close,
     isOpen: () => open,
+    // Q3-feel：右键关闭路径需要知道是否有二级弹窗（装备菜单/丢弃确认/拆分框）打开
+    hasDialog: () => !!dialogKind,
+    closeDialog,
     onKey,
     render,
     getContext: () => ctx,

@@ -3163,9 +3163,19 @@ export function createUI(root, handlers, opts) {
   function handleBack() {
     if (pendingConfirm) { closeConfirm(); return true; }
     closeStashMenu();
-    if (lootUI.isOpen()) { lootUI.close(); return true; }
+    // Q3-feel：关闭双栏搜刮 / 背包统一走 main 的 handler（openContainer=null、syncPointerLock、自动重锁），
+    // 不再由 ui 私自查内部函数关闭造成与 main 状态分裂；没有 handler 时才回退原逻辑（单测/独立使用）。
+    if (lootUI.isOpen()) {
+      if (typeof handlers['loot-close'] === 'function') handlers['loot-close']();
+      else lootUI.close();
+      return true;
+    }
     if (!q('loot').classList.contains('hidden')) { closeLoot(); return true; }
-    if (!q('backpack').classList.contains('hidden')) { closeBackpack(); return true; }
+    if (!q('backpack').classList.contains('hidden')) {
+      if (typeof handlers['backpack-close'] === 'function') handlers['backpack-close']();
+      else closeBackpack();
+      return true;
+    }
     if (typeof handlers.back === 'function') { handlers.back(); return true; }
     return false;
   }
@@ -3177,8 +3187,25 @@ export function createUI(root, handlers, opts) {
   window.addEventListener('mousedown', (ev) => {
     if (ev.button !== 2 || touchMode) return;
     if (window.SOUDACHE && window.SOUDACHE.input && window.SOUDACHE.input.locked) return;
-    // 搜刮面板内右键交给 lootui 的 contextmenu（装备菜单 / 丢弃），不能被"返回"抢先关掉。
-    if (ev.target.closest?.('.lg-overlay:not(.hidden)')) return;
+    // 搜刮面板内右键：Q3-feel 缩小豁免范围 —— 只在物品格（lootui 右键菜单）或已打开的二级弹窗
+    // （装备菜单 / 丢弃确认 / 拆分框）内部交给面板自己的逻辑；面板空白、外框、标题栏、背景遮罩
+    // 上的右键 = 关闭整个双栏搜刮面板（有二级弹窗则先关弹窗）。
+    if (ev.target.closest?.('.lg-overlay:not(.hidden)')) {
+      if (ev.target.closest?.('.lg-item')) return;
+      // 只在已打开二级弹窗的卡片内部（.lg-dialog-card）豁免；弹窗外的遮罩/空白右键先关弹窗，再右键关整个面板
+      if (ev.target.closest?.('.lg-dialog:not(.hidden) .lg-dialog-card')) return;
+      if (lootUI.isOpen()) {
+        if (lootUI.hasDialog && lootUI.hasDialog()) {
+          lootUI.closeDialog();
+        } else if (typeof handlers['loot-close'] === 'function') {
+          handlers['loot-close'](); // 统一收口：main 清 openContainer + syncPointerLock + 自动重锁
+        } else {
+          lootUI.close();
+        }
+        ev.preventDefault();
+      }
+      return;
+    }
     // 仓库物品格的右键交给 stashGridEl 的 contextmenu（弹物品菜单），不能被"返回"抢先退回主菜单。
     // 只豁免物品格；仓库空白处右键仍按"右键=返回"退回菜单。
     if (ev.target.closest?.('[data-role="stash-grid"] .grid-item')) return;

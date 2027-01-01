@@ -41,7 +41,7 @@ import {
 } from './modes.js';
 import { isWebGLAvailable, createScene3D } from './scene3d.js';
 import { Renderer3D, NoopRenderer3D } from './renderer3d.js';
-import { createInput, setupMouseLook } from './input.js';
+import { createInput, setupMouseLook, createAutoRelock } from './input.js';
 import {
   createStanceState, setCrouchHold, toggleCrouch, toggleProne, releaseStanceHolds, resetStance, syncStance,
 } from './stance.js';
@@ -126,7 +126,14 @@ input.touchLookSens = save.settings.touchLookSens || 1.0;
 const stanceState = createStanceState();
 COMBAT.aimAssist.enabled = save.settings.aimAssist; // 辅助瞄准开关随存档恢复
 if (renderer && 'baseFov' in renderer) renderer.baseFov = save.settings.fov;
-const mouseLook = setupMouseLook(canvas, input, { touchMode });
+let autoRelock = null; // Q3-feel 自动重锁控制器（ui 创建后装配，见文件下方）
+const mouseLook = setupMouseLook(canvas, input, {
+  touchMode,
+  // 面板/暂停/引导卡/任何右键菜单或确认框打开时禁止右键偷切 ADS（Q3-feel）
+  isAdsBlocked: () => isAdsBlockedNow(),
+  // 锁定成功立刻停掉自动重锁重试（Q3-feel）
+  onPointerLock: (locked) => { if (locked && autoRelock) autoRelock.stop(); },
+});
 
 /* ==================== 手机端：触屏控制 / 横屏 / 全屏 ==================== */
 
@@ -340,6 +347,22 @@ function wantsMouseLock() {
   return !ui.isBackpackOpen() && !ui.isLootGridOpen();
 }
 
+/**
+ * Q3-feel：右键 ADS 是否被面板拦截。true = 不许切换 ADS。
+ * 覆盖：非战斗 / 暂停 / 背包 / 双栏搜刮 / 旧 loot 抽屉 / 引导卡 / 任何右键菜单或确认框打开。
+ * @returns {boolean} 是否禁止右键切 ADS
+ */
+function isAdsBlockedNow() {
+  if (!wantsMouseLock()) return true;
+  if (ui.isLootOpen() || ui.isTutorialOpen()) return true;
+  if (typeof document !== 'undefined' && document.querySelector) {
+    if (document.querySelector('[data-role="stash-menu"]:not(.hidden), [data-role="confirm-modal"]:not(.hidden), [data-role="lg-dialog"]:not(.hidden)')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** 面板打开时清空移动与开火，避免松开鼠标后角色还在走 */
 function clearMovementKeys() {
   input.up = false;
@@ -375,9 +398,18 @@ function toggleBackpack() {
 function syncPointerLock() {
   if (!mouseLook) return;
   if (wantsMouseLock()) {
-    if (!input.locked) mouseLook.requestLock();
-  } else if (input.locked) {
-    mouseLook.exitLock();
+    if (input.locked) {
+      if (autoRelock) autoRelock.stop();
+      return;
+    }
+    // Q3-feel：自动重锁（立即试一次 + 每 150ms 重试，最长 2.5s；受 wantsMouseLock() 严格门控）。
+    // 覆盖浏览器 ESC 强制解锁后的 ~1.25s requestPointerLock 冷却期；幂等，不重复起定时器。
+    if (autoRelock) autoRelock.schedule();
+    else mouseLook.requestLock();
+  } else {
+    // 需要鼠标还给面板/暂停：立即停掉任何重试，绝不在面板打开时后台抢鼠标
+    if (autoRelock) autoRelock.stop();
+    if (input.locked) mouseLook.exitLock();
   }
 }
 
@@ -2755,6 +2787,13 @@ const ui = createUI(uiRoot, {
   // UI 点击音：走音频总线（受音量/静音统一管理），采样没就绪时自动退回合成短音
   audio,
 });
+// Q3-feel 自动重锁：装配在 ui 就绪之后（isWanted 依赖 wantsMouseLock → ui 面板状态）。
+// requestLock 返回 Promise<boolean> 且内部接住 reject，不会产生 unhandled rejection。
+autoRelock = createAutoRelock({
+  requestLock: () => mouseLook.requestLock(),
+  isWanted: wantsMouseLock,
+  isLocked: () => input.locked,
+});
 // 暂停面板准星按钮回显初值
 if (ui.setCrosshairStyle) ui.setCrosshairStyle(save.settings.crosshairStyle);
 
@@ -2776,11 +2815,21 @@ if (tasksTap) {
 window.addEventListener('pointerdown', () => { audio.ensure(); audio.preloadSamples(); }, { once: true });
 
 canvas.addEventListener('mousedown', (ev) => {
-  if (ev.button !== 0) return;
   // 手机端跳过：开火由虚拟按钮负责，避免触摸合成的 mousedown 造成"一进场就走火"。
   // 注意必须在最前面拦截 —— 真机上点一下屏幕会同时产生 touchstart + mousedown，
   // 若不拦住，每次点开火都会顺带把游戏逻辑炸一次。
   if (touchMode) return;
+  // Q3-feel：未锁定但应锁定时（自动重锁放弃后 / ESC 冷却刚过），点击画布任意键只用于夺回指针锁定：
+  // 左键不开火、右键不切 ADS、也不让 ui.js 把它当成「右键返回」误进暂停。
+  if (ev.button === 2) {
+    if (screen === 'battle' && !input.locked && wantsMouseLock()) {
+      syncPointerLock();
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    return;
+  }
+  if (ev.button !== 0) return;
   audio.ensure();
   if (screen === 'battle') {
     if (!input.locked) {
@@ -3104,6 +3153,17 @@ window.SOUDACHE = {
   device,
   touchMode,
   touchControls,
+  // Q3-feel 探针读口：当前搜刮容器 / 暂停标志 / 自动重锁状态（只读）
+  get openContainer() {
+    return openContainer;
+  },
+  get paused() {
+    return paused;
+  },
+  get relock() {
+    return autoRelock ? autoRelock.state() : null;
+  },
+  mouseLook,
   updateTouchState,
   refreshTouchContext,
   startRaid,

@@ -199,6 +199,9 @@ export function defaultSave() {
       muted: false,
       invertMouseX: true, // 鼠标水平轴反转（按用户要求默认开启）
       invertY: false, // 视角 Y 轴反转（默认关闭=自然：手指/鼠标上滑→视角上；触屏"Y轴翻转"开关控制）
+      // Q3-feel：Y 轴归一迁移标记。新档默认 true；旧档（缺字段/false）首次读档强制 invertY=false 并置 true，
+      // 之后玩家手动切回 invertY=true 必须被尊重（读档不再重置）。
+      yAxisNormV1: true,
       fov: 75, // 第一人称视野（腰射 FOV），60~100 可调
       mouseSens: 1.0, // 鼠标灵敏度倍率，0.3~3 可调
       touchLookSens: 1.0, // 触屏右摇杆视角灵敏度倍率，0.6~2.4 可调
@@ -338,6 +341,15 @@ export function loadSave() {
       // E-05：安全箱档位只接受已定义的档，坏值/旧档回落 s1，禁止手改存档白嫖更大箱子。
       secureTier: ['s1', 's2', 's3'].includes(data.secureTier) ? data.secureTier : base.secureTier,
     };
+    // Q3-feel 视角 Y 轴一次性迁移：旧档（无 yAxisNormV1 或非 true）强制把 settings.invertY 归一为 false
+    // 并置 yAxisNormV1 = true（随后随 saveGame 正常落盘）。已迁移的档尊重玩家之后手动切回的 true。
+    const rawSettings = (data.settings && typeof data.settings === 'object') ? data.settings : {};
+    if (rawSettings.yAxisNormV1 === true) {
+      save.settings.invertY = rawSettings.invertY === true;
+    } else {
+      save.settings.invertY = false;
+    }
+    save.settings.yAxisNormV1 = true;
     // P15 迁移修复：把「配置里声明了盒数、但仓库实际没有」的弹种收敛到库存。
     // 起因是 P13 给 defaultLoadout 预置了 7.62 / 12ga 各 1 盒，老档仓库里却没有 ——
     // 玩家会卡在「数量超过仓库库存」，且不知道要去战前把盒数调成 0。
